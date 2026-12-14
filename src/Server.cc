@@ -346,6 +346,20 @@ void Server::initProtocols() {
     wlr_alpha_modifier_v1_create(display);
     wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
 
+    // Explicit synchronization (linux-drm-syncobj-v1). Needed by the NVIDIA
+    // driver to avoid flicker and stutter, also used by Mesa drivers and
+    // XWayland. Only offered when both the renderer and the backend support
+    // timelines; the scene graph then honours the clients' sync points.
+    if (renderer->features.timeline && backend->features.timeline) {
+        int drm_fd = wlr_renderer_get_drm_fd(renderer);
+        if (drm_fd >= 0 && wlr_linux_drm_syncobj_manager_v1_create(display, 1, drm_fd))
+            wlr_log(WLR_INFO, "explicit sync (linux-drm-syncobj-v1) enabled");
+        else
+            wlr_log(WLR_INFO, "explicit sync not available: could not create the syncobj manager");
+    } else {
+        wlr_log(WLR_INFO, "explicit sync not available with this renderer/backend");
+    }
+
     xdgActivation = wlr_xdg_activation_v1_create(display);
     m_activationRequest.connect(&xdgActivation->events.request_activate, [this](void *d) {
         auto *ev = static_cast<wlr_xdg_activation_v1_request_activate_event *>(d);
