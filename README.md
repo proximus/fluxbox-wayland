@@ -69,10 +69,47 @@ used). The compositor exports `WAYLAND_DISPLAY`, `DISPLAY` and
 `session.screen0.allowRemoteActions: true`; `_windows`, `_workspace`,
 `_outputs` queries always work).
 
-### NVIDIA
+## GPU support
 
-The proprietary driver needs `nvidia-drm.modeset=1` (default since 560).
-`startfluxbox-wayland` sets `GBM_BACKEND`/`WLR_NO_HARDWARE_CURSORS` for it.
+fluxbox-wayland has no vendor specific code. It uses the standard Linux
+graphics interfaces through wlroots, so it works with any GPU whose driver
+supports kernel modesetting (DRM/KMS):
+
+| GPU | Driver | Notes |
+|-----|--------|-------|
+| AMD | amdgpu, radeon (Mesa) | works out of the box |
+| Intel | i915, xe (Mesa) | works out of the box |
+| NVIDIA | proprietary (≥ 495, GBM) | needs `nvidia-drm.modeset=1` (the default since 560) |
+| NVIDIA | nouveau (Mesa) | works out of the box |
+| Virtual machines | virtio-gpu, vmwgfx, QXL, ... | software rendering if the VM has no 3D acceleration |
+| No GPU / unsupported | simpledrm, efifb | software rendering |
+
+Rendering:
+
+* By default wlroots uses OpenGL ES 2. `WLR_RENDERER=vulkan` selects the
+  Vulkan renderer, `WLR_RENDERER=pixman` forces software rendering.
+* If hardware rendering cannot be started (missing or broken GPU driver, VM
+  without 3D) and `WLR_RENDERER` is not set, fluxbox-wayland falls back to
+  software rendering and logs a warning instead of failing to start. When
+  `WLR_RENDERER` is set explicitly and does not work, it exits with an error.
+* Window decorations, menus and the toolbar are drawn with cairo on the CPU,
+  so they look the same on every GPU.
+
+Driver specific tips:
+
+* **NVIDIA proprietary:** `startfluxbox-wayland` sets `GBM_BACKEND=nvidia-drm`,
+  `__GLX_VENDOR_LIBRARY_NAME=nvidia` and `WLR_NO_HARDWARE_CURSORS=1` when the
+  driver is loaded (only if you have not set them yourself). Check that
+  `cat /sys/module/nvidia_drm/parameters/modeset` prints `Y`.
+* **Several GPUs (laptops with hybrid graphics):** `WLR_DRM_DEVICES=/dev/dri/card1`
+  selects the GPU that drives the displays (separate several with `:`).
+* **Flickering or invisible cursor:** try `WLR_NO_HARDWARE_CURSORS=1`.
+* **Permissions:** your user needs access to the GPU, normally granted by
+  logind (start from a display manager or a TTY login) or the `video` and
+  `render` groups.
+
+Put such variables in `~/.fluxbox/startup-wayland.env`, which
+`startfluxbox-wayland` reads before starting the compositor.
 
 ## Differences from X11 fluxbox
 

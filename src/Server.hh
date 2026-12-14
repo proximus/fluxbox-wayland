@@ -233,6 +233,7 @@ private:
     friend class Output;
     // init helpers
     bool initBackend();
+    bool createRenderer();
     void initProtocols();
     void initXwayland();
     void initInput();

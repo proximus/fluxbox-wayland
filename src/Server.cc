@@ -156,6 +156,57 @@ Server::~Server() {
     g_server = nullptr;
 }
 
+// Picks a renderer the way wlroots does (GLES2 by default, Vulkan or pixman
+// with WLR_RENDERER) and works on any GPU driver with DRM/KMS support. If the
+// hardware renderer or its buffer allocator cannot be created (broken or
+// missing GPU driver, VM without 3D acceleration) and the user did not ask
+// for a specific renderer, fall back to software rendering instead of
+// refusing to start.
+bool Server::createRenderer() {
+    const char *requested = getenv("WLR_RENDERER");
+    renderer = wlr_renderer_autocreate(backend);
+    if (renderer)
+        allocator = wlr_allocator_autocreate(backend, renderer);
+    if (renderer && allocator) {
+        wlr_log(WLR_INFO, "using %s rendering",
+                wlr_renderer_is_pixman(renderer) ? "software (pixman)" : "hardware accelerated");
+        return true;
+    }
+    if (requested && *requested) {
+        wlr_log(WLR_ERROR, "the renderer requested with WLR_RENDERER=%s could not be %s; "
+                           "unset WLR_RENDERER to let fluxbox-wayland choose",
+                requested, renderer ? "used (no buffer allocator)" : "created");
+        return false;
+    }
+    wlr_log(WLR_ERROR, "hardware rendering is not available (%s), falling back to software "
+                       "rendering; check the GPU driver installation",
+            renderer ? "no buffer allocator for this renderer" : "renderer creation failed");
+    if (allocator) {
+        wlr_allocator_destroy(allocator);
+        allocator = nullptr;
+    }
+    if (renderer) {
+        wlr_renderer_destroy(renderer);
+        renderer = nullptr;
+    }
+    // wlr_renderer_autocreate reads WLR_RENDERER; unset it again so programs
+    // started from the session (e.g. a nested compositor) are not affected.
+    setenv("WLR_RENDERER", "pixman", 1);
+    renderer = wlr_renderer_autocreate(backend);
+    unsetenv("WLR_RENDERER");
+    if (!renderer) {
+        wlr_log(WLR_ERROR, "failed to create the software renderer");
+        return false;
+    }
+    allocator = wlr_allocator_autocreate(backend, renderer);
+    if (!allocator) {
+        wlr_log(WLR_ERROR, "failed to create a buffer allocator for the software renderer");
+        return false;
+    }
+    wlr_log(WLR_INFO, "using software (pixman) rendering");
+    return true;
+}
+
 bool Server::init(const Options &o) {
     opts = o;
     display = wl_display_create();
@@ -166,17 +217,9 @@ bool Server::init(const Options &o) {
         wlr_log(WLR_ERROR, "failed to create wlroots backend");
         return false;
     }
-    renderer = wlr_renderer_autocreate(backend);
-    if (!renderer) {
-        wlr_log(WLR_ERROR, "failed to create renderer");
+    if (!createRenderer())
         return false;
-    }
     wlr_renderer_init_wl_shm(renderer, display);
-    allocator = wlr_allocator_autocreate(backend, renderer);
-    if (!allocator) {
-        wlr_log(WLR_ERROR, "failed to create allocator");
-        return false;
-    }
 
     compositor = wlr_compositor_create(display, 6, renderer);
     wlr_subcompositor_create(display);

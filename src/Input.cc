@@ -791,7 +791,7 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
             toolbar->button(cx, cy, button, true);
         m_grab = Grab{};
         m_grab.mode = Grab::Pending;
-        m_grab.context = CTX_TOOLBAR | (iw ? CTX_ICONBUTTON : 0);
+        m_grab.context = CTX_TOOLBAR | (iw ? unsigned(CTX_ICONBUTTON) : 0u);
         m_grab.button = button;
         m_grab.mods = mods;
         m_grab.startX = cx;
