@@ -7,6 +7,7 @@
 #include "StringUtil.hh"
 #include "Window.hh"
 
+#include <algorithm>
 #include <fcntl.h>
 #include <sstream>
 #include <sys/socket.h>
@@ -138,6 +139,32 @@ std::string Ipc::handle(const std::string &line) {
               << out->box.height << "\tscale=" << out->wlr->scale << "\tusable=" << u.x << "," << u.y << ","
               << u.width << "x" << u.height << "\n";
         }
+        return o.str();
+    }
+    if (cmd == "_stack") {
+        // _stack: visible windows from top to bottom, as ids of _windows
+        std::ostringstream o;
+        for (Window *w : s.stackingOrder()) {
+            auto it = std::find(s.windows.begin(), s.windows.end(), w);
+            o << (it - s.windows.begin()) << "\n";
+        }
+        return o.str();
+    }
+    if (cmd == "_buttons") {
+        // _buttons <id>: titlebar buttons of window <id> (as in _windows) in
+        // layout coordinates, for tests and scripts
+        auto parts = splitWs(line);
+        int id = parts.size() > 1 ? toInt(parts[1]).value_or(-1) : -1;
+        if (id < 0 || id >= static_cast<int>(s.windows.size()))
+            return "error: no such window";
+        Window *w = s.windows[id];
+        static const char *names[] = {"Close", "Maximize", "Minimize", "Shade", "Stick", "MenuIcon", "LHalf", "RHalf"};
+        std::ostringstream o;
+        int bw = w->frame->borderWidth;
+        int bev = s.theme.window.bevelWidth;
+        for (const auto &b : w->frame->buttons)
+            o << names[static_cast<int>(b.type)] << "\t" << w->x + bw + b.x << "," << w->y + bw + bev << ","
+              << w->frame->buttonSize << "x" << w->frame->buttonSize << "\n";
         return o.str();
     }
     if (cmd == "_menu") {

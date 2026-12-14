@@ -9,6 +9,7 @@
 //   fbwl-input key COMBO         e.g. "Mod1+Tab", "Control+Mod1+Right", "Return", "a"
 //   fbwl-input keydown COMBO / keyup COMBO
 //   fbwl-input type TEXT         type plain ascii text
+//   fbwl-input keycode N         press and release X keycode N (evdev + 8)
 // Several commands may be chained with ";" as separate arguments.
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
@@ -284,6 +285,13 @@ int main(int argc, char **argv) {
                     snprintf(name, sizeof name, "%c", *t);
                 combo(name, 0);
             }
+        } else if (!strcmp(c, "keycode") && i + 1 < argc) {
+            // raw X keycode (evdev code + 8), like numeric keys in the keys file
+            int code = atoi(argv[++i]) - 8;
+            key_raw(code, 1);
+            sync_wait(20);
+            key_raw(code, 0);
+            sync_wait(30);
         } else if (!strcmp(c, "sleep") && i + 1 < argc) {
             usleep(atoi(argv[++i]) * 1000);
         } else {

@@ -860,7 +860,11 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     m_grab = Grab{};
     unsigned matched = 0;
     bool consumed_client = false;
-    bool had_binding = runBinding(ctxs, w, tab_client, fh.edges, matched, is_double);
+    // Like fluxbox' WinButton, a plain click on a titlebar button belongs to
+    // the button: bindings such as "OnTitlebar Mouse1" must not swallow it.
+    // Bindings with modifiers ("OnWindow Mod1 Mouse1") still apply.
+    bool plain_button_click = fh.part == FramePart::Button && mods == 0 && button >= 1 && button <= 3;
+    bool had_binding = !plain_button_click && runBinding(ctxs, w, tab_client, fh.edges, matched, is_double);
     if (had_binding && fh.part == FramePart::Client && mods != 0)
         consumed_client = true; // e.g. "OnWindow Mod1 Mouse1" is not seen by the client
 

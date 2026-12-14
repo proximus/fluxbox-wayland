@@ -36,4 +36,4 @@ W "clicked it again"
 I key Mod1+F4; sleep 0.8
 W "Mod1+F4 closes the focused window"
 grep -E "ERROR" /tmp/fbwl-headless.log | head -5
-pgrep -f build/fluxbox-wayland >/dev/null && echo "compositor still running"
+pgrep -f "fluxbox-wayland -d" >/dev/null && echo "compositor still running"
