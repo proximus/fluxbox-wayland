@@ -3,13 +3,65 @@
 #include "Server.hh"
 #include "StringUtil.hh"
 
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <iostream>
+#include <pthread.h>
+#include <string>
 #include <unistd.h>
+#include <vector>
 
 using namespace fbwl;
+
+// The compositor handles these signals in its event loop (signalfd via
+// wl_event_loop_add_signal). They must be blocked in *every* thread, so block
+// them before any thread exists: libraries such as pango start helper
+// threads, and a signal delivered to an unblocked thread would take the
+// default action and terminate the compositor (e.g. SIGUSR2 = reconfigure).
+static const int kHandledSignals[] = {SIGTERM, SIGINT, SIGHUP, SIGUSR1, SIGUSR2};
+
+static void setHandledSignalsBlocked(bool blocked) {
+    sigset_t set;
+    sigemptyset(&set);
+    for (int sig : kHandledSignals)
+        sigaddset(&set, sig);
+    pthread_sigmask(blocked ? SIG_BLOCK : SIG_UNBLOCK, &set, nullptr);
+}
+
+// The compositor exports variables for the programs it starts (its own
+// WAYLAND_DISPLAY, DISPLAY of XWayland, ...). A restart re-executes us, and
+// wlroots would take an inherited WAYLAND_DISPLAY/DISPLAY to mean "run
+// nested", connect to our own (gone) socket and fail. So the environment we
+// were started with is saved and put back before restarting.
+struct SavedEnv {
+    std::string name;
+    bool set;
+    std::string value;
+};
+static const char *kExportedVars[] = {"WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY",
+                                      "FLUXBOX_SOCKET", "XDG_SESSION_TYPE",
+                                      "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP",
+                                      "FBWL_RESTART_CMD"};
+
+static std::vector<SavedEnv> saveEnvironment() {
+    std::vector<SavedEnv> saved;
+    for (const char *n : kExportedVars) {
+        const char *v = getenv(n);
+        saved.push_back({n, v != nullptr, v ? v : ""});
+    }
+    return saved;
+}
+
+static void restoreEnvironment(const std::vector<SavedEnv> &saved) {
+    for (const SavedEnv &e : saved) {
+        if (e.set)
+            setenv(e.name.c_str(), e.value.c_str(), 1);
+        else
+            unsetenv(e.name.c_str());
+    }
+}
 
 static void usage(const char *argv0) {
     printf("fluxbox-wayland %s - the fluxbox window manager as a wayland compositor\n\n"
@@ -31,6 +83,13 @@ static void usage(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
+    // first thing, before any library can start a thread
+    setHandledSignalsBlocked(true);
+    // children (XWayland started by wlroots, our spawned programs) must not
+    // inherit the blocked signals, or e.g. SIGTERM would not stop them
+    pthread_atfork(nullptr, nullptr, [] { setHandledSignalsBlocked(false); });
+    const std::vector<SavedEnv> start_env = saveEnvironment();
+
     Options opts;
     bool debug = false;
     bool no_toolbar = false;
@@ -99,9 +158,15 @@ int main(int argc, char **argv) {
         rc = server.run();
     }
     if (rc == 100 || rc == 101) {
-        const char *cmd = getenv("FBWL_RESTART_CMD");
-        if (rc == 101 && cmd && *cmd) {
-            execl("/bin/sh", "sh", "-c", cmd, static_cast<char *>(nullptr));
+        // a restart command must not inherit our blocked signals; a
+        // re-executed fluxbox-wayland blocks them again itself
+        setHandledSignalsBlocked(false);
+        const char *c = getenv("FBWL_RESTART_CMD");
+        std::string cmd = c ? c : "";
+        // back to the environment we were started with (see SavedEnv)
+        restoreEnvironment(start_env);
+        if (rc == 101 && !cmd.empty()) {
+            execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char *>(nullptr));
         }
         execvp(argv[0], argv);
         perror("restart");

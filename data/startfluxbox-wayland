@@ -24,8 +24,29 @@ if [ -d /proc/driver/nvidia ]; then
     export WLR_NO_HARDWARE_CURSORS=${WLR_NO_HARDWARE_CURSORS:-1}
 fi
 
+if [ -d /sys/module/virtio_gpu ]; then
+    # virtual GPU (UTM, QEMU): some hosts show the hardware cursor plane
+    # wrongly (UTM draws it upside down), a software cursor always works
+    export WLR_NO_HARDWARE_CURSORS=${WLR_NO_HARDWARE_CURSORS:-1}
+fi
+
 mkdir -p "$HOME/.fluxbox"
 [ -f "$HOME/.fluxbox/startup-wayland.env" ] && . "$HOME/.fluxbox/startup-wayland.env"
+
+# Log to a file unless -log was given: the session's stderr is otherwise the
+# login manager's console and lost. The previous log is kept as *.old.
+log_given=no
+for arg in "$@"; do
+    case "$arg" in -log|--log) log_given=yes ;; esac
+done
+if [ "$log_given" = no ]; then
+    logdir="${XDG_STATE_HOME:-$HOME/.local/state}/fluxbox-wayland"
+    if mkdir -p "$logdir" 2>/dev/null; then
+        log="$logdir/fluxbox-wayland.log"
+        [ -f "$log" ] && mv -f "$log" "$log.old"
+        set -- -log "$log" "$@"
+    fi
+fi
 
 if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
     exec dbus-run-session fluxbox-wayland "$@"

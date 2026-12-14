@@ -69,6 +69,12 @@ used). The compositor exports `WAYLAND_DISPLAY`, `DISPLAY` and
 `session.screen0.allowRemoteActions: true`; `_windows`, `_workspace`,
 `_outputs` queries always work).
 
+`startfluxbox-wayland` writes the log of the session to
+`~/.local/state/fluxbox-wayland/fluxbox-wayland.log` (the previous session's
+log is kept as `fluxbox-wayland.log.old`). Programs started from the session
+log there too, like `~/.xsession-errors` on X11. Pass `-log FILE` to use
+another file.
+
 ## GPU support
 
 fluxbox-wayland has no vendor specific code. It uses the standard Linux
@@ -81,7 +87,7 @@ supports kernel modesetting (DRM/KMS):
 | Intel | i915, xe (Mesa) | works out of the box |
 | NVIDIA | proprietary (≥ 495, GBM) | needs `nvidia-drm.modeset=1` (the default since 560) |
 | NVIDIA | nouveau (Mesa) | works out of the box |
-| Virtual machines | virtio-gpu, vmwgfx, QXL, ... | software rendering if the VM has no 3D acceleration |
+| Virtual machines | virtio-gpu, vmwgfx, QXL, ... | software rendering if the VM has no 3D acceleration; with virtio-gpu (UTM, QEMU) `startfluxbox-wayland` uses a software cursor |
 | No GPU / unsupported | simpledrm, efifb | software rendering |
 
 Rendering:
@@ -103,7 +109,8 @@ Driver specific tips:
   `cat /sys/module/nvidia_drm/parameters/modeset` prints `Y`.
 * **Several GPUs (laptops with hybrid graphics):** `WLR_DRM_DEVICES=/dev/dri/card1`
   selects the GPU that drives the displays (separate several with `:`).
-* **Flickering or invisible cursor:** try `WLR_NO_HARDWARE_CURSORS=1`.
+* **Flickering, invisible or upside down cursor:** try `WLR_NO_HARDWARE_CURSORS=1`
+  (set automatically for NVIDIA and virtio-gpu).
 * **Permissions:** your user needs access to the GPU, normally granted by
   logind (start from a display manager or a TTY login) or the `video` and
   `render` groups.
@@ -122,6 +129,12 @@ the next milestone (wlroots 0.19 provides color-management-v1).
 Changing the style from the menu writes `session.styleFile` to `init` like
 fluxbox does; only changed lines are rewritten, the rest of the file is kept
 byte for byte.
+
+`Restart` re-executes the compositor, but unlike on X11 the open windows do
+not survive it: Wayland applications lose their connection to the
+compositor. `Reconfigure` (or editing the menu, keys or style and choosing
+Reconfigure) reloads everything without closing windows; the menu file is
+not reloaded automatically when it changes.
 
 ## Testing
 

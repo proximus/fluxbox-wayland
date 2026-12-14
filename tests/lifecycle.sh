@@ -22,9 +22,31 @@ $H remote "ToggleToolbarVisible"; $H remote "ToggleToolbarVisible"; sleep 0.3
 $H remote "AddWorkspace"; $H remote "RemoveLastWorkspace"; sleep 0.3
 $H remote "Delay {Exec true} 100000"; sleep 0.3
 $H remote "NoSuchCommand"
+# signals: USR1/USR2 reconfigure, HUP restarts in place. They must not kill
+# the compositor, whichever thread the kernel delivers them to.
+P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
+for sig in USR1 USR2 HUP; do
+    kill -$sig "$P"; sleep 1.5
+    if kill -0 "$P" 2>/dev/null && $H remote _ping >/dev/null 2>&1; then
+        echo "SIG$sig: compositor alive"
+    else
+        echo "SIG$sig: COMPOSITOR DIED"
+    fi
+done
+# the restarted process must not inherit the variables it exported itself,
+# or wlroots would try to run nested inside its own (closed) display
+env_leak=$(tr '\0' '\n' < /proc/$P/environ | grep -cE '^(WAYLAND_DISPLAY|DISPLAY|FLUXBOX_SOCKET)=')
+[ "$env_leak" -eq 0 ] && echo "restart environment: clean" || echo "RESTART INHERITED ITS OWN DISPLAY VARIABLES"
+for t in /proc/$P/task/*; do
+    blk=$(sed -n 's/^SigBlk:\t//p' "$t/status")
+    # SIGHUP(1) SIGINT(2) SIGUSR1(10) SIGUSR2(12) SIGTERM(15) -> 0x4a03
+    [ $(( 0x$blk & 0x4a03 )) -eq $(( 0x4a03 )) ] || echo "thread $(cat $t/comm) does not block the handled signals"
+done
+$H run "foot -T three"; sleep 1.5   # windows were closed by the HUP restart
 I key Mod1+F4; sleep 0.5
 $H remote _windows | wc -l
 I key Control+Mod1+Delete; sleep 1.5
 pgrep -f "/fluxbox-wayland -d" >/dev/null && echo "STILL RUNNING after Exit" || echo "exited cleanly"
+grep -E "Assertion|Aborted|Segmentation" /tmp/fbwl-headless.log && echo "SHUTDOWN CRASHED"
 grep -cE "AddressSanitizer|runtime error|LeakSanitizer" /tmp/fbwl-headless.log
 grep -E -A12 "AddressSanitizer|runtime error" /tmp/fbwl-headless.log | head -40

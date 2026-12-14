@@ -127,28 +127,73 @@ struct Server::SessionLock {
 Server::Server() { g_server = this; }
 
 Server::~Server() {
+    // wlroots asserts that no listener is attached to an object's signals
+    // when the object is destroyed, so the order below matters.
     if (m_clockTimer)
         wl_event_source_remove(m_clockTimer);
+    if (m_autoRaiseTimer)
+        wl_event_source_remove(m_autoRaiseTimer);
     for (auto *src : m_signalSources)
         wl_event_source_remove(src);
+    m_signalSources.clear();
     ipc.reset();
+    keyboardGrab = nullptr;
+    endGrab(true);
+    hideMenus();
+
+    // 1. clients go away; their windows, layer surfaces and popups clean up
+    //    through their own destroy handlers
     if (display)
         wl_display_destroy_clients(display);
-    hideMenus();
+    m_lock.reset();
+
+    // 2. our objects that own event sources (timers) or listeners on wlroots
+    //    objects, while the event loop still exists
     rootMenu.reset();
     windowMenu.reset();
     workspaceMenu.reset();
     clientMenu.reset();
     customMenu.reset();
+    m_oneShotCommands.clear();
+    keys.reset();
     toolbar.reset();
-    if (xwayland)
+    background.reset();
+    remember.reset();
+    outputMgmt.reset();
+    foreignToplevels.reset();
+    keyboards.clear();
+
+    // 3. the server's own listeners
+    for (Listener *l : {&m_newOutput, &m_layoutChange, &m_newInput, &m_newXdgToplevel, &m_newXdgPopup,
+                        &m_newLayerSurface, &m_newXdgDecoration, &m_newKdeDecoration, &m_xwlReady,
+                        &m_xwlNewSurface, &m_cursorMotion, &m_cursorMotionAbs, &m_cursorButton,
+                        &m_cursorAxis, &m_cursorFrame, &m_requestCursor, &m_requestSetSelection,
+                        &m_requestSetPrimary, &m_requestStartDrag, &m_startDrag, &m_activationRequest,
+                        &m_newConstraint, &m_inhibitCreate, &m_newLock, &m_newVirtualKeyboard,
+                        &m_newVirtualPointer, &m_cursorShapeRequest, &m_outputPowerSetMode,
+                        &m_backendDestroy})
+        l->disconnect();
+
+    // 4. wlroots objects; outputs and input devices are destroyed with the
+    //    backend and remove themselves through their destroy listeners
+    //    (Output's destructor calls back into the server, so the pointers
+    //    are cleared as soon as an object is gone)
+    if (xwayland) {
         wlr_xwayland_destroy(xwayland);
-    if (cursor)
+        xwayland = nullptr;
+    }
+    if (cursor) {
         wlr_cursor_destroy(cursor);
-    if (xcursorMgr)
+        cursor = nullptr;
+    }
+    if (xcursorMgr) {
         wlr_xcursor_manager_destroy(xcursorMgr);
-    if (backend)
+        xcursorMgr = nullptr;
+    }
+    if (backend) {
         wlr_backend_destroy(backend);
+        backend = nullptr;
+    }
     if (display)
         wl_display_destroy(display);
     if (scene)
