@@ -1,0 +1,256 @@
+// XdgClient.cc - xdg-shell toplevels and popups.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Client.hh"
+#include "Output.hh"
+#include "Server.hh"
+#include "Window.hh"
+
+namespace fbwl {
+
+namespace {
+
+class XdgClient : public Client {
+public:
+    XdgClient(Server &s, wlr_xdg_toplevel *t) : Client(s), m_top(t) {
+        tree = wlr_scene_xdg_surface_create(s.stagingTree, t->base);
+        t->base->data = tree;
+        t->base->surface->data = this;
+        tree->node.data = nullptr;
+
+        wlr_surface *surf = t->base->surface;
+        m_map.connect(&surf->events.map, [this](void *) {
+            handleMap();
+            if (window)
+                server.focusWindow(window, true);
+        });
+        m_unmap.connect(&surf->events.unmap, [this](void *) { handleUnmap(); });
+        m_commit.connect(&surf->events.commit, [this](void *) {
+            if (m_top->base->initial_commit) {
+                // let the client pick its size, but tell it we decorate
+                wlr_xdg_toplevel_set_size(m_top, 0, 0);
+                wlr_xdg_toplevel_set_wm_capabilities(
+                    m_top, WLR_XDG_TOPLEVEL_WM_CAPABILITIES_WINDOW_MENU |
+                               WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+                               WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
+                               WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
+                if (m_deco)
+                    wlr_xdg_toplevel_decoration_v1_set_mode(m_deco, decoMode());
+                return;
+            }
+            handleCommit();
+        });
+        m_destroy.connect(&t->events.destroy, [this](void *) {
+            m_map.disconnect();
+            m_unmap.disconnect();
+            m_commit.disconnect();
+            m_destroy.disconnect();
+            m_title.disconnect();
+            m_appid.disconnect();
+            m_reqMove.disconnect();
+            m_reqResize.disconnect();
+            m_reqMax.disconnect();
+            m_reqFull.disconnect();
+            m_reqMin.disconnect();
+            m_reqMenu.disconnect();
+            m_setParent.disconnect();
+            m_decoDestroy.disconnect();
+            m_decoMode.disconnect();
+            handleDestroy();
+        });
+        m_title.connect(&t->events.set_title, [this](void *) { handleTitleChange(); });
+        m_appid.connect(&t->events.set_app_id, [this](void *) { handleTitleChange(); });
+        m_reqMove.connect(&t->events.request_move, [this](void *) { handleRequestMove(); });
+        m_reqResize.connect(&t->events.request_resize, [this](void *data) {
+            auto *ev = static_cast<wlr_xdg_toplevel_resize_event *>(data);
+            handleRequestResize(ev->edges);
+        });
+        m_reqMax.connect(&t->events.request_maximize, [this](void *) {
+            if (!m_top->base->initialized)
+                return;
+            bool want = m_top->requested.maximized;
+            if (window)
+                handleRequestMaximize(want, want, false);
+            else
+                wlr_xdg_surface_schedule_configure(m_top->base);
+        });
+        m_reqFull.connect(&t->events.request_fullscreen, [this](void *) {
+            if (!m_top->base->initialized)
+                return;
+            if (window)
+                handleRequestFullscreen(m_top->requested.fullscreen);
+            else
+                wlr_xdg_surface_schedule_configure(m_top->base);
+        });
+        m_reqMin.connect(&t->events.request_minimize, [this](void *) { handleRequestMinimize(true); });
+        m_reqMenu.connect(&t->events.request_show_window_menu, [this](void *data) {
+            auto *ev = static_cast<wlr_xdg_toplevel_show_window_menu_event *>(data);
+            if (window) {
+                wlr_box cb = window->contentBox();
+                server.showWindowMenu(window, cb.x + ev->x, cb.y + ev->y, false);
+            }
+        });
+        m_setParent.connect(&t->events.set_parent, [this](void *) {
+            if (window)
+                server.restack();
+        });
+    }
+
+    Kind kind() const override { return Kind::Xdg; }
+    wlr_surface *surface() const override { return m_top->base->surface; }
+    std::string title() const override { return m_top->title ? m_top->title : ""; }
+    std::string appId() const override { return m_top->app_id ? m_top->app_id : ""; }
+    std::string instanceName() const override { return appId(); }
+    std::string className() const override { return appId(); }
+    pid_t pid() const override {
+        pid_t p = 0;
+        wl_client_get_credentials(m_top->base->client->client, &p, nullptr, nullptr);
+        return p;
+    }
+    int width() const override { return m_top->base->geometry.width; }
+    int height() const override { return m_top->base->geometry.height; }
+    void contentOffset(int &dx, int &dy) const override {
+        dx = -m_top->base->geometry.x;
+        dy = -m_top->base->geometry.y;
+    }
+    void configure(int, int, int w, int h) override {
+        if (!m_top->base->initialized)
+            return;
+        if (m_top->scheduled.width == w && m_top->scheduled.height == h &&
+            m_top->current.width == w && m_top->current.height == h)
+            return;
+        wlr_xdg_toplevel_set_size(m_top, w, h);
+    }
+    void setActivated(bool on) override {
+        if (m_top->base->initialized)
+            wlr_xdg_toplevel_set_activated(m_top, on);
+    }
+    void setMaximized(bool h, bool v) override {
+        if (m_top->base->initialized)
+            wlr_xdg_toplevel_set_maximized(m_top, h && v);
+    }
+    void setFullscreen(bool on) override {
+        if (m_top->base->initialized)
+            wlr_xdg_toplevel_set_fullscreen(m_top, on);
+    }
+    void setResizing(bool on) override {
+        if (m_top->base->initialized)
+            wlr_xdg_toplevel_set_resizing(m_top, on);
+    }
+    void setTiled(uint32_t edges) override {
+        if (m_top->base->initialized && wl_resource_get_version(m_top->resource) >= 2)
+            wlr_xdg_toplevel_set_tiled(m_top, edges);
+    }
+    void setMinimized(bool) override {}
+    void sendClose() override { wlr_xdg_toplevel_send_close(m_top); }
+
+    SizeHints sizeHints() const override {
+        SizeHints h;
+        h.minW = std::max(1, m_top->current.min_width);
+        h.minH = std::max(1, m_top->current.min_height);
+        h.maxW = m_top->current.max_width;
+        h.maxH = m_top->current.max_height;
+        return h;
+    }
+    Client *transientFor() const override {
+        if (!m_top->parent)
+            return nullptr;
+        return static_cast<Client *>(m_top->parent->base->surface->data);
+    }
+    bool isDialog() const override {
+        const auto &c = m_top->current;
+        return m_top->parent || (c.min_width > 0 && c.min_width == c.max_width &&
+                                 c.min_height > 0 && c.min_height == c.max_height);
+    }
+    bool wantsDecorations() const override { return !m_clientSide; }
+
+    void setDecoration(wlr_xdg_toplevel_decoration_v1 *d) {
+        m_deco = d;
+        m_decoDestroy.connect(&d->events.destroy, [this](void *) {
+            m_deco = nullptr;
+            m_decoDestroy.disconnect();
+            m_decoMode.disconnect();
+        });
+        m_decoMode.connect(&d->events.request_mode, [this](void *) {
+            // fluxbox decorates everything unless the client insists
+            m_clientSide = m_deco->requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE &&
+                           getenv("FBWL_ALLOW_CSD");
+            if (m_top->base->initialized)
+                wlr_xdg_toplevel_decoration_v1_set_mode(m_deco, decoMode());
+            if (window)
+                window->setDeco(m_clientSide ? DECO_NONE : window->deco == DECO_NONE ? DECO_NORMAL : window->deco);
+        });
+        if (m_top->base->initialized)
+            wlr_xdg_toplevel_decoration_v1_set_mode(m_deco, decoMode());
+    }
+
+private:
+    wlr_xdg_toplevel_decoration_v1_mode decoMode() const {
+        return m_clientSide ? WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                            : WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    }
+
+    wlr_xdg_toplevel *m_top;
+    wlr_xdg_toplevel_decoration_v1 *m_deco = nullptr;
+    bool m_clientSide = false;
+    Listener m_map, m_unmap, m_commit, m_destroy, m_title, m_appid, m_reqMove, m_reqResize, m_reqMax,
+        m_reqFull, m_reqMin, m_reqMenu, m_setParent, m_decoDestroy, m_decoMode;
+};
+
+// Popups are owned by their parent's scene tree and only need to be kept on
+// screen.
+class XdgPopup {
+public:
+    XdgPopup(Server &s, wlr_xdg_popup *p) : m_server(s), m_popup(p) {
+        m_commit.connect(&p->base->surface->events.commit, [this](void *) {
+            if (m_popup->base->initial_commit)
+                unconstrain();
+        });
+        m_reposition.connect(&p->events.reposition, [this](void *) { unconstrain(); });
+        m_destroy.connect(&p->events.destroy, [this](void *) { delete this; });
+    }
+
+private:
+    void unconstrain() {
+        wlr_scene_tree *tree = static_cast<wlr_scene_tree *>(m_popup->base->data);
+        if (!tree) {
+            wlr_xdg_surface_schedule_configure(m_popup->base);
+            return;
+        }
+        // the popup's parent position in layout coordinates
+        wlr_scene_tree *parent_tree = tree->node.parent;
+        int lx = 0, ly = 0;
+        wlr_scene_node_coords(&parent_tree->node, &lx, &ly);
+        Output *o = m_server.outputAt(lx, ly);
+        if (!o)
+            o = m_server.primaryOutput();
+        if (!o) {
+            wlr_xdg_surface_schedule_configure(m_popup->base);
+            return;
+        }
+        wlr_box box = o->box;
+        box.x -= lx;
+        box.y -= ly;
+        wlr_xdg_popup_unconstrain_from_box(m_popup, &box);
+    }
+
+    Server &m_server;
+    wlr_xdg_popup *m_popup;
+    Listener m_commit, m_reposition, m_destroy;
+};
+
+} // namespace
+
+Client *createXdgClient(Server &s, wlr_xdg_toplevel *t) { return new XdgClient(s, t); }
+
+void createXdgPopup(Server &s, wlr_xdg_popup *p, wlr_scene_tree *parent_tree) {
+    if (parent_tree)
+        p->base->data = wlr_scene_xdg_surface_create(parent_tree, p->base);
+    new XdgPopup(s, p);
+}
+
+void setXdgDecoration(Client *c, wlr_xdg_toplevel_decoration_v1 *d) {
+    if (c && c->kind() == Client::Kind::Xdg)
+        static_cast<XdgClient *>(c)->setDecoration(d);
+}
+
+} // namespace fbwl

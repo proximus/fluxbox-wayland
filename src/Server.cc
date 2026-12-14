@@ -1,0 +1,1266 @@
+// Server.cc - compositor setup, windows, focus, workspaces, outputs, menus.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Server.hh"
+#include "Background.hh"
+#include "Client.hh"
+#include "ClientPattern.hh"
+#include "Commands.hh"
+#include "ForeignToplevel.hh"
+#include "Image.hh"
+#include "Ipc.hh"
+#include "Keys.hh"
+#include "LayerShell.hh"
+#include "Menu.hh"
+#include "Output.hh"
+#include "OutputManagement.hh"
+#include "Remember.hh"
+#include "StringUtil.hh"
+#include "Toolbar.hh"
+#include "Window.hh"
+
+#include <algorithm>
+#include <csignal>
+#include <cmath>
+#include <set>
+#include <sys/wait.h>
+
+namespace fbwl {
+
+Server *g_server = nullptr;
+
+// --- layers ------------------------------------------------------------------------
+
+Layer layerFromFluxboxNumber(int n) {
+    if (n <= 2)
+        return Layer::AboveDock;
+    if (n <= 4)
+        return Layer::Dock;
+    if (n <= 6)
+        return Layer::Top;
+    if (n <= 8)
+        return Layer::Normal;
+    if (n <= 10)
+        return Layer::Bottom;
+    return Layer::Desktop;
+}
+
+int layerToFluxboxNumber(Layer l) { return 2 + 2 * static_cast<int>(l); }
+
+const char *layerName(Layer l) {
+    switch (l) {
+    case Layer::AboveDock: return "AboveDock";
+    case Layer::Dock: return "Dock";
+    case Layer::Top: return "Top";
+    case Layer::Normal: return "Normal";
+    case Layer::Bottom: return "Bottom";
+    case Layer::Desktop: return "Desktop";
+    default: return "Normal";
+    }
+}
+
+bool parseLayer(const std::string &s, Layer &out) {
+    std::string l = toLower(trim(s));
+    if (l == "abovedock" || l == "menu") out = Layer::AboveDock;
+    else if (l == "dock") out = Layer::Dock;
+    else if (l == "top") out = Layer::Top;
+    else if (l == "normal") out = Layer::Normal;
+    else if (l == "bottom") out = Layer::Bottom;
+    else if (l == "desktop") out = Layer::Desktop;
+    else if (auto n = toInt(l)) out = layerFromFluxboxNumber(*n);
+    else return false;
+    return true;
+}
+
+// --- session lock ---------------------------------------------------------------------
+
+struct Server::SessionLock {
+    Server &s;
+    wlr_session_lock_v1 *lock;
+    Listener newSurface, unlock, destroy;
+    std::vector<std::unique_ptr<Listener>> surfaceListeners;
+
+    SessionLock(Server &srv, wlr_session_lock_v1 *l) : s(srv), lock(l) {
+        newSurface.connect(&l->events.new_surface, [this](void *d) {
+            auto *ls = static_cast<wlr_session_lock_surface_v1 *>(d);
+            Output *o = ls->output ? static_cast<Output *>(ls->output->data) : nullptr;
+            if (!o)
+                return;
+            wlr_scene_tree *t = wlr_scene_subsurface_tree_create(s.lockTree, ls->surface);
+            wlr_scene_node_set_position(&t->node, o->box.x, o->box.y);
+            wlr_session_lock_surface_v1_configure(ls, o->box.width, o->box.height);
+            auto map = std::make_unique<Listener>();
+            map->connect(&ls->surface->events.map, [this, ls](void *) { s.setKeyboardFocus(ls->surface); });
+            surfaceListeners.push_back(std::move(map));
+            s.setKeyboardFocus(ls->surface);
+        });
+        unlock.connect(&l->events.unlock, [this](void *) {
+            s.locked = false;
+            for (Output *o : s.outputs)
+                if (o->lockBlank) {
+                    wlr_scene_node_destroy(&o->lockBlank->node);
+                    o->lockBlank = nullptr;
+                }
+            s.revertFocus();
+        });
+        destroy.connect(&l->events.destroy, [this](void *) {
+            // a crashed locker keeps the screen locked (blanked) on purpose
+            surfaceListeners.clear();
+            s.m_lock.reset();
+        });
+        s.locked = true;
+        s.hideMenus();
+        s.endGrab(true);
+        float black[4] = {0, 0, 0, 1};
+        for (Output *o : s.outputs) {
+            if (!o->lockBlank)
+                o->lockBlank = wlr_scene_rect_create(s.lockTree, o->box.width, o->box.height, black);
+            wlr_scene_node_set_position(&o->lockBlank->node, o->box.x, o->box.y);
+            wlr_scene_node_lower_to_bottom(&o->lockBlank->node);
+        }
+        wlr_seat_keyboard_notify_clear_focus(s.seat);
+        wlr_session_lock_v1_send_locked(l);
+    }
+};
+
+// --- construction --------------------------------------------------------------------------
+
+Server::Server() { g_server = this; }
+
+Server::~Server() {
+    if (m_clockTimer)
+        wl_event_source_remove(m_clockTimer);
+    for (auto *src : m_signalSources)
+        wl_event_source_remove(src);
+    ipc.reset();
+    if (display)
+        wl_display_destroy_clients(display);
+    hideMenus();
+    rootMenu.reset();
+    windowMenu.reset();
+    workspaceMenu.reset();
+    clientMenu.reset();
+    customMenu.reset();
+    toolbar.reset();
+    if (xwayland)
+        wlr_xwayland_destroy(xwayland);
+    if (cursor)
+        wlr_cursor_destroy(cursor);
+    if (xcursorMgr)
+        wlr_xcursor_manager_destroy(xcursorMgr);
+    if (backend)
+        wlr_backend_destroy(backend);
+    if (display)
+        wl_display_destroy(display);
+    if (scene)
+        wlr_scene_node_destroy(&scene->tree.node);
+    g_server = nullptr;
+}
+
+bool Server::init(const Options &o) {
+    opts = o;
+    display = wl_display_create();
+    loop = wl_display_get_event_loop(display);
+
+    backend = wlr_backend_autocreate(loop, &session);
+    if (!backend) {
+        wlr_log(WLR_ERROR, "failed to create wlroots backend");
+        return false;
+    }
+    renderer = wlr_renderer_autocreate(backend);
+    if (!renderer) {
+        wlr_log(WLR_ERROR, "failed to create renderer");
+        return false;
+    }
+    wlr_renderer_init_wl_shm(renderer, display);
+    allocator = wlr_allocator_autocreate(backend, renderer);
+    if (!allocator) {
+        wlr_log(WLR_ERROR, "failed to create allocator");
+        return false;
+    }
+
+    compositor = wlr_compositor_create(display, 6, renderer);
+    wlr_subcompositor_create(display);
+    wlr_data_device_manager_create(display);
+    outputLayout = wlr_output_layout_create(display);
+
+    scene = wlr_scene_create();
+    sceneLayout = wlr_scene_attach_output_layout(scene, outputLayout);
+    if (wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DMABUF)) {
+        wlr_linux_dmabuf_v1 *dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(display, 5, renderer);
+        wlr_scene_set_linux_dmabuf_v1(scene, dmabuf);
+    }
+
+    // scene trees, bottom to top
+    bgTree = wlr_scene_tree_create(&scene->tree);
+    layerTree[0] = wlr_scene_tree_create(&scene->tree); // background
+    layerTree[1] = wlr_scene_tree_create(&scene->tree); // bottom
+    for (Layer l : {Layer::Desktop, Layer::Bottom, Layer::Normal, Layer::Top, Layer::Dock})
+        winTree[static_cast<int>(l)] = wlr_scene_tree_create(&scene->tree);
+    layerTree[2] = wlr_scene_tree_create(&scene->tree); // top
+    winTree[static_cast<int>(Layer::AboveDock)] = wlr_scene_tree_create(&scene->tree);
+    unmanagedTree = wlr_scene_tree_create(&scene->tree);
+    layerTree[3] = wlr_scene_tree_create(&scene->tree); // overlay
+    menuTree = wlr_scene_tree_create(&scene->tree);
+    osdTree = wlr_scene_tree_create(&scene->tree);
+    dragTree = wlr_scene_tree_create(&scene->tree);
+    lockTree = wlr_scene_tree_create(&scene->tree);
+    stagingTree = wlr_scene_tree_create(&scene->tree);
+    wlr_scene_node_set_enabled(&stagingTree->node, false);
+    toolbarTree = winTree[static_cast<int>(Layer::Dock)];
+
+    initProtocols();
+    initInput();
+
+    m_newOutput.connect(&backend->events.new_output,
+                        [this](void *d) { onNewOutput(static_cast<wlr_output *>(d)); });
+    m_layoutChange.connect(&outputLayout->events.change, [this](void *) { outputLayoutChanged(); });
+
+    loadConfig();
+
+    const char *sock = wl_display_add_socket_auto(display);
+    if (!sock) {
+        wlr_log(WLR_ERROR, "cannot create wayland socket");
+        return false;
+    }
+    socketName = sock;
+
+    if (!opts.noXwayland)
+        initXwayland();
+
+    if (!wlr_backend_start(backend)) {
+        wlr_log(WLR_ERROR, "failed to start backend");
+        return false;
+    }
+    setenv("WAYLAND_DISPLAY", socketName.c_str(), 1);
+    setenv("XDG_CURRENT_DESKTOP", "fluxbox", 0);
+    setenv("XDG_SESSION_TYPE", "wayland", 1);
+    setenv("XDG_SESSION_DESKTOP", "fluxbox", 0);
+
+    // fluxbox-remote socket
+    ipc = std::make_unique<Ipc>(*this);
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    std::string ipc_path = std::string(rt ? rt : "/tmp") + "/fluxbox-wayland." + socketName + ".sock";
+    if (ipc->start(ipc_path))
+        setenv("FLUXBOX_SOCKET", ipc_path.c_str(), 1);
+
+    // signals: like fluxbox, HUP restarts and USR1/USR2 reload the config
+    auto addSignal = [this](int sig, int (*fn)(int, void *)) {
+        m_signalSources.push_back(wl_event_loop_add_signal(loop, sig, fn, this));
+    };
+    addSignal(SIGTERM, [](int, void *d) -> int { static_cast<Server *>(d)->quit(); return 0; });
+    addSignal(SIGINT, [](int, void *d) -> int { static_cast<Server *>(d)->quit(); return 0; });
+    addSignal(SIGHUP, [](int, void *d) -> int { static_cast<Server *>(d)->restart(); return 0; });
+    addSignal(SIGUSR1, [](int, void *d) -> int { static_cast<Server *>(d)->reconfigure(); return 0; });
+    addSignal(SIGUSR2, [](int, void *d) -> int { static_cast<Server *>(d)->reconfigure(); return 0; });
+    signal(SIGPIPE, SIG_IGN);
+
+    m_clockTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+        auto *s = static_cast<Server *>(d);
+        if (s->toolbar)
+            s->toolbar->updateClock();
+        wl_event_source_timer_update(s->m_clockTimer, 1000 - static_cast<int>(s->nowMsec() % 1000));
+        return 0;
+    }, this);
+    wl_event_source_timer_update(m_clockTimer, 1000);
+
+    wlr_log(WLR_INFO, "fluxbox-wayland %s running on WAYLAND_DISPLAY=%s", FBWL_VERSION, socketName.c_str());
+    runStartup();
+    return true;
+}
+
+void Server::initProtocols() {
+    xdgShell = wlr_xdg_shell_create(display, 5);
+    m_newXdgToplevel.connect(&xdgShell->events.new_toplevel,
+                             [this](void *d) { onNewXdgToplevel(static_cast<wlr_xdg_toplevel *>(d)); });
+    m_newXdgPopup.connect(&xdgShell->events.new_popup,
+                          [this](void *d) { onNewXdgPopup(static_cast<wlr_xdg_popup *>(d)); });
+
+    layerShell = wlr_layer_shell_v1_create(display, 4);
+    m_newLayerSurface.connect(&layerShell->events.new_surface,
+                              [this](void *d) { onNewLayerSurface(static_cast<wlr_layer_surface_v1 *>(d)); });
+
+    xdgDecoMgr = wlr_xdg_decoration_manager_v1_create(display);
+    m_newXdgDecoration.connect(&xdgDecoMgr->events.new_toplevel_decoration, [this](void *d) {
+        auto *deco = static_cast<wlr_xdg_toplevel_decoration_v1 *>(d);
+        Client *c = static_cast<Client *>(deco->toplevel->base->surface->data);
+        setXdgDecoration(c, deco);
+    });
+    kdeDecoMgr = wlr_server_decoration_manager_create(display);
+    wlr_server_decoration_manager_set_default_mode(kdeDecoMgr, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+
+    wlr_export_dmabuf_manager_v1_create(display);
+    wlr_screencopy_manager_v1_create(display);
+    wlr_ext_image_copy_capture_manager_v1_create(display, 1);
+    wlr_ext_output_image_capture_source_manager_v1_create(display, 1);
+    wlr_data_control_manager_v1_create(display);
+    wlr_ext_data_control_manager_v1_create(display, 1);
+    wlr_primary_selection_v1_device_manager_create(display);
+    wlr_viewporter_create(display);
+    wlr_presentation_create(display, backend, 2);
+    wlr_single_pixel_buffer_manager_v1_create(display);
+    wlr_fractional_scale_manager_v1_create(display, 1);
+    wlr_xdg_output_manager_v1_create(display, outputLayout);
+    wlr_alpha_modifier_v1_create(display);
+    wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
+
+    xdgActivation = wlr_xdg_activation_v1_create(display);
+    m_activationRequest.connect(&xdgActivation->events.request_activate, [this](void *d) {
+        auto *ev = static_cast<wlr_xdg_activation_v1_request_activate_event *>(d);
+        Client *c = ev->surface ? static_cast<Client *>(ev->surface->data) : nullptr;
+        if (!c || !c->window)
+            return;
+        if (wlr_xdg_surface_try_from_wlr_surface(ev->surface) == nullptr)
+            return;
+        Window *w = c->window;
+        if (w->minimized)
+            w->deiconify(true);
+        else {
+            if (!w->onWorkspace(currentWorkspace))
+                setWorkspace(w->workspace);
+            focusWindow(w, true);
+        }
+    });
+
+    cursorShape = wlr_cursor_shape_manager_v1_create(display, 1);
+    m_cursorShapeRequest.connect(&cursorShape->events.request_set_shape, [this](void *d) {
+        auto *ev = static_cast<wlr_cursor_shape_manager_v1_request_set_shape_event *>(d);
+        if (grabActive() || ev->seat_client != seat->pointer_state.focused_client)
+            return;
+        wlr_cursor_set_xcursor(cursor, xcursorMgr, wlr_cursor_shape_v1_name(ev->shape));
+    });
+
+    idleNotifier = wlr_idle_notifier_v1_create(display);
+    idleInhibit = wlr_idle_inhibit_v1_create(display);
+    pointerConstraints = wlr_pointer_constraints_v1_create(display);
+    relativePointer = wlr_relative_pointer_manager_v1_create(display);
+    pointerGestures = wlr_pointer_gestures_v1_create(display);
+    shortcutsInhibit = wlr_keyboard_shortcuts_inhibit_v1_create(display);
+
+    virtualKeyboard = wlr_virtual_keyboard_manager_v1_create(display);
+    m_newVirtualKeyboard.connect(&virtualKeyboard->events.new_virtual_keyboard, [this](void *d) {
+        auto *vk = static_cast<wlr_virtual_keyboard_v1 *>(d);
+        onNewInput(&vk->keyboard.base);
+    });
+    virtualPointer = wlr_virtual_pointer_manager_v1_create(display);
+    m_newVirtualPointer.connect(&virtualPointer->events.new_virtual_pointer, [this](void *d) {
+        auto *ev = static_cast<wlr_virtual_pointer_v1_new_pointer_event *>(d);
+        onNewInput(&ev->new_pointer->pointer.base);
+    });
+
+    outputPower = wlr_output_power_manager_v1_create(display);
+    m_outputPowerSetMode.connect(&outputPower->events.set_mode, [this](void *d) {
+        auto *ev = static_cast<wlr_output_power_v1_set_mode_event *>(d);
+        wlr_output_state st;
+        wlr_output_state_init(&st);
+        wlr_output_state_set_enabled(&st, ev->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+        wlr_output_commit_state(ev->output, &st);
+        wlr_output_state_finish(&st);
+    });
+
+    lockManager = wlr_session_lock_manager_v1_create(display);
+    m_newLock.connect(&lockManager->events.new_lock,
+                      [this](void *d) { onNewSessionLock(static_cast<wlr_session_lock_v1 *>(d)); });
+
+    outputMgmt = std::make_unique<OutputManagement>(*this);
+    foreignToplevels = std::make_unique<ForeignToplevelManager>(*this);
+}
+
+void Server::onNewSessionLock(wlr_session_lock_v1 *lock) {
+    if (m_lock && locked) {
+        wlr_session_lock_v1_destroy(lock);
+        return;
+    }
+    m_lock = std::make_unique<SessionLock>(*this, lock);
+}
+
+void Server::initXwayland() {
+    xwayland = wlr_xwayland_create(display, compositor, true);
+    if (!xwayland) {
+        wlr_log(WLR_ERROR, "XWayland not available, X11 applications will not work");
+        return;
+    }
+    m_xwlReady.connect(&xwayland->events.ready, [this](void *) {
+        wlr_xwayland_set_seat(xwayland, seat);
+        if (wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(xcursorMgr, "default", 1)) {
+            wlr_xcursor_image *img = xc->images[0];
+            wlr_xwayland_set_cursor(xwayland, img->buffer, img->width * 4, img->width, img->height,
+                                    static_cast<int32_t>(img->hotspot_x), static_cast<int32_t>(img->hotspot_y));
+        }
+    });
+    m_xwlNewSurface.connect(&xwayland->events.new_surface, [this](void *d) {
+        onNewXwaylandSurface(static_cast<wlr_xwayland_surface *>(d));
+    });
+    xDisplayName = xwayland->display_name ? xwayland->display_name : "";
+    setenv("DISPLAY", xDisplayName.c_str(), 1);
+    wlr_log(WLR_INFO, "XWayland will use X11 DISPLAY=%s", xDisplayName.c_str());
+}
+
+void Server::onNewXdgToplevel(wlr_xdg_toplevel *t) { createXdgClient(*this, t); }
+
+void Server::onNewXdgPopup(wlr_xdg_popup *p) {
+    // layer surface popups are handled by LayerSurface
+    if (!p->parent)
+        return;
+    if (wlr_layer_surface_v1_try_from_wlr_surface(p->parent))
+        return;
+    wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(p->parent);
+    wlr_scene_tree *parent_tree = parent ? static_cast<wlr_scene_tree *>(parent->data) : nullptr;
+    createXdgPopup(*this, p, parent_tree);
+}
+
+void Server::onNewXwaylandSurface(wlr_xwayland_surface *xs) { createXwaylandClient(*this, xs); }
+
+void Server::onNewLayerSurface(wlr_layer_surface_v1 *ls) { new LayerSurface(*this, ls); }
+
+void Server::onNewOutput(wlr_output *o) {
+    outputs.push_back(new Output(*this, o));
+    updateRenderScale();
+    outputLayoutChanged();
+}
+
+// --- config -----------------------------------------------------------------------------
+
+std::string Server::fluxboxDir() const { return config.fluxboxDir(); }
+
+void Server::loadConfig() {
+    std::string dir = opts.configDir.empty() ? expandPath("~/.fluxbox") : expandPath(opts.configDir);
+    std::string rc = opts.rcFile.empty() ? dir + "/init" : expandPath(opts.rcFile);
+    if (!config.load(rc))
+        wlr_log(WLR_INFO, "no init file at %s, using defaults", rc.c_str());
+
+    std::string fm = toLower(config.scr("focusModel", "ClickFocus"));
+    focusModel = fm == "mousefocus" || fm == "sloppyfocus" ? FocusModel::Mouse
+               : fm == "strictmousefocus" ? FocusModel::StrictMouse : FocusModel::Click;
+    workspaceCount = std::clamp(config.scrInt("workspaces", 4), 1, 64);
+    workspaceNames = config.workspaceNames();
+    if (currentWorkspace >= workspaceCount)
+        currentWorkspace = workspaceCount - 1;
+
+    if (!theme.load(config.styleFile(), config.styleOverlay()))
+        wlr_log(WLR_INFO, "style %s could not be loaded, using the default style",
+                config.styleFile().c_str());
+
+    keys = std::make_unique<Keys>(*this);
+    keys->load(config.keyFile());
+
+    remember = std::make_unique<Remember>(*this);
+    remember->load(config.appsFile());
+
+    rebuildMenus();
+
+    if (!toolbar)
+        toolbar = std::make_unique<Toolbar>(*this);
+    else
+        toolbar->reconfigure();
+
+    if (!background)
+        background = std::make_unique<Background>(*this);
+}
+
+void Server::rebuildMenus() {
+    hideMenus();
+    rootMenu = buildMenuFromFile(*this, config.menuFile());
+    windowMenu = buildWindowMenu(*this, config.windowMenuFile());
+    workspaceMenu = buildWorkspaceMenu(*this);
+}
+
+void Server::runStartup() {
+    // background: fbsetbg/feh lines are understood, anything else is run
+    std::string root = config.scr("rootCommand");
+    if (!root.empty()) {
+        if (!background->handleCommand(root, false))
+            spawn(root);
+    } else {
+        background->restoreLast();
+    }
+    background->render();
+
+    for (const auto &cmd : remember->startupCommands())
+        spawn(cmd);
+    std::string script = fluxboxDir() + "/startup-wayland";
+    if (access(script.c_str(), X_OK) == 0)
+        spawn("'" + script + "'");
+    else if (fileExists(script))
+        spawn("sh '" + script + "'");
+    if (!opts.startupCmd.empty())
+        spawn(opts.startupCmd);
+}
+
+void Server::reconfigure() {
+    // deferred: the command that asked for it may be owned by a menu or a
+    // key binding that is about to be replaced
+    wl_event_loop_add_idle(loop, [](void *d) {
+        auto *s = static_cast<Server *>(d);
+        s->loadConfig();
+        for (Window *w : s->windows)
+            w->updateFrame();
+        s->arrangeOutputs();
+        s->background->render();
+        if (s->toolbar)
+            s->toolbar->update();
+    }, this);
+}
+
+void Server::reloadStyle() {
+    wl_event_loop_add_idle(loop, [](void *d) {
+        auto *s = static_cast<Server *>(d);
+        s->theme.load(s->config.styleFile(), s->config.styleOverlay());
+        clearImageCache();
+        s->scheduleRedraw();
+    }, this);
+}
+
+void Server::setStyle(const std::string &path) {
+    config.set("session.styleFile", path);
+    saveRC();
+    reloadStyle();
+}
+
+void Server::scheduleRedraw() {
+    for (Window *w : windows)
+        w->updateFrame();
+    if (toolbar)
+        toolbar->reconfigure();
+    arrangeOutputs();
+    if (background)
+        background->render();
+}
+
+void Server::saveRC() {
+    if (!config.save())
+        wlr_log(WLR_ERROR, "could not write %s", config.path().c_str());
+}
+
+int Server::run() {
+    wl_display_run(display);
+    if (m_restart) {
+        // tear down first so the new instance can take over the session
+        std::vector<std::string> args = opts.argv;
+        std::string cmd = m_restartCmd;
+        return cmd.empty() ? 100 : 101; // main() re-execs
+    }
+    return m_exitCode;
+}
+
+void Server::quit(int code) {
+    m_exitCode = code;
+    wl_display_terminate(display);
+}
+
+void Server::restart(const std::string &cmd) {
+    m_restart = true;
+    m_restartCmd = cmd;
+    setenv("FBWL_RESTART_CMD", cmd.c_str(), 1);
+    wl_display_terminate(display);
+}
+
+// --- windows / focus ---------------------------------------------------------------------
+
+void Server::addWindow(Window *w) {
+    windows.push_back(w);
+    // apply state requested by the apps file or the client
+    Layer l = w->layer;
+    w->setLayer(l);
+    if (w->shaded) {
+        w->shaded = false;
+        w->setShaded(true);
+    }
+    bool min = w->minimized;
+    w->minimized = false;
+    w->updateVisibility();
+    w->setAlpha(w->focusAlpha, w->unfocusAlpha);
+    if (foreignToplevels)
+        foreignToplevels->add(w);
+    if (min) {
+        w->iconify();
+    } else if (w->onWorkspace(currentWorkspace)) {
+        bool focus_new = config.scrBool("focusNewWindows", true);
+        if (focus_new || w->isTransient() || !focused)
+            focusWindow(w, true);
+        else
+            w->raise();
+    }
+    if (toolbar)
+        toolbar->update();
+    pointerFocusUpdate();
+}
+
+void Server::removeWindow(Window *w) {
+    windows.erase(std::remove(windows.begin(), windows.end(), w), windows.end());
+    focusOrder.remove(w);
+    if (m_grab.win == w)
+        endGrab(true);
+    if (m_autoRaiseTarget == w)
+        m_autoRaiseTarget = nullptr;
+    if (m_lastClick.win == w)
+        m_lastClick.win = nullptr;
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+        if (m && m->visible() && m->targetWindow == w)
+            hideMenus();
+    if (foreignToplevels)
+        foreignToplevels->remove(w);
+    if (focused == w) {
+        focused = nullptr;
+        revertFocus();
+    }
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::setKeyboardFocus(wlr_surface *surface) {
+    if (!surface) {
+        wlr_seat_keyboard_notify_clear_focus(seat);
+        return;
+    }
+    if (seat->keyboard_state.focused_surface == surface)
+        return;
+    if (wlr_keyboard *kb = wlr_seat_get_keyboard(seat))
+        wlr_seat_keyboard_notify_enter(seat, surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
+    else
+        wlr_seat_keyboard_notify_enter(seat, surface, nullptr, 0, nullptr);
+
+    // pointer constraints follow keyboard focus
+    if (pointerConstraints) {
+        wlr_pointer_constraint_v1 *c =
+            wlr_pointer_constraints_v1_constraint_for_surface(pointerConstraints, surface, seat);
+        if (c)
+            wlr_pointer_constraint_v1_send_activated(c);
+    }
+}
+
+void Server::focusWindow(Window *w, bool raise) {
+    if (locked)
+        return;
+    if (!w) {
+        unfocus();
+        return;
+    }
+    if (std::find(windows.begin(), windows.end(), w) == windows.end())
+        return;
+    if (raise)
+        w->raise();
+    if (focused != w) {
+        Window *old = focused;
+        focused = w;
+        if (old)
+            old->setFocused(false);
+        w->setFocused(true);
+        if (old && toolbar)
+            toolbar->update();
+        if (foreignToplevels) {
+            if (old)
+                foreignToplevels->update(old);
+            foreignToplevels->update(w);
+        }
+    }
+    if (!m_cycling) {
+        focusOrder.remove(w);
+        focusOrder.push_front(w);
+    }
+    // an exclusive layer surface (e.g. a launcher) keeps the keyboard
+    if (focusedLayer && focusedLayer->exclusiveKeyboard())
+        return;
+    focusedLayer = nullptr;
+    if (Client *c = w->active()) {
+        if (c->surface())
+            setKeyboardFocus(c->surface());
+        for (Client *o : w->clients)
+            o->setActivated(o == c);
+    }
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::focusLayer(LayerSurface *l) {
+    if (locked || !l)
+        return;
+    focusedLayer = l;
+    setKeyboardFocus(l->layer->surface);
+}
+
+void Server::unfocus() {
+    if (focused) {
+        Window *old = focused;
+        focused = nullptr;
+        old->setFocused(false);
+        if (foreignToplevels)
+            foreignToplevels->update(old);
+    }
+    if (!(focusedLayer && focusedLayer->exclusiveKeyboard()))
+        wlr_seat_keyboard_notify_clear_focus(seat);
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::revertFocus() {
+    if (locked)
+        return;
+    if (focusedLayer && focusedLayer->mapped && focusedLayer->wantsKeyboard()) {
+        setKeyboardFocus(focusedLayer->layer->surface);
+        return;
+    }
+    focusedLayer = nullptr;
+    for (Window *w : focusOrder) {
+        if (w == focused)
+            continue;
+        if (w->isVisible() && !w->focusHidden) {
+            focusWindow(w, false);
+            return;
+        }
+    }
+    if (focused && focused->isVisible()) {
+        focusWindow(focused, false);
+        return;
+    }
+    unfocus();
+}
+
+void Server::raiseWindow(Window *w) {
+    if (w)
+        w->raise();
+}
+
+void Server::lowerWindow(Window *w) {
+    if (w)
+        w->lower();
+}
+
+void Server::restack() {
+    for (Window *w : windows)
+        if (w->transientParent())
+            wlr_scene_node_raise_to_top(&w->tree->node);
+}
+
+namespace {
+NodeTag *tagFor(wlr_scene_node *node) {
+    while (node) {
+        if (node->data)
+            return static_cast<NodeTag *>(node->data);
+        node = node->parent ? &node->parent->node : nullptr;
+    }
+    return nullptr;
+}
+} // namespace
+
+Window *Server::windowAt(double lx, double ly, wlr_surface **surface, double *sx, double *sy) {
+    double nx, ny;
+    wlr_scene_node *node = wlr_scene_node_at(&scene->tree.node, lx, ly, &nx, &ny);
+    if (surface)
+        *surface = nullptr;
+    if (!node)
+        return nullptr;
+    if (node->type == WLR_SCENE_NODE_BUFFER && surface) {
+        wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
+        if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b)) {
+            *surface = ss->surface;
+            if (sx)
+                *sx = nx;
+            if (sy)
+                *sy = ny;
+        }
+    }
+    NodeTag *t = tagFor(node);
+    if (t && t->kind == NodeTag::Window)
+        return static_cast<Window *>(t->ptr);
+    return nullptr;
+}
+
+std::vector<Window *> Server::stackingOrder() {
+    std::vector<Window *> out;
+    for (int l = 0; l < static_cast<int>(Layer::Count); ++l) {
+        wlr_scene_tree *t = winTree[l];
+        wlr_scene_node *n;
+        wl_list_for_each_reverse(n, &t->children, link) {
+            NodeTag *tag = static_cast<NodeTag *>(n->data);
+            if (tag && tag->kind == NodeTag::Window) {
+                Window *w = static_cast<Window *>(tag->ptr);
+                if (w->isVisible())
+                    out.push_back(w);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<Window *> Server::windowsOnWorkspace(int ws, bool include_min) const {
+    std::vector<Window *> out;
+    for (Window *w : windows)
+        if (w->onWorkspace(ws) && (include_min || !w->minimized))
+            out.push_back(w);
+    return out;
+}
+
+void Server::cycleWindows(int dir, const std::string &options, const std::string &pattern) {
+    bool st = options.find("static") != std::string::npos;
+    ClientPattern pat(pattern);
+    bool want_min = pattern.find("minimized") != std::string::npos || pattern.find("iconified") != std::string::npos;
+
+    auto eligible = [&](Window *w) {
+        if (w->focusHidden)
+            return false;
+        if (w->minimized && !want_min)
+            return false;
+        if (pat.empty())
+            return w->onWorkspace(currentWorkspace);
+        return pat.matches(w);
+    };
+
+    // While the modifiers of the binding are held, MRU cycling walks a
+    // snapshot of the focus order (like fluxbox), committed on release.
+    bool holding = currentModifiers() != 0 && !st;
+    if (!holding || !m_cycling) {
+        m_cycleList.clear();
+        if (st) {
+            for (Window *w : windows)
+                m_cycleList.push_back(w);
+        } else {
+            for (Window *w : focusOrder)
+                m_cycleList.push_back(w);
+            for (Window *w : windows)
+                if (std::find(m_cycleList.begin(), m_cycleList.end(), w) == m_cycleList.end())
+                    m_cycleList.push_back(w);
+        }
+    }
+    std::vector<Window *> list;
+    for (Window *w : m_cycleList)
+        if (std::find(windows.begin(), windows.end(), w) != windows.end() && eligible(w))
+            list.push_back(w);
+    if (list.empty())
+        return;
+    int n = static_cast<int>(list.size());
+    int cur = -1;
+    for (int i = 0; i < n; ++i)
+        if (list[i] == focused)
+            cur = i;
+    int next = cur < 0 ? (dir > 0 ? 0 : n - 1) : ((cur + dir) % n + n) % n;
+    Window *w = list[next];
+    if (holding)
+        m_cycling = true;
+    if (w->minimized)
+        w->deiconify(false);
+    focusWindow(w, true);
+}
+
+void Server::endCycling() {
+    if (!m_cycling)
+        return;
+    m_cycling = false;
+    m_cycleList.clear();
+    if (focused) {
+        focusOrder.remove(focused);
+        focusOrder.push_front(focused);
+    }
+}
+
+void Server::focusDirection(int dx, int dy) {
+    if (!focused)
+        return;
+    wlr_box fb = focused->frameBox();
+    double cx = fb.x + fb.width / 2.0, cy = fb.y + fb.height / 2.0;
+    Window *best = nullptr;
+    double best_d = 1e18;
+    for (Window *w : windows) {
+        if (w == focused || !w->isVisible() || w->focusHidden)
+            continue;
+        wlr_box b = w->frameBox();
+        double ox = b.x + b.width / 2.0, oy = b.y + b.height / 2.0;
+        double vx = ox - cx, vy = oy - cy;
+        double along = vx * dx + vy * dy;
+        if (along <= 0)
+            continue;
+        double across = std::abs(vx * dy) + std::abs(vy * dx);
+        double d = along + 2 * across;
+        if (d < best_d) {
+            best_d = d;
+            best = w;
+        }
+    }
+    if (best)
+        focusWindow(best, true);
+}
+
+// --- workspaces ---------------------------------------------------------------------------------
+
+std::string Server::workspaceName(int n) const {
+    if (n >= 0 && n < static_cast<int>(workspaceNames.size()) && !trim(workspaceNames[n]).empty())
+        return trim(workspaceNames[n]);
+    return "Workspace " + std::to_string(n + 1);
+}
+
+void Server::setWorkspace(int n) {
+    if (n < 0 || n >= workspaceCount || n == currentWorkspace)
+        return;
+    currentWorkspace = n;
+    showingDesktop = false;
+    // a window being dragged comes along (workspace warping)
+    if (m_grab.mode == Grab::Move && m_grab.win)
+        m_grab.win->workspace = n;
+    for (Window *w : windows)
+        w->updateVisibility();
+    if (!focused || !focused->isVisible()) {
+        Window *f = focused;
+        focused = nullptr;
+        if (f)
+            f->setFocused(false);
+        revertFocus();
+    }
+    if (toolbar)
+        toolbar->update();
+    pointerFocusUpdate();
+}
+
+void Server::nextWorkspace(int delta, bool wrap) {
+    int n = currentWorkspace + delta;
+    if (wrap)
+        n = ((n % workspaceCount) + workspaceCount) % workspaceCount;
+    else
+        n = std::clamp(n, 0, workspaceCount - 1);
+    setWorkspace(n);
+}
+
+void Server::workspacesChanged() {
+    config.setScr("workspaces", std::to_string(workspaceCount));
+    std::string names;
+    for (int i = 0; i < workspaceCount; ++i)
+        names += workspaceName(i) + ",";
+    config.setScr("workspaceNames", names);
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::addWorkspace() {
+    if (workspaceCount >= 64)
+        return;
+    ++workspaceCount;
+    workspacesChanged();
+}
+
+void Server::removeLastWorkspace() {
+    if (workspaceCount <= 1)
+        return;
+    int last = workspaceCount - 1;
+    for (Window *w : windows)
+        if (w->workspace == last)
+            w->workspace = last - 1;
+    --workspaceCount;
+    if (currentWorkspace >= workspaceCount)
+        setWorkspace(workspaceCount - 1);
+    for (Window *w : windows)
+        w->updateVisibility();
+    workspacesChanged();
+}
+
+void Server::setWorkspaceName(int n, const std::string &name) {
+    if (n < 0)
+        return;
+    if (static_cast<int>(workspaceNames.size()) <= n)
+        workspaceNames.resize(n + 1);
+    workspaceNames[n] = name;
+    workspacesChanged();
+}
+
+void Server::sendToWorkspace(Window *w, int n, bool follow) {
+    if (!w || n < 0 || n >= workspaceCount)
+        return;
+    if (w->sticky)
+        w->sticky = false;
+    w->setWorkspace(n);
+    // transients follow
+    for (Window *o : windows)
+        if (o != w && o->transientParent() == w)
+            o->setWorkspace(n);
+    if (follow) {
+        setWorkspace(n);
+        focusWindow(w, true);
+    } else if (focused == w && !w->isVisible()) {
+        revertFocus();
+    }
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::showDesktop() {
+    // fluxbox: iconify all windows of the workspace, or restore them
+    std::vector<Window *> visible;
+    for (Window *w : windows)
+        if (w->isVisible() && w->layer != Layer::Desktop && w->layer != Layer::Dock)
+            visible.push_back(w);
+    if (!visible.empty()) {
+        m_desktopShown.clear();
+        for (Window *w : visible) {
+            m_desktopShown.push_back(w);
+            w->iconify();
+        }
+    } else {
+        for (Window *w : m_desktopShown)
+            if (std::find(windows.begin(), windows.end(), w) != windows.end())
+                w->deiconify(false);
+        m_desktopShown.clear();
+        revertFocus();
+    }
+}
+
+// --- outputs ----------------------------------------------------------------------------
+
+Output *Server::outputAt(double lx, double ly) const {
+    wlr_output *o = wlr_output_layout_output_at(outputLayout, lx, ly);
+    return o ? static_cast<Output *>(o->data) : nullptr;
+}
+
+Output *Server::cursorOutput() const {
+    if (!cursor)
+        return primaryOutput();
+    Output *o = outputAt(cursor->x, cursor->y);
+    return o ? o : primaryOutput();
+}
+
+std::vector<Output *> sortedOutputs(const std::list<Output *> &outs) {
+    std::vector<Output *> v(outs.begin(), outs.end());
+    std::sort(v.begin(), v.end(), [](Output *a, Output *b) {
+        return a->box.x != b->box.x ? a->box.x < b->box.x : a->box.y < b->box.y;
+    });
+    return v;
+}
+
+Output *Server::primaryOutput() const {
+    auto v = sortedOutputs(outputs);
+    for (Output *o : v)
+        if (o->wlr->enabled)
+            return o;
+    return v.empty() ? nullptr : v[0];
+}
+
+Output *Server::outputByIndex(int idx) const {
+    auto v = sortedOutputs(outputs);
+    if (idx < 0 || idx >= static_cast<int>(v.size()))
+        return nullptr;
+    return v[idx];
+}
+
+int Server::outputIndex(const Output *o) const {
+    auto v = sortedOutputs(outputs);
+    for (size_t i = 0; i < v.size(); ++i)
+        if (v[i] == o)
+            return static_cast<int>(i);
+    return 0;
+}
+
+Output *Server::outputForWindow(const Window *w) const {
+    if (!w)
+        return primaryOutput();
+    wlr_box b = w->frameBox();
+    double cx = b.x + b.width / 2.0, cy = b.y + b.height / 2.0;
+    if (Output *o = outputAt(cx, cy))
+        return o;
+    double nx, ny;
+    wlr_output_layout_closest_point(outputLayout, nullptr, cx, cy, &nx, &ny);
+    if (Output *o = outputAt(nx, ny))
+        return o;
+    return primaryOutput();
+}
+
+wlr_box Server::fullArea(const Output *o) const { return o ? o->box : wlr_box{0, 0, 0, 0}; }
+
+wlr_box Server::usableArea(const Output *o) const {
+    if (!o)
+        return {0, 0, 0, 0};
+    wlr_box b = o->usable.width > 0 ? o->usable : o->box;
+    if (toolbar && toolbar->output() == o) {
+        if (int t = toolbar->strutTop(); t > 0) {
+            int top = o->box.y + t;
+            if (b.y < top) {
+                b.height -= top - b.y;
+                b.y = top;
+            }
+        }
+        if (int bt = toolbar->strutBottom(); bt > 0) {
+            int bottom = o->box.y + o->box.height - bt;
+            if (b.y + b.height > bottom)
+                b.height = bottom - b.y;
+        }
+    }
+    return b;
+}
+
+void Server::arrangeOutputs() {
+    for (Output *o : outputs)
+        arrangeLayers(*this, o);
+    if (toolbar)
+        toolbar->arrange();
+    // keep maximized and fullscreen windows fitting their outputs
+    for (Window *w : windows) {
+        if (w->fullscreen) {
+            if (Output *o = outputForWindow(w))
+                w->moveResize(o->box.x, o->box.y, o->box.width, o->box.height);
+        } else if (w->maxH || w->maxV) {
+            bool h = w->maxH, v = w->maxV;
+            w->maxH = w->maxV = false;
+            int sx = w->savedX, sy = w->savedY, sw = w->savedW, sh = w->savedH;
+            w->setMaximized(h, v);
+            w->savedX = sx;
+            w->savedY = sy;
+            w->savedW = sw;
+            w->savedH = sh;
+        }
+    }
+}
+
+void Server::outputLayoutChanged() {
+    for (Output *o : outputs)
+        o->updateBox();
+    arrangeOutputs();
+    if (background)
+        background->render();
+    if (outputMgmt)
+        outputMgmt->update();
+    for (Window *w : windows)
+        w->ensureOnScreen();
+    updateRenderScale();
+}
+
+void Server::updateRenderScale() {
+    double s = 1.0;
+    for (Output *o : outputs)
+        s = std::max(s, static_cast<double>(o->wlr->scale));
+    if (std::abs(s - renderScale) < 0.01)
+        return;
+    renderScale = s;
+    if (xcursorMgr)
+        wlr_xcursor_manager_load(xcursorMgr, static_cast<float>(s));
+    for (Window *w : windows)
+        w->redraw();
+    if (toolbar)
+        toolbar->update();
+}
+
+// --- menus -------------------------------------------------------------------------------
+
+Menu *Server::openMenu() const {
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+        if (m && m->visible())
+            return m;
+    return nullptr;
+}
+
+void Server::showMenu(Menu *m, int x, int y, bool kbd) {
+    if (!m || locked)
+        return;
+    hideMenus();
+    if (kbd) {
+        // keyboard opened menus appear at the pointer like fluxbox
+        x = static_cast<int>(cursor->x);
+        y = static_cast<int>(cursor->y);
+    }
+    m->show(x, y);
+    if (kbd)
+        m->handleKey(XKB_KEY_Down);
+    keyboardGrab = [this, m](uint32_t sym, unsigned, bool pressed) {
+        if (!pressed)
+            return true;
+        if (!m->visible())
+            return false;
+        return m->handleKey(sym);
+    };
+}
+
+void Server::hideMenus() {
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+        if (m && m->visible())
+            m->hide();
+    keyboardGrab = nullptr;
+    if (m_grab.mode == Grab::Menu)
+        m_grab.mode = Grab::None;
+}
+
+void Server::showWindowMenu(Window *w, int x, int y, bool kbd) {
+    if (!w || !windowMenu)
+        return;
+    windowMenu->title = w->title();
+    windowMenu->targetWindow = w;
+    showMenu(windowMenu.get(), x, y, kbd);
+    windowMenu->targetWindow = w;
+}
+
+void Server::showClientMenu(const std::string &pattern, int x, int y, bool kbd) {
+    hideMenus();
+    clientMenu = buildClientMenu(*this, pattern);
+    showMenu(clientMenu.get(), x, y, kbd);
+}
+
+// --- misc -----------------------------------------------------------------------------------
+
+void Server::spawn(const std::string &cmd) {
+    if (trim(cmd).empty())
+        return;
+    pid_t pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        setsid();
+        sigset_t set;
+        sigemptyset(&set);
+        sigprocmask(SIG_SETMASK, &set, nullptr);
+        for (int sig : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGCHLD})
+            signal(sig, SIG_DFL);
+        pid_t p2 = fork();
+        if (p2 == 0) {
+            execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char *>(nullptr));
+            _exit(127);
+        }
+        _exit(p2 < 0 ? 1 : 0);
+    }
+    waitpid(pid, nullptr, 0);
+}
+
+bool Server::executeCommand(const std::string &cmd, Window *target) {
+    auto c = buildCommand(*this, cmd);
+    if (!c)
+        return false;
+    CmdContext ctx;
+    ctx.win = target;
+    ctx.x = cursor->x;
+    ctx.y = cursor->y;
+    c->execute(*this, ctx);
+    // keep the command object alive while delayed parts may run
+    m_oneShotCommands.push_back(std::move(c));
+    if (m_oneShotCommands.size() > 32)
+        m_oneShotCommands.erase(m_oneShotCommands.begin());
+    return true;
+}
+
+void Server::executeCommand(const std::string &cmd, CmdContext &ctx) {
+    auto c = buildCommand(*this, cmd);
+    if (!c)
+        return;
+    c->execute(*this, ctx);
+    m_oneShotCommands.push_back(std::move(c));
+    if (m_oneShotCommands.size() > 32)
+        m_oneShotCommands.erase(m_oneShotCommands.begin());
+}
+
+uint32_t Server::nowMsec() const {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<uint32_t>(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+void Server::setCursorImage(const char *name) { wlr_cursor_set_xcursor(cursor, xcursorMgr, name); }
+
+void Server::warpCursor(double lx, double ly) {
+    wlr_cursor_warp(cursor, nullptr, lx, ly);
+    processCursorMotion(nowMsec(), false);
+}
+
+void Server::notifyWindowChanged(Window *w) {
+    if (toolbar)
+        toolbar->update();
+    if (foreignToplevels && w)
+        foreignToplevels->update(w);
+}
+
+void Server::notifyFocusChanged() {
+    if (toolbar)
+        toolbar->update();
+}
+
+} // namespace fbwl

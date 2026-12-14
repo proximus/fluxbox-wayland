@@ -1,0 +1,313 @@
+// Server.hh - the compositor: owns wlroots objects, windows, workspaces.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#pragma once
+
+#include "Config.hh"
+#include "KeysParser.hh"
+#include "Listener.hh"
+#include "Theme.hh"
+#include "wlr.hh"
+
+#include <functional>
+#include <list>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace fbwl {
+
+class Background;
+class Client;
+class Command;
+class ForeignToplevelManager;
+class Ipc;
+class Keys;
+class LayerSurface;
+class Menu;
+class Output;
+class OutputManagement;
+class Remember;
+class Toolbar;
+class Unmanaged;
+class Window;
+struct CmdContext;
+
+// fluxbox layers, top to bottom
+enum class Layer : int { AboveDock = 0, Dock, Top, Normal, Bottom, Desktop, Count };
+Layer layerFromFluxboxNumber(int n);   // 2, 4, 6, 8, 10, 12
+int layerToFluxboxNumber(Layer l);
+bool parseLayer(const std::string &s, Layer &out);
+const char *layerName(Layer l);
+
+enum class FocusModel { Click, Mouse, StrictMouse };
+
+// Attached to scene nodes (node->data) so hit testing finds the owner.
+struct NodeTag {
+    enum Kind { None, Window, LayerSurface, Menu, Toolbar, Unmanaged, Background, Osd } kind = None;
+    void *ptr = nullptr;
+};
+
+struct Options {
+    std::string configDir;     // default ~/.fluxbox
+    std::string rcFile;        // -rc
+    std::string startupCmd;    // -s
+    bool noXwayland = false;
+    bool debug = false;
+    std::vector<std::string> argv; // for restart
+};
+
+class Server {
+public:
+    Server();
+    ~Server();
+
+    bool init(const Options &opts);
+    int run();
+    void quit(int code = 0);
+    void restart(const std::string &cmd = {});
+    void reconfigure();
+    void reloadStyle();
+    void setStyle(const std::string &path);
+
+    // --- core wlroots objects -------------------------------------------------
+    wl_display *display = nullptr;
+    wl_event_loop *loop = nullptr;
+    wlr_backend *backend = nullptr;
+    wlr_session *session = nullptr;
+    wlr_renderer *renderer = nullptr;
+    wlr_allocator *allocator = nullptr;
+    wlr_compositor *compositor = nullptr;
+    wlr_scene *scene = nullptr;
+    wlr_scene_output_layout *sceneLayout = nullptr;
+    wlr_output_layout *outputLayout = nullptr;
+    wlr_xdg_shell *xdgShell = nullptr;
+    wlr_layer_shell_v1 *layerShell = nullptr;
+    wlr_xwayland *xwayland = nullptr;
+    wlr_seat *seat = nullptr;
+    wlr_cursor *cursor = nullptr;
+    wlr_xcursor_manager *xcursorMgr = nullptr;
+    wlr_xdg_decoration_manager_v1 *xdgDecoMgr = nullptr;
+    wlr_server_decoration_manager *kdeDecoMgr = nullptr;
+    wlr_xdg_activation_v1 *xdgActivation = nullptr;
+    wlr_pointer_constraints_v1 *pointerConstraints = nullptr;
+    wlr_relative_pointer_manager_v1 *relativePointer = nullptr;
+    wlr_idle_notifier_v1 *idleNotifier = nullptr;
+    wlr_idle_inhibit_manager_v1 *idleInhibit = nullptr;
+    wlr_cursor_shape_manager_v1 *cursorShape = nullptr;
+    wlr_session_lock_manager_v1 *lockManager = nullptr;
+    wlr_virtual_keyboard_manager_v1 *virtualKeyboard = nullptr;
+    wlr_virtual_pointer_manager_v1 *virtualPointer = nullptr;
+    wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcutsInhibit = nullptr;
+    wlr_output_power_manager_v1 *outputPower = nullptr;
+    wlr_pointer_gestures_v1 *pointerGestures = nullptr;
+
+    // --- scene layers (bottom to top) ------------------------------------------
+    wlr_scene_tree *bgTree = nullptr;
+    wlr_scene_tree *layerTree[4] = {}; // background, bottom, top, overlay layer shell
+    wlr_scene_tree *winTree[static_cast<int>(Layer::Count)] = {};
+    wlr_scene_tree *toolbarTree = nullptr;
+    wlr_scene_tree *unmanagedTree = nullptr;
+    wlr_scene_tree *menuTree = nullptr;
+    wlr_scene_tree *osdTree = nullptr;
+    wlr_scene_tree *dragTree = nullptr;
+    wlr_scene_tree *lockTree = nullptr;
+    wlr_scene_tree *stagingTree = nullptr; // disabled; holds client trees not in a window
+    wlr_scene_tree *treeFor(Layer l) { return winTree[static_cast<int>(l)]; }
+
+    // --- state -----------------------------------------------------------------
+    Options opts;
+    Config config;
+    Theme theme;
+    std::unique_ptr<Keys> keys;
+    std::unique_ptr<Menu> rootMenu, windowMenu, workspaceMenu, clientMenu, customMenu;
+    std::unique_ptr<Toolbar> toolbar;
+    std::unique_ptr<Remember> remember;
+    std::unique_ptr<Background> background;
+    std::unique_ptr<Ipc> ipc;
+    std::unique_ptr<OutputManagement> outputMgmt;
+    std::unique_ptr<ForeignToplevelManager> foreignToplevels;
+
+    std::list<Output *> outputs;
+    std::vector<Window *> windows;   // creation order
+    std::list<Window *> focusOrder;  // most recently focused first
+    std::list<Unmanaged *> unmanaged;
+    std::list<LayerSurface *> layerSurfaces;
+    Window *focused = nullptr;
+    LayerSurface *focusedLayer = nullptr;
+    int currentWorkspace = 0;
+    int workspaceCount = 4;
+    std::vector<std::string> workspaceNames;
+    FocusModel focusModel = FocusModel::Click;
+    bool showingDesktop = false;
+    bool locked = false;
+    double renderScale = 1.0; // max output scale, used for internal buffers
+    std::string socketName;
+    std::string xDisplayName;
+
+    // --- windows / focus ---------------------------------------------------------
+    void addWindow(Window *w);
+    void removeWindow(Window *w);
+    void focusWindow(Window *w, bool raise = false);
+    void focusLayer(LayerSurface *l);
+    void unfocus();
+    void revertFocus(); // focus the next best window after the focused one went away
+    void setKeyboardFocus(wlr_surface *surface);
+    void raiseWindow(Window *w);
+    void lowerWindow(Window *w);
+    void restack(); // reapply stacking for transients
+    Window *windowAt(double lx, double ly, wlr_surface **surface = nullptr, double *sx = nullptr,
+                     double *sy = nullptr);
+    std::vector<Window *> windowsOnWorkspace(int ws, bool include_minimized = true) const;
+    std::vector<Window *> stackingOrder(); // top first, visible windows
+    void cycleWindows(int dir, const std::string &options, const std::string &pattern);
+    void focusDirection(int dx, int dy);
+
+    // --- workspaces --------------------------------------------------------------
+    void setWorkspace(int n);
+    void nextWorkspace(int delta, bool wrap = true);
+    void addWorkspace();
+    void removeLastWorkspace();
+    void setWorkspaceName(int n, const std::string &name);
+    std::string workspaceName(int n) const;
+    void sendToWorkspace(Window *w, int n, bool follow);
+    void showDesktop();
+    void workspacesChanged();
+
+    // --- outputs -----------------------------------------------------------------
+    Output *outputAt(double lx, double ly) const;
+    Output *outputForWindow(const Window *w) const;
+    Output *primaryOutput() const;
+    Output *outputByIndex(int idx) const; // 0 based, in layout order
+    int outputIndex(const Output *o) const;
+    Output *cursorOutput() const;
+    wlr_box usableArea(const Output *o) const;
+    wlr_box fullArea(const Output *o) const;
+    void arrangeOutputs(); // layer shell, toolbar, struts
+    void outputLayoutChanged();
+    void updateRenderScale();
+
+    // --- menus -------------------------------------------------------------------
+    void showMenu(Menu *m, int x, int y, bool from_keyboard = false);
+    void hideMenus();
+    Menu *openMenu() const;
+    void rebuildMenus();
+    void showWindowMenu(Window *w, int x, int y, bool kbd);
+    void showClientMenu(const std::string &pattern, int x, int y, bool kbd);
+
+    // --- misc --------------------------------------------------------------------
+    void spawn(const std::string &cmd);
+    bool executeCommand(const std::string &cmd, Window *target = nullptr); // for IPC/menus
+    void executeCommand(const std::string &cmd, CmdContext &ctx);
+    void scheduleRedraw();      // decorations, toolbar after theme change
+    void saveRC();
+    uint32_t nowMsec() const;
+    void setCursorImage(const char *name);
+    void warpCursor(double lx, double ly);
+    void notifyWindowChanged(Window *w); // title, state: toolbar, foreign toplevel
+    void notifyFocusChanged();
+    std::string fluxboxDir() const;
+
+    // --- input (Input.cc) ----------------------------------------------------------
+    struct Keyboard {
+        Server &s;
+        wlr_keyboard *kb;
+        Listener modifiers, key, destroy;
+        Keyboard(Server &srv, wlr_keyboard *k) : s(srv), kb(k) {}
+    };
+    std::list<std::unique_ptr<Keyboard>> keyboards;
+    unsigned currentModifiers() const;
+    void beginMove(Window *w);
+    void beginResize(Window *w, uint32_t edges);
+    void beginTabbing(Window *w, Client *c);
+    void endGrab(bool cancel = false);
+    bool grabActive() const { return m_grab.mode != Grab::None; }
+    void processCursorMotion(uint32_t time, bool from_device = true);
+    void cancelKeyChain();
+    void setKeyMode(const std::string &mode);
+    void pointerFocusUpdate(); // re-evaluate pointer focus after stacking changes
+
+    // Grabs the keyboard for a menu or other internal UI.
+    std::function<bool(uint32_t keysym, unsigned mods, bool pressed)> keyboardGrab;
+
+private:
+    friend class Output;
+    // init helpers
+    bool initBackend();
+    void initProtocols();
+    void initXwayland();
+    void initInput();
+    void loadConfig();
+    void runStartup();
+
+    // handlers (Input.cc)
+    void onNewInput(wlr_input_device *dev);
+    void onCursorMotion(wlr_pointer_motion_event *ev);
+    void onCursorMotionAbsolute(wlr_pointer_motion_absolute_event *ev);
+    void onCursorButton(wlr_pointer_button_event *ev);
+    void onCursorAxis(wlr_pointer_axis_event *ev);
+    void onCursorFrame();
+    bool onKey(Keyboard *kb, wlr_keyboard_key_event *ev);
+    void updateCapabilities();
+    bool handleMouseBinding(KeyStep::Type type, int button, unsigned ctx, Window *win, bool &consumed);
+
+    struct Grab {
+        enum Mode { None, Move, Resize, Tabbing, Pending, FrameButton, Menu } mode = None;
+        Window *win = nullptr;
+        Client *client = nullptr;
+        double startX = 0, startY = 0; // cursor at grab start
+        int winX = 0, winY = 0, winW = 0, winH = 0;
+        uint32_t edges = 0;
+        int button = 0;
+        unsigned context = 0;
+        unsigned mods = 0;
+        int frameButton = -1;   // index of pressed titlebar button
+        bool moved = false;
+        bool passToClient = false;
+        std::vector<int> pressedButtons;
+    } m_grab;
+
+    struct ClickState {
+        uint32_t time = 0;
+        int button = 0;
+        unsigned context = 0;
+        Window *win = nullptr;
+    } m_lastClick;
+
+    std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
+    bool m_cycling = false;                // MRU focus cycling in progress
+    std::vector<Window *> m_cycleList;
+    std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop
+    std::vector<std::unique_ptr<Command>> m_oneShotCommands;
+    void endCycling();
+    wlr_surface *m_pointerFocusSurface = nullptr;
+    wl_event_source *m_autoRaiseTimer = nullptr;
+    Window *m_autoRaiseTarget = nullptr;
+    int m_exitCode = 0;
+    bool m_restart = false;
+    std::string m_restartCmd;
+
+    // listeners
+    Listener m_newOutput, m_layoutChange, m_newInput, m_newXdgToplevel, m_newXdgPopup,
+        m_newLayerSurface, m_newXdgDecoration, m_newKdeDecoration, m_xwlReady, m_xwlNewSurface,
+        m_cursorMotion, m_cursorMotionAbs, m_cursorButton, m_cursorAxis, m_cursorFrame,
+        m_requestCursor, m_requestSetSelection, m_requestSetPrimary, m_requestStartDrag,
+        m_startDrag, m_activationRequest, m_newConstraint, m_inhibitCreate, m_newLock,
+        m_newVirtualKeyboard, m_newVirtualPointer, m_cursorShapeRequest, m_outputPowerSetMode,
+        m_backendDestroy;
+
+    void onNewOutput(wlr_output *o);
+    void onNewXdgToplevel(wlr_xdg_toplevel *t);
+    void onNewXdgPopup(wlr_xdg_popup *p);
+    void onNewXwaylandSurface(wlr_xwayland_surface *xs);
+    void onNewLayerSurface(wlr_layer_surface_v1 *ls);
+    void onNewSessionLock(wlr_session_lock_v1 *lock);
+
+    struct SessionLock;
+    std::unique_ptr<SessionLock> m_lock;
+    std::vector<wl_event_source *> m_signalSources;
+    wl_event_source *m_clockTimer = nullptr;
+};
+
+extern Server *g_server;
+
+} // namespace fbwl

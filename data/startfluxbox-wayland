@@ -1,0 +1,33 @@
+#!/bin/sh
+# startfluxbox-wayland - start a fluxbox-wayland session.
+#
+# Runs ~/.fluxbox/startup-wayland from inside the compositor once it is up
+# (fluxbox-wayland does that by itself), so this script only prepares the
+# environment like startfluxbox does for X.
+
+export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-fluxbox}
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=fluxbox
+
+# toolkits: prefer native wayland, fall back to X11 through XWayland
+export MOZ_ENABLE_WAYLAND=${MOZ_ENABLE_WAYLAND:-1}
+export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-"wayland;xcb"}
+export GDK_BACKEND=${GDK_BACKEND:-"wayland,x11"}
+export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-"wayland,x11"}
+export _JAVA_AWT_WM_NONREPARENTING=1
+export ELECTRON_OZONE_PLATFORM_HINT=${ELECTRON_OZONE_PLATFORM_HINT:-auto}
+
+if [ -d /proc/driver/nvidia ]; then
+    # proprietary NVIDIA driver
+    export GBM_BACKEND=${GBM_BACKEND:-nvidia-drm}
+    export __GLX_VENDOR_LIBRARY_NAME=${__GLX_VENDOR_LIBRARY_NAME:-nvidia}
+    export WLR_NO_HARDWARE_CURSORS=${WLR_NO_HARDWARE_CURSORS:-1}
+fi
+
+mkdir -p "$HOME/.fluxbox"
+[ -f "$HOME/.fluxbox/startup-wayland.env" ] && . "$HOME/.fluxbox/startup-wayland.env"
+
+if command -v dbus-run-session >/dev/null 2>&1 && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+    exec dbus-run-session fluxbox-wayland "$@"
+fi
+exec fluxbox-wayland "$@"

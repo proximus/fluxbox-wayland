@@ -1,0 +1,154 @@
+// Ipc.cc - fluxbox-remote over a unix socket.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Ipc.hh"
+#include "Client.hh"
+#include "Output.hh"
+#include "Server.hh"
+#include "StringUtil.hh"
+#include "Window.hh"
+
+#include <fcntl.h>
+#include <sstream>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+namespace fbwl {
+
+namespace {
+struct Conn {
+    Ipc *ipc;
+    int fd;
+    wl_event_source *src;
+    std::string buf;
+};
+} // namespace
+
+Ipc::~Ipc() {
+    if (m_source)
+        wl_event_source_remove(m_source);
+    if (m_fd >= 0)
+        close(m_fd);
+    if (!m_path.empty())
+        unlink(m_path.c_str());
+}
+
+bool Ipc::start(const std::string &path) {
+    m_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (m_fd < 0)
+        return false;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (path.size() >= sizeof(addr.sun_path))
+        return false;
+    strcpy(addr.sun_path, path.c_str());
+    unlink(path.c_str());
+    if (bind(m_fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) < 0 || listen(m_fd, 8) < 0) {
+        close(m_fd);
+        m_fd = -1;
+        return false;
+    }
+    m_path = path;
+    m_source = wl_event_loop_add_fd(m_server.loop, m_fd, WL_EVENT_READABLE, &Ipc::onAccept, this);
+    return true;
+}
+
+int Ipc::onAccept(int fd, uint32_t, void *data) {
+    auto *self = static_cast<Ipc *>(data);
+    int c = accept4(fd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (c < 0)
+        return 0;
+    auto *conn = new Conn{self, c, nullptr, {}};
+    conn->src = wl_event_loop_add_fd(self->m_server.loop, c, WL_EVENT_READABLE, &Ipc::onReadable, conn);
+    return 0;
+}
+
+int Ipc::onReadable(int fd, uint32_t mask, void *data) {
+    auto *conn = static_cast<Conn *>(data);
+    char buf[4096];
+    bool done = (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) != 0;
+    while (true) {
+        ssize_t n = read(fd, buf, sizeof buf);
+        if (n > 0) {
+            conn->buf.append(buf, static_cast<size_t>(n));
+            if (conn->buf.size() > 65536)
+                done = true;
+            continue;
+        }
+        if (n == 0)
+            done = true;
+        break;
+    }
+    size_t nl = conn->buf.find('\n');
+    if (nl != std::string::npos || done) {
+        std::string line = trim(conn->buf.substr(0, nl));
+        std::string reply = line.empty() ? std::string() : conn->ipc->handle(line);
+        if (!reply.empty() && reply.back() != '\n')
+            reply += '\n';
+        // best effort, replies are small
+        const char *p = reply.data();
+        size_t left = reply.size();
+        int flags = fcntl(fd, F_GETFL);
+        fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+        while (left > 0) {
+            ssize_t w = write(fd, p, left);
+            if (w <= 0)
+                break;
+            p += w;
+            left -= static_cast<size_t>(w);
+        }
+        wl_event_source_remove(conn->src);
+        close(fd);
+        delete conn;
+    }
+    return 0;
+}
+
+std::string Ipc::handle(const std::string &line) {
+    Server &s = m_server;
+    std::string cmd = toLower(splitWs(line)[0]);
+    if (cmd == "_ping")
+        return "pong";
+    if (cmd == "_windows") {
+        std::ostringstream o;
+        int id = 0;
+        for (Window *w : s.windows) {
+            Client *c = w->active();
+            o << id++ << "\tws=" << (w->sticky ? -1 : w->workspace + 1) << "\tfocused=" << (w == s.focused)
+              << "\tmin=" << w->minimized << "\tmax=" << w->isMaximized() << "\tfull=" << w->fullscreen
+              << "\tshaded=" << w->shaded << "\ttabs=" << w->clients.size() << "\tlayer=" << layerName(w->layer)
+              << "\tgeom=" << w->x << "," << w->y << "," << w->frameWidth() << "x" << w->frameHeight()
+              << "\tclient=" << w->w << "x" << w->h << "\tkind=" << (c && c->kind() == Client::Kind::Xwayland ? "x11" : "wayland")
+              << "\tapp=" << (c ? c->appId() : "") << "\ttitle=" << w->title() << "\n";
+        }
+        return o.str();
+    }
+    if (cmd == "_workspace") {
+        std::ostringstream o;
+        o << "current=" << s.currentWorkspace + 1 << "\tcount=" << s.workspaceCount << "\n";
+        for (int i = 0; i < s.workspaceCount; ++i)
+            o << i + 1 << "\t" << s.workspaceName(i) << "\n";
+        return o.str();
+    }
+    if (cmd == "_outputs") {
+        std::ostringstream o;
+        for (Output *out : s.outputs) {
+            wlr_box u = s.usableArea(out);
+            o << out->name() << "\t" << out->box.x << "," << out->box.y << "," << out->box.width << "x"
+              << out->box.height << "\tscale=" << out->wlr->scale << "\tusable=" << u.x << "," << u.y << ","
+              << u.width << "x" << u.height << "\n";
+        }
+        return o.str();
+    }
+    if (cmd == "_menu") {
+        Menu *m = s.openMenu();
+        return m ? "open" : "closed";
+    }
+    if (!s.config.scrBool("allowRemoteActions", false) && !getenv("FBWL_ALLOW_REMOTE")) {
+        // fluxbox requires allowRemoteActions for fluxbox-remote; queries above are harmless
+        return "error: session.screen0.allowRemoteActions is false";
+    }
+    return s.executeCommand(line) ? "ok" : "error: unknown command";
+}
+
+} // namespace fbwl

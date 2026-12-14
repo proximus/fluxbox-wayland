@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Fluxbox (Wayland)
+Comment=The fluxbox window manager as a Wayland compositor
+Exec=startfluxbox-wayland
+TryExec=fluxbox-wayland
+Type=Application
+DesktopNames=fluxbox

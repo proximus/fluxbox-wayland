@@ -1,0 +1,453 @@
+// Toolbar.cc - the fluxbox toolbar.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Toolbar.hh"
+#include "CommandParser.hh"
+#include "Client.hh"
+#include "Output.hh"
+#include "StringUtil.hh"
+#include "Window.hh"
+
+#include <algorithm>
+#include <ctime>
+
+namespace fbwl {
+
+Toolbar::Toolbar(Server &s) : m_server(s) {
+    tag = {NodeTag::Toolbar, this};
+    tree = wlr_scene_tree_create(s.treeFor(Layer::Dock));
+    tree->node.data = &tag;
+    m_image = std::make_unique<SceneImage>(tree);
+    m_image->node()->data = &tag;
+    reconfigure();
+}
+
+Toolbar::~Toolbar() {
+    if (m_hideTimer)
+        wl_event_source_remove(m_hideTimer);
+    m_image.reset();
+    wlr_scene_node_destroy(&tree->node);
+}
+
+void Toolbar::reconfigure() {
+    Config &c = m_server.config;
+    m_visible = c.scrBool("toolbar.visible", true);
+    m_autoHide = c.scrBool("toolbar.autoHide", false);
+    Layer l = Layer::Dock;
+    parseLayer(c.scr("toolbar.layer", "Dock"), l);
+    wlr_scene_node_reparent(&tree->node, m_server.treeFor(l));
+    wlr_scene_node_raise_to_top(&tree->node);
+    std::string mode = c.scr("iconbar.mode", "{static groups} (workspace)");
+    std::string rest;
+    braceGroups(mode, &rest);
+    m_iconPattern.parse(rest.empty() ? "(workspace)" : rest);
+
+    m_tools.clear();
+    std::string tools = c.scr("toolbar.tools", "prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock");
+    for (const auto &t : split(tools, ',')) {
+        std::string n = toLower(t);
+        Tool tool;
+        if (n == "prevworkspace")
+            tool.type = ToolType::PrevWorkspace;
+        else if (n == "workspacename")
+            tool.type = ToolType::WorkspaceName;
+        else if (n == "nextworkspace")
+            tool.type = ToolType::NextWorkspace;
+        else if (n == "iconbar")
+            tool.type = ToolType::Iconbar;
+        else if (n == "systemtray")
+            tool.type = ToolType::SystemTray;
+        else if (n == "prevwindow")
+            tool.type = ToolType::PrevWindow;
+        else if (n == "nextwindow")
+            tool.type = ToolType::NextWindow;
+        else if (n == "clock")
+            tool.type = ToolType::Clock;
+        else
+            continue; // button.* tools and spacers are not supported yet
+        m_tools.push_back(tool);
+    }
+    arrange();
+}
+
+void Toolbar::toggleVisible() {
+    m_visible = !m_visible;
+    m_server.config.setScr("toolbar.visible", m_visible ? "true" : "false");
+    m_server.arrangeOutputs();
+}
+
+void Toolbar::toggleAbove() {
+    bool above = tree->node.parent == m_server.treeFor(Layer::AboveDock);
+    wlr_scene_node_reparent(&tree->node, m_server.treeFor(above ? Layer::Dock : Layer::AboveDock));
+    wlr_scene_node_raise_to_top(&tree->node);
+}
+
+std::string Toolbar::clockText() const {
+    std::string fmt = m_server.config.scr("strftimeFormat", "%k:%M");
+    char buf[256];
+    time_t now = time(nullptr);
+    tm lt;
+    localtime_r(&now, &lt);
+    size_t n = strftime(buf, sizeof buf, fmt.c_str(), &lt);
+    return std::string(buf, n);
+}
+
+std::vector<Window *> Toolbar::iconWindows() const {
+    std::vector<Window *> out;
+    for (Window *w : m_server.windows) {
+        if (w->iconHidden || w->layer == Layer::Desktop)
+            continue;
+        Client *c = w->active();
+        if (c && c->skipTaskbar())
+            continue;
+        if (!m_iconPattern.empty() && !m_iconPattern.matches(w))
+            continue;
+        out.push_back(w);
+    }
+    return out;
+}
+
+void Toolbar::arrange() {
+    m_strutTop = m_strutBottom = 0;
+    int head = m_server.config.scrInt("toolbar.onhead", 1);
+    m_output = m_server.outputByIndex(std::max(0, head - 1));
+    if (!m_output)
+        m_output = m_server.primaryOutput();
+    if (!m_output || !m_visible) {
+        wlr_scene_node_set_enabled(&tree->node, false);
+        return;
+    }
+    // hide under fullscreen windows of the same output
+    wlr_scene_node_set_enabled(&tree->node, true);
+
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    int rc_h = m_server.config.scrInt("toolbar.height", 0);
+    m_h = rc_h > 0 && rc_h < 100 ? rc_h + 2 * t.bevelWidth : t.effectiveHeight();
+    int bw = t.borderWidth;
+    wlr_box ob = m_output->box;
+    int pct = std::clamp(m_server.config.scrInt("toolbar.widthPercent", 100), 1, 100);
+    m_w = ob.width * pct / 100 - 2 * bw;
+    std::string place = toLower(m_server.config.scr("toolbar.placement", "BottomCenter"));
+    m_top = place.rfind("top", 0) == 0;
+    int total_w = m_w + 2 * bw, total_h = m_h + 2 * bw;
+    if (place.find("left") != std::string::npos && place.find("center") == std::string::npos)
+        m_x = ob.x;
+    else if (place.find("right") != std::string::npos && place.find("center") == std::string::npos)
+        m_x = ob.x + ob.width - total_w;
+    else
+        m_x = ob.x + (ob.width - total_w) / 2;
+    m_y = m_top ? ob.y : ob.y + ob.height - total_h;
+    if (place.rfind("left", 0) == 0 || place.rfind("right", 0) == 0) {
+        // vertical toolbars are not supported yet: use the bottom edge
+        m_top = false;
+        m_y = ob.y + ob.height - total_h;
+    }
+
+    if (!m_server.config.scrBool("toolbar.maxOver", false) && !m_autoHide) {
+        if (m_top)
+            m_strutTop = total_h;
+        else
+            m_strutBottom = total_h;
+    }
+    setHidden(m_autoHide && m_hidden);
+    layoutTools();
+    render();
+}
+
+void Toolbar::setHidden(bool hidden) {
+    m_hidden = hidden;
+    int bw = m_server.theme.toolbar.borderWidth;
+    int total_h = m_h + 2 * bw;
+    int y = m_y;
+    if (hidden)
+        y = m_top ? m_y - total_h + std::max(2, bw) : m_y + total_h - std::max(2, bw);
+    wlr_scene_node_set_position(&tree->node, m_x, y);
+}
+
+void Toolbar::layoutTools() {
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    int bev = t.bevelWidth;
+    int inner_h = m_h - 2 * bev;
+    int x = bev;
+    int fixed = 0;
+    int ws_w = 0;
+    for (int i = 0; i < m_server.workspaceCount; ++i)
+        ws_w = std::max(ws_w, t.workspaceText.font.textWidth(m_server.workspaceName(i)));
+    ws_w += 2 * (bev + 4);
+    // the clock width does not change every second: measure a wide sample
+    std::string sample = clockText();
+    for (auto &c : sample)
+        if (c >= '0' && c <= '9')
+            c = '0';
+    int clock_w = t.clockText.font.textWidth(sample) + 2 * (bev + 4);
+    for (Tool &tool : m_tools) {
+        switch (tool.type) {
+        case ToolType::PrevWorkspace:
+        case ToolType::NextWorkspace:
+        case ToolType::PrevWindow:
+        case ToolType::NextWindow:
+            tool.w = inner_h;
+            break;
+        case ToolType::WorkspaceName:
+            tool.w = ws_w;
+            break;
+        case ToolType::Clock:
+            tool.w = clock_w;
+            break;
+        case ToolType::SystemTray:
+            tool.w = 0;
+            break;
+        default:
+            tool.w = 0;
+        }
+        if (tool.type != ToolType::Iconbar)
+            fixed += tool.w + (tool.w > 0 ? bev : 0);
+    }
+    int icon_w = std::max(0, m_w - fixed - 2 * bev);
+    for (Tool &tool : m_tools) {
+        if (tool.type == ToolType::Iconbar)
+            tool.w = icon_w;
+        tool.x = x;
+        if (tool.w > 0)
+            x += tool.w + bev;
+    }
+}
+
+void Toolbar::render() {
+    if (!m_output || !m_visible)
+        return;
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    int bw = t.borderWidth;
+    int W = m_w + 2 * bw, H = m_h + 2 * bw;
+    double scale = m_server.renderScale;
+    int bev = t.bevelWidth;
+    int inner_h = m_h - 2 * bev;
+    m_icons.clear();
+
+    m_image->draw(W, H, scale, [&](cairo_t *cr) {
+        if (bw > 0) {
+            cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
+            cairo_paint(cr);
+        }
+        t.toolbar.render(cr, bw, bw, m_w, m_h, scale);
+        cairo_translate(cr, bw, bw);
+
+        for (size_t ti = 0; ti < m_tools.size(); ++ti) {
+            Tool &tool = m_tools[ti];
+            if (tool.w <= 0)
+                continue;
+            int tx = tool.x, ty = bev;
+            bool pressed = static_cast<int>(ti) == m_pressedTool;
+            switch (tool.type) {
+            case ToolType::PrevWorkspace:
+            case ToolType::NextWorkspace:
+            case ToolType::PrevWindow:
+            case ToolType::NextWindow: {
+                (pressed ? t.buttonPressed : t.button).render(cr, tx, ty, tool.w, inner_h, scale);
+                bool left = tool.type == ToolType::PrevWorkspace || tool.type == ToolType::PrevWindow;
+                double s = std::max(3.0, std::floor(inner_h / 3.0));
+                double cx = tx + tool.w / 2.0, cy = ty + inner_h / 2.0;
+                cairo_set_source_rgb(cr, t.buttonPic.rf(), t.buttonPic.gf(), t.buttonPic.bf());
+                if (left) {
+                    cairo_move_to(cr, cx - s / 2, cy);
+                    cairo_line_to(cr, cx + s / 2, cy - s / 2 - 0.5);
+                    cairo_line_to(cr, cx + s / 2, cy + s / 2 + 0.5);
+                } else {
+                    cairo_move_to(cr, cx + s / 2, cy);
+                    cairo_line_to(cr, cx - s / 2, cy - s / 2 - 0.5);
+                    cairo_line_to(cr, cx - s / 2, cy + s / 2 + 0.5);
+                }
+                cairo_close_path(cr);
+                cairo_fill(cr);
+                break;
+            }
+            case ToolType::WorkspaceName:
+                t.workspace.render(cr, tx, ty, tool.w, inner_h, scale);
+                t.workspaceText.font.drawInBox(cr, m_server.workspaceName(m_server.currentWorkspace), tx, ty,
+                                               tool.w, inner_h, t.workspaceText.justify, t.workspaceText.color,
+                                               bev + 2);
+                break;
+            case ToolType::Clock: {
+                std::string text = clockText();
+                m_lastClock = text;
+                t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
+                t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
+                                           t.clockText.color, bev + 2);
+                break;
+            }
+            case ToolType::Iconbar: {
+                auto wins = iconWindows();
+                if (wins.empty()) {
+                    t.iconEmpty.render(cr, tx, ty, tool.w, inner_h, scale);
+                    break;
+                }
+                int n = static_cast<int>(wins.size());
+                std::string align = toLower(m_server.config.scr("iconbar.alignment", "Relative"));
+                int iw = m_server.config.scrInt("iconbar.iconWidth", 128);
+                int each = align == "relative" ? tool.w / n : std::min(iw, tool.w / n);
+                int start = tx;
+                if (align == "right")
+                    start = tx + tool.w - each * n;
+                int pad = std::max(0, m_server.config.scrInt("iconbar.iconTextPadding", 10));
+                if (align != "relative" && start > tx)
+                    t.iconEmpty.render(cr, tx, ty, start - tx, inner_h, scale);
+                for (int i = 0; i < n; ++i) {
+                    Window *w = wins[i];
+                    int ix = start + i * each;
+                    int iwid = (align == "relative" && i == n - 1) ? tx + tool.w - ix : each;
+                    bool foc = w == m_server.focused;
+                    (foc ? t.iconFocused : t.iconUnfocused).render(cr, ix, ty, iwid, inner_h, scale);
+                    if (t.iconBorderWidth > 0) {
+                        cairo_set_source_rgb(cr, t.iconBorderColor.rf(), t.iconBorderColor.gf(), t.iconBorderColor.bf());
+                        cairo_set_line_width(cr, t.iconBorderWidth);
+                        cairo_rectangle(cr, ix + t.iconBorderWidth / 2.0, ty + t.iconBorderWidth / 2.0,
+                                        iwid - t.iconBorderWidth, inner_h - t.iconBorderWidth);
+                        cairo_stroke(cr);
+                    }
+                    const TextStyle &ts = foc ? t.iconFocusedText : t.iconUnfocusedText;
+                    std::string title = w->title();
+                    if (w->minimized)
+                        title = "(" + title + ")";
+                    ts.font.drawInBox(cr, title, ix, ty, iwid, inner_h, ts.justify, ts.color, pad / 2 + 2);
+                    m_icons.push_back({w, ix, iwid});
+                }
+                if (align == "left" && start + each * n < tx + tool.w)
+                    t.iconEmpty.render(cr, start + each * n, ty, tx + tool.w - (start + each * n), inner_h, scale);
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    });
+    int alpha = m_server.config.scrInt("toolbar.alpha", 255);
+    m_image->setOpacity(std::clamp(alpha, 0, 255) / 255.0f);
+}
+
+void Toolbar::update() {
+    if (!m_output)
+        return;
+    layoutTools();
+    render();
+}
+
+void Toolbar::updateClock() {
+    if (!m_visible || !m_output)
+        return;
+    bool has_clock = false;
+    for (auto &t : m_tools)
+        has_clock |= t.type == ToolType::Clock;
+    if (has_clock && clockText() != m_lastClock)
+        render();
+}
+
+bool Toolbar::contains(double lx, double ly) const {
+    if (!m_visible || !m_output || !tree->node.enabled)
+        return false;
+    int bw = m_server.theme.toolbar.borderWidth;
+    int nx, ny;
+    wlr_scene_node_coords(&tree->node, &nx, &ny);
+    return lx >= nx && lx < nx + m_w + 2 * bw && ly >= ny && ly < ny + m_h + 2 * bw;
+}
+
+int Toolbar::toolAt(double lx) const {
+    int bw = m_server.theme.toolbar.borderWidth;
+    double x = lx - m_x - bw;
+    for (size_t i = 0; i < m_tools.size(); ++i)
+        if (m_tools[i].w > 0 && x >= m_tools[i].x && x < m_tools[i].x + m_tools[i].w)
+            return static_cast<int>(i);
+    return -1;
+}
+
+Window *Toolbar::windowAt(double lx, double ly) const {
+    if (!contains(lx, ly))
+        return nullptr;
+    int bw = m_server.theme.toolbar.borderWidth;
+    double x = lx - m_x - bw;
+    for (const Icon &ic : m_icons)
+        if (x >= ic.x && x < ic.x + ic.w)
+            return ic.win;
+    return nullptr;
+}
+
+bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
+    if (!contains(lx, ly)) {
+        if (!pressed && m_pressedTool >= 0) {
+            m_pressedTool = -1;
+            render();
+        }
+        return false;
+    }
+    int ti = toolAt(lx);
+    if (pressed) {
+        if (ti >= 0 && btn == 1) {
+            ToolType tt = m_tools[ti].type;
+            if (tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
+                tt == ToolType::PrevWindow || tt == ToolType::NextWindow) {
+                m_pressedTool = ti;
+                render();
+            }
+        }
+        return true;
+    }
+    // release
+    bool was_pressed = m_pressedTool >= 0 && m_pressedTool == ti;
+    if (m_pressedTool >= 0) {
+        m_pressedTool = -1;
+        render();
+    }
+    if (ti < 0)
+        return true;
+    ToolType tt = m_tools[ti].type;
+    if (btn == 1 && was_pressed) {
+        if (tt == ToolType::PrevWorkspace)
+            m_server.nextWorkspace(-1, true);
+        else if (tt == ToolType::NextWorkspace)
+            m_server.nextWorkspace(1, true);
+        else if (tt == ToolType::PrevWindow)
+            m_server.cycleWindows(-1, "static groups", "(workspace=[current])");
+        else if (tt == ToolType::NextWindow)
+            m_server.cycleWindows(1, "static groups", "(workspace=[current])");
+        return true;
+    }
+    if (tt == ToolType::Iconbar) {
+        Window *w = windowAt(lx, ly);
+        if (!w)
+            return true;
+        if (btn == 1) {
+            if (w->minimized || w != m_server.focused)
+                w->deiconify(true);
+            else
+                w->iconify();
+        } else if (btn == 3) {
+            m_server.showWindowMenu(w, static_cast<int>(lx), static_cast<int>(ly), false);
+        } else if (btn == 2) {
+            w->lower();
+        }
+    } else if (tt == ToolType::WorkspaceName && btn == 3) {
+        if (m_server.workspaceMenu)
+            m_server.showMenu(m_server.workspaceMenu.get(), static_cast<int>(lx), static_cast<int>(ly));
+    }
+    return true;
+}
+
+void Toolbar::motion(double lx, double ly) {
+    if (!m_autoHide || !m_output)
+        return;
+    if (m_hidden && contains(lx, ly)) {
+        setHidden(false);
+    } else if (!m_hidden && !contains(lx, ly)) {
+        if (!m_hideTimer)
+            m_hideTimer = wl_event_loop_add_timer(m_server.loop, [](void *d) -> int {
+                auto *t = static_cast<Toolbar *>(d);
+                double cx = t->m_server.cursor->x, cy = t->m_server.cursor->y;
+                if (!t->contains(cx, cy))
+                    t->setHidden(true);
+                return 0;
+            }, this);
+        wl_event_source_timer_update(m_hideTimer, std::max(1, m_server.config.integer("session.autoRaiseDelay", 250)));
+    }
+}
+
+void Toolbar::leave() {}
+
+} // namespace fbwl

@@ -1,0 +1,79 @@
+// Frame.hh - window decorations: border, titlebar with buttons and tabs, handle.
+//
+// Layout follows fluxbox' FbWinFrame: an outer border, the titlebar
+// (buttons and label/tabs, bevelWidth padding), a border line, the client,
+// another border line and the handle with its two grips.
+//
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#pragma once
+
+#include "SceneImage.hh"
+#include "wlr.hh"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace fbwl {
+
+class Window;
+
+enum class FramePart { None, Client, Titlebar, Label, Button, Handle, LeftGrip, RightGrip, Border };
+enum class ButtonType { Close, Maximize, Minimize, Shade, Stick, MenuIcon, LHalf, RHalf };
+
+struct FrameHit {
+    FramePart part = FramePart::None;
+    int tab = -1;     // tab index for Label
+    int button = -1;  // index into Frame::buttons for Button
+    uint32_t edges = WLR_EDGE_NONE; // for Border/grips: which edges a resize would move
+};
+
+std::vector<ButtonType> parseButtons(const std::string &s);
+
+class Frame {
+public:
+    explicit Frame(Window &w);
+    ~Frame();
+
+    // Decoration extents around the client content (logical pixels).
+    int left = 0, top = 0, right = 0, bottom = 0;
+    int titleHeight = 0, handleHeight = 0, borderWidth = 0;
+
+    void layout(); // recompute extents and node positions; renders if needed
+    void render(); // redraw titlebar and handle
+    FrameHit hit(double fx, double fy) const; // frame local coordinates
+
+    void setPressedButton(int index);
+    int pressedButton() const { return m_pressed; }
+
+    struct ButtonPos {
+        ButtonType type;
+        int x;
+    };
+    std::vector<ButtonPos> buttons;
+    int buttonSize = 0;
+    struct TabPos {
+        int x, w;
+    };
+    std::vector<TabPos> tabs;
+    int labelX = 0, labelW = 0;
+
+    void setButtonLayout(std::vector<ButtonType> left, std::vector<ButtonType> right);
+
+private:
+    void drawTitlebar(cairo_t *cr, int w, int h, double scale);
+    void drawHandle(cairo_t *cr, int w, int h, double scale);
+    void drawButton(cairo_t *cr, ButtonType t, int x, int y, int size, double scale, bool pressed);
+    bool buttonAllowed(ButtonType t) const;
+
+    Window &m_win;
+    wlr_scene_rect *m_border = nullptr;
+    wlr_scene_rect *m_clientBg = nullptr;
+    std::unique_ptr<SceneImage> m_title, m_handle;
+    std::vector<ButtonType> m_left, m_right;
+    int m_pressed = -1;
+    // what the last render used, to avoid useless redraws
+    int m_lastW = -1, m_lastTitleH = -1, m_lastHandleH = -1;
+};
+
+} // namespace fbwl

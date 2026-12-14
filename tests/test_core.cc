@@ -1,0 +1,312 @@
+// test_core.cc - unit tests for the parsers and the theme code.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "AppsFile.hh"
+#include "Color.hh"
+#include "CommandParser.hh"
+#include "Config.hh"
+#include "KeysParser.hh"
+#include "MenuFile.hh"
+#include "ResourceDB.hh"
+#include "StringUtil.hh"
+#include "Texture.hh"
+#include "Theme.hh"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+using namespace fbwl;
+
+static int failures = 0, checks = 0;
+#define CHECK(cond)                                                                 \
+    do {                                                                            \
+        ++checks;                                                                   \
+        if (!(cond)) {                                                              \
+            ++failures;                                                             \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                           \
+    } while (0)
+#define CHECK_EQ(a, b)                                                                       \
+    do {                                                                                     \
+        ++checks;                                                                            \
+        auto va = (a);                                                                       \
+        auto vb = (b);                                                                       \
+        if (!(va == vb)) {                                                                   \
+            ++failures;                                                                      \
+            fprintf(stderr, "%s:%d: CHECK_EQ failed: %s != %s\n", __FILE__, __LINE__, #a, #b); \
+        }                                                                                    \
+    } while (0)
+
+static void testResourceDB() {
+    ResourceDB db;
+    db.merge("window.title.focus: flat gradient\n"
+             "*textColor: grey85\n"
+             "*Font: lucidasans-10\n"
+             "menu*textColor: red\n"
+             "! comment\n"
+             "toolbar.clock.textColor:   white  \n"
+             "multi: a \\\n b\n");
+    CHECK_EQ(*db.get("window.title.focus"), std::string("flat gradient"));
+    CHECK_EQ(*db.get("window.label.focus.textColor"), std::string("grey85"));
+    CHECK_EQ(*db.get("toolbar.clock.textColor"), std::string("white"));
+    CHECK_EQ(*db.get("menu.frame.textColor"), std::string("red")); // more specific wildcard wins
+    CHECK_EQ(*db.get("window.font"), std::string("lucidasans-10"));  // class "Font" match
+    CHECK(!db.get("window.title.unfocus"));
+    CHECK_EQ(*db.get("multi"), std::string("a  b"));
+    // later entries override
+    db.merge("*textColor: black\n");
+    CHECK_EQ(*db.get("window.label.focus.textColor"), std::string("black"));
+}
+
+static void testColor() {
+    auto c = Color::parse("rgb:6/9/c");
+    CHECK(c && c->r == 0x66 && c->g == 0x99 && c->b == 0xcc);
+    c = Color::parse("rgb:3/48/6");
+    CHECK(c && c->r == 0x33 && c->g == 0x48 && c->b == 0x66);
+    c = Color::parse("#ff8000");
+    CHECK(c && c->r == 255 && c->g == 128 && c->b == 0);
+    c = Color::parse("#fff");
+    CHECK(c && c->r == 255 && c->b == 255);
+    c = Color::parse("grey50");
+    CHECK(c && c->r == 127);
+    c = Color::parse("White");
+    CHECK(c && c->r == 255);
+    CHECK(Color::parse("Dark Slate Gray").has_value());
+    CHECK(!Color::parse("notacolor").has_value());
+    CHECK_EQ(Color::rgb(0, 8, 255).brighter().g, 38);
+    CHECK_EQ(Color::rgb(100, 0, 0).darker().r, 75);
+}
+
+static void testTexture() {
+    Texture t;
+    t.setFromString("Raised Gradient Vertical Bevel2 Interlaced");
+    CHECK(t.kind == Texture::Gradient && t.gradient == Texture::Vertical);
+    CHECK(t.bevel == Texture::Raised && t.bevelType == 2 && t.interlaced);
+    t.setFromString("flatcrossdiagonalgradient");
+    CHECK(t.kind == Texture::Gradient && t.gradient == Texture::CrossDiagonal && t.bevel == Texture::Flat);
+    t.setFromString("ParentRelative");
+    CHECK(t.isParentRelative());
+    t.setFromString("sunken solid");
+    CHECK(t.kind == Texture::Solid && t.bevel == Texture::Sunken);
+
+    // render a gradient and check corner colors
+    t.setFromString("flat gradient horizontal");
+    t.color = Color::rgb(0, 0, 0);
+    t.colorTo = Color::rgb(255, 255, 255);
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 100, 10);
+    cairo_t *cr = cairo_create(s);
+    t.render(cr, 0, 0, 100, 10);
+    cairo_destroy(cr);
+    cairo_surface_flush(s);
+    auto *px = reinterpret_cast<uint32_t *>(cairo_image_surface_get_data(s));
+    CHECK((px[0] & 0xff) < 5);
+    CHECK((px[99] & 0xff) > 245);
+    cairo_surface_destroy(s);
+}
+
+static void testKeys() {
+    auto r = parseKeys("# comment\n"
+                       "Mod1 Tab :NextWindow {groups} (workspace=[current])\n"
+                       "OnTitlebar Double Mouse1 :Shade\n"
+                       "OnWindow Mod1 Mouse3 :MacroCmd {Raise} {Focus} {StartResizing NearestCorner}\n"
+                       "Control Mod1 Delete :Exit\n"
+                       "176 :Exec amixer sset Master,0 1+\n"
+                       "Mod4 1 :Tab 1\n"
+                       "Mod4 x Mod4 y :Exec foo\n"
+                       "resize: Left :ResizeHorizontal -10\n"
+                       "Mod1 F1:Exec xterm\n"
+                       "bogus_key_name :Exec x\n");
+    CHECK_EQ(r.bindings.size(), size_t(9));
+    CHECK_EQ(r.errors.size(), size_t(1));
+    const auto &b0 = r.bindings[0];
+    CHECK(b0.chain.size() == 1 && b0.chain[0].mods == MOD_MOD1 && b0.chain[0].keysym == XKB_KEY_Tab);
+    CHECK_EQ(b0.command, std::string("NextWindow {groups} (workspace=[current])"));
+    const auto &b1 = r.bindings[1];
+    CHECK(b1.chain[0].type == KeyStep::MousePress && b1.chain[0].button == 1 && b1.chain[0].isDouble &&
+          b1.chain[0].context == CTX_TITLEBAR);
+    CHECK(r.bindings[2].chain[0].mods == MOD_MOD1 && r.bindings[2].chain[0].context == CTX_WINDOW);
+    CHECK(r.bindings[3].chain[0].mods == (MOD_CONTROL | MOD_MOD1));
+    CHECK_EQ(r.bindings[4].chain[0].keycode, 176u);
+    CHECK_EQ(r.bindings[5].chain[0].keysym, uint32_t(XKB_KEY_1));
+    CHECK_EQ(r.bindings[6].chain.size(), size_t(2));
+    CHECK_EQ(r.bindings[7].mode, std::string("resize"));
+    CHECK_EQ(r.bindings[8].command, std::string("Exec xterm"));
+}
+
+static void testCommandParser() {
+    auto c = parseCommand("MacroCmd {Raise} {Focus} {StartResizing NearestCorner}");
+    CHECK(c && c->name == "macrocmd" && c->children.size() == 3);
+    CHECK(c->children[2].name == "startresizing" && c->children[2].args == "NearestCorner");
+    c = parseCommand("If {Matches (name=xterm)} {Close} {Exec xterm}");
+    CHECK(c && c->name == "if" && c->children.size() == 3);
+    CHECK(c->children[0].name == "matches" && c->children[0].args == "(name=xterm)");
+    CHECK(c->children[2].name == "exec" && c->children[2].args == "xterm");
+    c = parseCommand("If {Not {Matches (minimized=yes)}} {Minimize}");
+    CHECK(c && c->children[0].name == "not" && c->children[0].children.size() == 1);
+    c = parseCommand("ToggleCmd {Exec a} {Exec b {c}}");
+    CHECK(c && c->children.size() == 2 && c->children[1].args == "b {c}");
+    c = parseCommand("Delay {Exec beep} 500000");
+    CHECK(c && c->children.size() == 1 && c->args == "500000");
+    c = parseCommand(":NextWindow {static groups} (iconhidden=no)");
+    CHECK(c && c->name == "nextwindow" && c->args == "{static groups} (iconhidden=no)");
+    CHECK(!parseCommand("   ").has_value());
+}
+
+static void testMenu() {
+    std::string text = "[begin] (fluxbox)\n"
+                       "  [exec] (Firefox)  {firefox}   </usr/share/icons/firefox.png>\n"
+                       "#  [exec] (Disabled) {nope}\n"
+                       "  [submenu] (Work)\n"
+                       "    [exec] (Teams) {teams-for-linux}\n"
+                       "    [exec] (Pulse) {/usr/bin/env A=$B /usr/local/pulse/pulseUi}\n"
+                       "  [end]\n"
+                       "  [nop] (-----)\n"
+                       "  [submenu] (Wallpaper){}\n"
+                       "    [wallpapers] (~/Pictures/wallpaper) {feh --bg-scale}\n"
+                       "  [end]\n"
+                       "  [separator]\n"
+                       "  [exit] (Exit)\n"
+                       "[end]\n";
+    MenuFile m = parseMenuText(text);
+    CHECK_EQ(m.title, std::string("fluxbox"));
+    CHECK_EQ(m.items.size(), size_t(6));
+    CHECK(m.items[0].tag == "exec" && m.items[0].label == "Firefox" && m.items[0].command == "firefox" &&
+          m.items[0].icon == "/usr/share/icons/firefox.png");
+    CHECK(m.items[1].tag == "submenu" && m.items[1].children.size() == 2);
+    CHECK_EQ(m.items[1].children[1].command, std::string("/usr/bin/env A=$B /usr/local/pulse/pulseUi"));
+    CHECK(m.items[3].tag == "submenu" && m.items[3].children.size() == 1 &&
+          m.items[3].children[0].tag == "wallpapers" && m.items[3].children[0].command == "feh --bg-scale");
+    CHECK(m.items[5].tag == "exit");
+}
+
+static void testApps() {
+    AppsFile a = parseApps("[app] (name=fbrun)\n"
+                           "  [Position]\t(CENTER)\t{0 0}\n"
+                           "  [Layer]\t{2}\n"
+                           "[end]\n"
+                           "[app] (name=gl) (class=mpv) {1}\n"
+                           "  [Close]\t{yes}\n"
+                           "[end]\n"
+                           "[group] (workspace)\n"
+                           "  [app] (class=XTerm)\n"
+                           "  [app] (class=URxvt)\n"
+                           "  [Workspace] {2}\n"
+                           "[end]\n"
+                           "[startup] {nm-applet}\n");
+    CHECK_EQ(a.rules.size(), size_t(4));
+    CHECK_EQ(a.rules[0].pattern, std::string("(name=fbrun)"));
+    const AppProperty *p = a.rules[0].find("position");
+    CHECK(p && p->arg == "CENTER" && p->value == "0 0");
+    CHECK(a.rules[0].find("layer") && a.rules[0].find("layer")->value == "2");
+    CHECK_EQ(a.rules[1].pattern, std::string("(name=gl) (class=mpv)"));
+    CHECK_EQ(a.rules[1].count, 1);
+    CHECK(a.rules[2].group == 0 && a.rules[3].group == 0);
+    CHECK(a.rules[2].find("workspace") && a.rules[3].find("workspace"));
+    CHECK_EQ(a.startup.size(), size_t(1));
+}
+
+static void testTheme() {
+    std::string op = std::string(STYLES_DIR) + "/Operation";
+    if (!fileExists(op)) {
+        fprintf(stderr, "skipping theme test, %s missing\n", op.c_str());
+        return;
+    }
+    Theme t;
+    CHECK(t.load(op));
+    CHECK(t.window.focus.title.kind == Texture::Gradient &&
+          t.window.focus.title.gradient == Texture::CrossDiagonal);
+    CHECK(t.window.focus.title.color == Color::rgb(0x66, 0x99, 0xcc));
+    CHECK(t.window.focus.label.isParentRelative());
+    CHECK(t.window.focus.labelText == Color::rgb(255, 255, 255));
+    CHECK(t.window.unfocus.labelText == Color::rgb(153, 153, 153)); // grey60
+    CHECK_EQ(t.window.handleWidth, 4);
+    CHECK_EQ(t.window.bevelWidth, 1);
+    CHECK(t.window.focus.borderColor == Color::rgb(0x22, 0x33, 0x44));
+    CHECK(t.toolbar.clockText.color == *Color::parse("grey85"));
+    CHECK(t.toolbar.workspace.isParentRelative()); // from toolbar.label
+    CHECK(t.menu.bullet == MenuTheme::Bullet::Triangle && !t.menu.bulletLeft);
+    CHECK(t.menu.frameText.justify == Justify::Center);
+    CHECK(t.background.present && !t.background.none);
+    CHECK(t.window.effectiveTitleHeight() > 10);
+
+    // the overlay can disable the background
+    std::string overlay = "/tmp/fbwl-test-overlay";
+    FILE *f = fopen(overlay.c_str(), "w");
+    fputs("background: none\n", f);
+    fclose(f);
+    Theme t2;
+    t2.load(op, overlay);
+    CHECK(t2.background.none);
+}
+
+static void testConfig() {
+    std::string path = "/tmp/fbwl-test-init";
+    FILE *f = fopen(path.c_str(), "w");
+    fputs("session.screen0.workspaces: 4\n"
+          "session.screen0.workspaceNames: one,two,three,four,\n"
+          "session.keyFile: ~/.fluxbox/keys\n"
+          "session.menuFile: mymenu\n"
+          "session.screen0.focusModel: ClickFocus\n",
+          f);
+    fclose(f);
+    Config c;
+    CHECK(c.load(path));
+    CHECK_EQ(c.scrInt("workspaces", 1), 4);
+    auto names = c.workspaceNames();
+    CHECK(names.size() >= 4 && names[1] == "two");
+    CHECK_EQ(c.menuFile(), std::string("/tmp/mymenu"));
+    CHECK(c.keyFile().find("/.fluxbox/keys") != std::string::npos);
+    c.setScr("workspaces", "5");
+    CHECK(c.save());
+    Config c2;
+    c2.load(path);
+    CHECK_EQ(c2.scrInt("workspaces", 1), 5);
+    CHECK_EQ(c2.scr("focusModel"), std::string("ClickFocus"));
+
+    // saving must keep the user's formatting, order and comments
+    const char *orig = "! my comment\n"
+                       "session.screen0.workspaces:                 4\n"
+                       "session.styleFile:                          /usr/share/fluxbox/styles/Operation\n"
+                       "session.screen0.toolbar.tools:              a,  b\n";
+    f = fopen(path.c_str(), "w");
+    fputs(orig, f);
+    fclose(f);
+    Config c3;
+    c3.load(path);
+    CHECK(c3.save()); // nothing changed: file identical
+    CHECK_EQ(readFile(path), std::string(orig));
+    c3.set("session.styleFile", "/tmp/x");
+    c3.setScr("newKey", "1");
+    CHECK(c3.save());
+    CHECK_EQ(readFile(path), std::string("! my comment\n"
+                                         "session.screen0.workspaces:                 4\n"
+                                         "session.styleFile:                          /tmp/x\n"
+                                         "session.screen0.toolbar.tools:              a,  b\n"
+                                         "session.screen0.newKey:                     1\n"));
+}
+
+static void testStringUtil() {
+    size_t pos = 0;
+    auto v = takeDelimited("{a {b} c} rest", pos, '{', '}');
+    CHECK(v && *v == "a {b} c" && pos == 9);
+    CHECK_EQ(braceGroups("{x} {y z}").size(), size_t(2));
+    setenv("FBWL_T", "val", 1);
+    CHECK_EQ(expandPath("$FBWL_T/x"), std::string("val/x"));
+    CHECK_EQ(expandPath("${FBWL_T}y"), std::string("valy"));
+}
+
+int main() {
+    testStringUtil();
+    testResourceDB();
+    testColor();
+    testTexture();
+    testKeys();
+    testCommandParser();
+    testMenu();
+    testApps();
+    testTheme();
+    testConfig();
+    printf("%d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

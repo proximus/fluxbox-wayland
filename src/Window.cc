@@ -1,0 +1,600 @@
+// Window.cc - a fluxbox window: a frame holding one or more clients (tabs).
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Window.hh"
+#include "Client.hh"
+#include "ForeignToplevel.hh"
+#include "Output.hh"
+#include "StringUtil.hh"
+#include "Toolbar.hh"
+
+#include <algorithm>
+
+namespace fbwl {
+
+unsigned parseDeco(const std::string &s_in, unsigned def) {
+    std::string s = toLower(trim(s_in));
+    if (s.empty())
+        return def;
+    if (s == "normal")
+        return DECO_NORMAL;
+    if (s == "none")
+        return DECO_NONE;
+    if (s == "border")
+        return DECO_BORDER;
+    if (s == "tab")
+        return DECO_BORDER | DECO_TAB;
+    if (s == "tiny")
+        return DECO_TINY;
+    if (s == "tool")
+        return DECO_TOOL;
+    if (auto n = toInt(s)) {
+        return static_cast<unsigned>(*n);
+    }
+    if (s.rfind("0x", 0) == 0)
+        return static_cast<unsigned>(std::strtoul(s.c_str(), nullptr, 16));
+    return def;
+}
+
+Window::Window(Server &s, Client *first) : server(s) {
+    static uint64_t counter = 0;
+    creationOrder = ++counter;
+    tag = {NodeTag::Window, this};
+    tree = wlr_scene_tree_create(s.treeFor(Layer::Normal));
+    tree->node.data = &tag;
+    deco = parseDeco(s.config.scr("defaultDeco", "NORMAL"));
+    focusAlpha = s.config.scrInt("window.focus.alpha", 255);
+    unfocusAlpha = s.config.scrInt("window.unfocus.alpha", 255);
+    frame = std::make_unique<Frame>(*this);
+    contentTree = wlr_scene_tree_create(tree);
+    contentTree->node.data = &tag;
+    if (first) {
+        if (!first->wantsDecorations())
+            deco = DECO_NONE;
+        w = std::max(1, first->width());
+        h = std::max(1, first->height());
+        attachClient(first, true);
+    }
+}
+
+Window::~Window() {
+    for (Client *c : clients) {
+        if (c->tree)
+            wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
+        c->window = nullptr;
+    }
+    clients.clear();
+    if (server.foreignToplevels)
+        server.foreignToplevels->remove(this);
+    frame.reset();
+    wlr_scene_node_destroy(&tree->node);
+}
+
+// --- clients / tabs ------------------------------------------------------------
+
+int Window::indexOf(const Client *c) const {
+    for (size_t i = 0; i < clients.size(); ++i)
+        if (clients[i] == c)
+            return static_cast<int>(i);
+    return -1;
+}
+
+void Window::attachClient(Client *c, bool activate) {
+    if (c->window && c->window != this)
+        c->window->removeClient(c); // may delete the old window
+    c->window = this;
+    if (c->tree)
+        wlr_scene_node_reparent(&c->tree->node, contentTree);
+    clients.push_back(c);
+    if (activate || clients.size() == 1)
+        activeIndex = clients.size() - 1;
+    showActiveClient();
+    applyGeometry();
+    configureClients();
+    server.notifyWindowChanged(this);
+}
+
+void Window::removeClient(Client *c) {
+    int idx = indexOf(c);
+    if (idx < 0)
+        return;
+    if (c->tree)
+        wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
+    c->window = nullptr;
+    clients.erase(clients.begin() + idx);
+    if (clients.empty()) {
+        server.removeWindow(this);
+        delete this;
+        return;
+    }
+    if (static_cast<size_t>(idx) < activeIndex || activeIndex >= clients.size())
+        activeIndex = activeIndex > 0 ? activeIndex - 1 : 0;
+    showActiveClient();
+    frame->layout();
+    if (focusedState)
+        server.focusWindow(this);
+    server.notifyWindowChanged(this);
+}
+
+void Window::detachClient(Client *c) {
+    if (clients.size() < 2 || indexOf(c) < 0)
+        return;
+    int ox = x + 20, oy = y + 20;
+    // remove without destroying ourselves
+    int idx = indexOf(c);
+    if (c->tree)
+        wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
+    c->window = nullptr;
+    clients.erase(clients.begin() + idx);
+    if (activeIndex >= clients.size())
+        activeIndex = clients.size() - 1;
+    showActiveClient();
+    frame->layout();
+
+    Window *nw = new Window(server, nullptr);
+    nw->w = w;
+    nw->h = h;
+    nw->workspace = workspace;
+    nw->layer = layer;
+    nw->deco = deco;
+    nw->attachClient(c, true);
+    nw->x = ox;
+    nw->y = oy;
+    server.addWindow(nw);
+    nw->setLayer(layer);
+    nw->moveResize(ox, oy, w, h);
+    server.focusWindow(nw, true);
+    server.notifyWindowChanged(this);
+}
+
+void Window::activateClient(Client *c) {
+    int idx = indexOf(c);
+    if (idx < 0)
+        return;
+    activeIndex = static_cast<size_t>(idx);
+    showActiveClient();
+    frame->render();
+    if (focusedState)
+        server.focusWindow(this);
+    server.notifyWindowChanged(this);
+}
+
+void Window::activateTab(int index) {
+    if (index < 0 || static_cast<size_t>(index) >= clients.size())
+        return;
+    activateClient(clients[index]);
+}
+
+void Window::nextTab(int delta) {
+    if (clients.size() < 2)
+        return;
+    int n = static_cast<int>(clients.size());
+    activateTab(((static_cast<int>(activeIndex) + delta) % n + n) % n);
+}
+
+void Window::moveTab(int delta) {
+    int n = static_cast<int>(clients.size());
+    if (n < 2)
+        return;
+    int i = static_cast<int>(activeIndex);
+    int j = std::clamp(i + delta, 0, n - 1);
+    if (i == j)
+        return;
+    std::swap(clients[i], clients[j]);
+    activeIndex = j;
+    frame->layout();
+}
+
+void Window::showActiveClient() {
+    for (size_t i = 0; i < clients.size(); ++i) {
+        Client *c = clients[i];
+        bool on = i == activeIndex;
+        c->setVisible(on);
+        if (c->tree)
+            wlr_scene_node_set_enabled(&c->tree->node, on);
+    }
+}
+
+// --- geometry --------------------------------------------------------------------
+
+int Window::frameWidth() const { return frame->left + w + frame->right; }
+
+int Window::frameHeight() const {
+    if (shaded && frame->titleHeight > 0)
+        return frame->top;
+    return frame->top + h + frame->bottom;
+}
+
+wlr_box Window::contentBox() const { return {x + frame->left, y + frame->top, w, h}; }
+
+void Window::applySizeHints(int &nw, int &nh, bool ignore_inc) const {
+    Client *c = active();
+    if (!c) {
+        nw = std::max(1, nw);
+        nh = std::max(1, nh);
+        return;
+    }
+    SizeHints sh = c->sizeHints();
+    if (!ignore_inc) {
+        if (sh.incW > 1)
+            nw = sh.baseW + ((nw - sh.baseW) / sh.incW) * sh.incW;
+        if (sh.incH > 1)
+            nh = sh.baseH + ((nh - sh.baseH) / sh.incH) * sh.incH;
+    }
+    nw = std::max(nw, std::max(1, sh.minW));
+    nh = std::max(nh, std::max(1, sh.minH));
+    if (sh.maxW > 0)
+        nw = std::min(nw, sh.maxW);
+    if (sh.maxH > 0)
+        nh = std::min(nh, sh.maxH);
+}
+
+void Window::configureClients() {
+    wlr_box cb = contentBox();
+    for (Client *c : clients) {
+        c->configure(cb.x, cb.y, w, h);
+        int dx, dy;
+        c->contentOffset(dx, dy);
+        if (c->tree)
+            wlr_scene_node_set_position(&c->tree->node, dx, dy);
+    }
+}
+
+void Window::applyGeometry() {
+    wlr_scene_node_set_position(&tree->node, x, y);
+    frame->layout();
+    wlr_scene_node_set_position(&contentTree->node, frame->left, frame->top);
+    wlr_scene_node_set_enabled(&contentTree->node, !(shaded && frame->titleHeight > 0));
+}
+
+void Window::moveResize(int nx, int ny, int nw, int nh) {
+    bool size_changed = nw != w || nh != h;
+    x = nx;
+    y = ny;
+    w = std::max(1, nw);
+    h = std::max(1, nh);
+    applyGeometry();
+    configureClients();
+    if (size_changed && server.foreignToplevels)
+        server.foreignToplevels->update(this);
+}
+
+void Window::moveResizeFrame(int fx, int fy, int fw, int fh) {
+    int nw = fw - frame->left - frame->right;
+    int nh = fh - frame->top - frame->bottom;
+    moveResize(fx, fy, nw, nh);
+}
+
+void Window::center(const wlr_box &a) {
+    move(a.x + (a.width - frameWidth()) / 2, a.y + (a.height - frameHeight()) / 2);
+}
+
+void Window::clientCommitted(Client *c) {
+    if (c != active())
+        return;
+    int cw = c->width(), ch = c->height();
+    int dx, dy;
+    c->contentOffset(dx, dy);
+    if (c->tree)
+        wlr_scene_node_set_position(&c->tree->node, dx, dy);
+    if (cw <= 0 || ch <= 0 || (cw == w && ch == h))
+        return;
+    if (fullscreen) {
+        // keep the window covering the output, centre a smaller client
+        return;
+    }
+    int nx = x, ny = y;
+    if (resizeEdges & WLR_EDGE_LEFT)
+        nx = resizeAnchorX - (frame->left + cw + frame->right);
+    if (resizeEdges & WLR_EDGE_TOP)
+        ny = resizeAnchorY - (frame->top + ch + frame->bottom);
+    x = nx;
+    y = ny;
+    w = cw;
+    h = ch;
+    applyGeometry();
+    // other tabs follow the active client
+    wlr_box cb = contentBox();
+    for (Client *o : clients)
+        if (o != c)
+            o->configure(cb.x, cb.y, w, h);
+    if (c->kind() == Client::Kind::Xwayland)
+        c->configure(cb.x, cb.y, w, h);
+    if (server.foreignToplevels)
+        server.foreignToplevels->update(this);
+}
+
+void Window::ensureOnScreen() {
+    wlr_box fb = frameBox();
+    for (Output *o : server.outputs) {
+        wlr_box inter;
+        if (wlr_box_intersection(&inter, &fb, &o->box) && inter.width > 16 && inter.height > 16)
+            return;
+    }
+    if (Output *o = server.cursorOutput())
+        center(server.usableArea(o));
+}
+
+// --- state -------------------------------------------------------------------------
+
+bool Window::isVisible() const {
+    return !minimized && onWorkspace(server.currentWorkspace) && !server.showingDesktop;
+}
+
+void Window::updateVisibility() {
+    bool vis = !minimized && onWorkspace(server.currentWorkspace);
+    if (server.showingDesktop && layer != Layer::Desktop && !sticky)
+        vis = false;
+    wlr_scene_node_set_enabled(&tree->node, vis);
+}
+
+void Window::setFocused(bool on) {
+    if (focusedState == on)
+        return;
+    focusedState = on;
+    for (Client *c : clients)
+        c->setActivated(on && c == active());
+    applyGeometry(); // border width may differ between focus states
+    configureClients();
+    setAlpha(focusAlpha, unfocusAlpha);
+}
+
+void Window::setLayer(Layer l) {
+    layer = l;
+    wlr_scene_node_reparent(&tree->node, server.treeFor(l));
+    raise();
+}
+
+void Window::raise() {
+    wlr_scene_node_raise_to_top(&tree->node);
+    // transients stay above their parent
+    for (Window *o : server.windows)
+        if (o != this && o->transientParent() == this && o->layer == layer)
+            wlr_scene_node_raise_to_top(&o->tree->node);
+    server.pointerFocusUpdate();
+}
+
+void Window::lower() {
+    // a transient lowers together with its parent
+    if (Window *p = transientParent()) {
+        p->lower();
+        return;
+    }
+    wlr_scene_node_lower_to_bottom(&tree->node);
+    for (Window *o : server.windows)
+        if (o != this && o->transientParent() == this)
+            wlr_scene_node_place_above(&o->tree->node, &tree->node);
+    server.pointerFocusUpdate();
+}
+
+void Window::iconify() {
+    if (minimized)
+        return;
+    minimized = true;
+    for (Client *c : clients)
+        c->setMinimized(true);
+    updateVisibility();
+    // transients follow the parent
+    for (Window *o : server.windows)
+        if (o != this && o->transientParent() == this)
+            o->iconify();
+    if (server.focused == this)
+        server.revertFocus();
+    server.notifyWindowChanged(this);
+}
+
+void Window::deiconify(bool do_focus) {
+    if (!onWorkspace(server.currentWorkspace))
+        server.setWorkspace(workspace);
+    bool was = minimized;
+    minimized = false;
+    for (Client *c : clients)
+        c->setMinimized(false);
+    updateVisibility();
+    if (was)
+        for (Window *o : server.windows)
+            if (o != this && o->transientParent() == this)
+                o->deiconify(false);
+    if (do_focus)
+        server.focusWindow(this, true);
+    server.notifyWindowChanged(this);
+}
+
+void Window::toggleMinimize() {
+    if (minimized)
+        deiconify(true);
+    else
+        iconify();
+}
+
+void Window::maximize(bool horz, bool vert) {
+    bool nh = maxH, nv = maxV;
+    if (horz && vert) {
+        // "Maximize" toggles both: unmaximize if any direction is maximized
+        bool any = maxH || maxV;
+        nh = nv = !any;
+    } else {
+        if (horz)
+            nh = !maxH;
+        if (vert)
+            nv = !maxV;
+    }
+    setMaximized(nh, nv);
+}
+
+void Window::setMaximized(bool nh, bool nv) {
+    if (fullscreen)
+        setFullscreen(false);
+    if (shaded)
+        setShaded(false);
+    Output *o = server.outputForWindow(this);
+    if (!o)
+        return;
+    wlr_box area = server.config.scrBool("fullMaximization", false) ? server.fullArea(o)
+                                                                    : server.usableArea(o);
+    if (!maxH && nh) {
+        savedX = x;
+        savedW = w;
+    }
+    if (!maxV && nv) {
+        savedY = y;
+        savedH = h;
+    }
+    int nx = x, ny = y, nw = w, nhh = h;
+    int ex = frame->left + frame->right, ey = frame->top + frame->bottom;
+    if (nh) {
+        nx = area.x;
+        nw = area.width - ex;
+    } else if (maxH) {
+        nx = savedX;
+        nw = savedW;
+    }
+    if (nv) {
+        ny = area.y;
+        nhh = area.height - ey;
+    } else if (maxV) {
+        ny = savedY;
+        nhh = savedH;
+    }
+    maxH = nh;
+    maxV = nv;
+    bool ignore_inc = server.config.scrBool("maxIgnoreIncrement", true);
+    applySizeHints(nw, nhh, ignore_inc && (nh || nv));
+    for (Client *c : clients) {
+        c->setMaximized(nh, nv);
+        uint32_t edges = 0;
+        if (nh)
+            edges |= WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+        if (nv)
+            edges |= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
+        c->setTiled(edges);
+    }
+    moveResize(nx, ny, nw, nhh);
+    frame->render(); // maximize button picture
+    server.notifyWindowChanged(this);
+}
+
+void Window::setFullscreen(bool on) {
+    if (fullscreen == on)
+        return;
+    Output *o = server.outputForWindow(this);
+    if (on) {
+        savedGeom = {x, y, w, h};
+        hasSavedGeom = true;
+        layerBeforeFullscreen = layer;
+        fullscreen = true;
+        frame->layout();
+        for (Client *c : clients)
+            c->setFullscreen(true);
+        setLayer(Layer::AboveDock);
+        if (o)
+            moveResize(o->box.x, o->box.y, o->box.width, o->box.height);
+    } else {
+        fullscreen = false;
+        for (Client *c : clients)
+            c->setFullscreen(false);
+        setLayer(layerBeforeFullscreen);
+        frame->layout();
+        if (hasSavedGeom)
+            moveResize(savedGeom.x, savedGeom.y, savedGeom.width, savedGeom.height);
+        if (maxH || maxV) {
+            bool h_ = maxH, v_ = maxV;
+            maxH = maxV = false;
+            setMaximized(h_, v_);
+        }
+    }
+    server.arrangeOutputs();
+    server.notifyWindowChanged(this);
+}
+
+void Window::setShaded(bool on) {
+    if (on && !(deco & DECO_TITLEBAR))
+        return;
+    if (shaded == on)
+        return;
+    shaded = on;
+    applyGeometry();
+    server.notifyWindowChanged(this);
+}
+
+void Window::setSticky(bool on) {
+    sticky = on;
+    if (!on)
+        workspace = server.currentWorkspace;
+    updateVisibility();
+    frame->render();
+    server.notifyWindowChanged(this);
+}
+
+void Window::setDeco(unsigned mask) {
+    deco = mask;
+    applyGeometry();
+    configureClients();
+}
+
+void Window::toggleDecor() {
+    if (deco != DECO_NONE) {
+        savedDeco = deco;
+        setDeco(DECO_NONE);
+    } else {
+        setDeco(savedDeco ? savedDeco : DECO_NORMAL);
+    }
+}
+
+void Window::setWorkspace(int ws) {
+    workspace = std::clamp(ws, 0, std::max(0, server.workspaceCount - 1));
+    updateVisibility();
+    server.notifyWindowChanged(this);
+}
+
+void Window::setAlpha(int fa, int ua) {
+    focusAlpha = std::clamp(fa, 0, 255);
+    unfocusAlpha = std::clamp(ua, 0, 255);
+    float a = (focusedState ? focusAlpha : unfocusAlpha) / 255.0f;
+    wlr_scene_node_for_each_buffer(
+        &tree->node,
+        [](wlr_scene_buffer *b, int, int, void *data) {
+            wlr_scene_buffer_set_opacity(b, *static_cast<float *>(data));
+        },
+        &a);
+}
+
+void Window::close() {
+    if (Client *c = active())
+        c->sendClose();
+}
+
+void Window::kill() {
+    if (Client *c = active())
+        c->kill();
+}
+
+void Window::redraw() { frame->render(); }
+
+void Window::updateFrame() {
+    frame->setButtonLayout(parseButtons(server.config.scr("titlebar.left", "Stick")),
+                           parseButtons(server.config.scr("titlebar.right", "Shade Minimize Maximize Close")));
+    applyGeometry();
+    configureClients();
+}
+
+std::string Window::title() const {
+    if (!titleOverride.empty())
+        return titleOverride;
+    Client *c = active();
+    return c ? c->displayTitle() : std::string();
+}
+
+bool Window::isTransient() const {
+    Client *c = active();
+    return c && c->transientFor();
+}
+
+Window *Window::transientParent() const {
+    Client *c = active();
+    if (!c)
+        return nullptr;
+    Client *p = c->transientFor();
+    return p ? p->window : nullptr;
+}
+
+} // namespace fbwl

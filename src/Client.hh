@@ -1,0 +1,108 @@
+// Client.hh - a single application surface (one tab of a fluxbox window).
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#pragma once
+
+#include "Listener.hh"
+#include "wlr.hh"
+
+#include <string>
+#include <sys/types.h>
+
+namespace fbwl {
+
+class Server;
+class Window;
+
+struct SizeHints {
+    int minW = 1, minH = 1;
+    int maxW = 0, maxH = 0; // 0 = unlimited
+    int incW = 1, incH = 1;
+    int baseW = 0, baseH = 0;
+    bool hasPosition = false; // client requested a position (X11 USPosition/PPosition)
+    int x = 0, y = 0;
+};
+
+class Client {
+public:
+    explicit Client(Server &s);
+    virtual ~Client();
+    Client(const Client &) = delete;
+    Client &operator=(const Client &) = delete;
+
+    enum class Kind { Xdg, Xwayland };
+    virtual Kind kind() const = 0;
+
+    Server &server;
+    Window *window = nullptr;
+    wlr_scene_tree *tree = nullptr; // content tree, child of window's content tree
+    bool mapped = false;
+    bool initialMapDone = false;
+    uint64_t creationOrder = 0;
+
+    virtual wlr_surface *surface() const = 0;
+    virtual std::string title() const = 0;
+    virtual std::string appId() const = 0;        // xdg app_id, X11 WM_CLASS class
+    virtual std::string instanceName() const = 0; // X11 WM_CLASS instance, xdg app_id
+    virtual std::string className() const = 0;
+    virtual std::string role() const { return {}; }
+    virtual pid_t pid() const = 0;
+
+    // Size of the client content (window geometry).
+    virtual int width() const = 0;
+    virtual int height() const = 0;
+    // Configure the client for content at layout position (lx, ly) of size w x h.
+    virtual void configure(int lx, int ly, int w, int h) = 0;
+    // Position of the content tree relative to the window content area
+    // (compensates for xdg geometry offsets / client side shadows).
+    virtual void contentOffset(int &dx, int &dy) const { dx = dy = 0; }
+
+    virtual void setActivated(bool on) = 0;
+    virtual void setMaximized(bool horz, bool vert) {}
+    virtual void setFullscreen(bool on) {}
+    virtual void setMinimized(bool on) {}
+    virtual void setResizing(bool on) {}
+    virtual void setTiled(uint32_t edges) {}
+    virtual void sendClose() = 0;
+    void kill();
+
+    virtual SizeHints sizeHints() const = 0;
+    virtual Client *transientFor() const = 0;
+    virtual bool isDialog() const { return false; }
+    virtual bool isSplash() const { return false; }
+    virtual bool isDock() const { return false; }
+    virtual bool wantsDecorations() const { return true; }
+    virtual bool skipTaskbar() const { return false; }
+    // Called when the client requests to be activated
+    virtual bool acceptsFocus() const { return true; }
+
+    // Set by the window manager; true while this client is the visible tab.
+    void setVisible(bool on);
+    bool visible() const { return m_visible; }
+
+    // fluxbox identity for the apps file / patterns
+    std::string displayTitle() const;
+
+protected:
+    // call from subclass when the surface is mapped/unmapped/committed
+    void handleMap();
+    void handleUnmap();
+    void handleCommit();
+    void handleTitleChange();
+    void handleRequestMove();
+    void handleRequestResize(uint32_t edges);
+    void handleRequestMaximize(bool horz, bool vert, bool toggle_ok);
+    void handleRequestFullscreen(bool on);
+    void handleRequestMinimize(bool on);
+    void handleRequestActivate();
+    void handleDestroy();
+
+private:
+    bool m_visible = true;
+};
+
+Client *createXdgClient(Server &s, wlr_xdg_toplevel *t);
+Client *createXwaylandClient(Server &s, wlr_xwayland_surface *xs);
+void createXdgPopup(Server &s, wlr_xdg_popup *p, wlr_scene_tree *parent_tree);
+void setXdgDecoration(Client *c, wlr_xdg_toplevel_decoration_v1 *d);
+
+} // namespace fbwl

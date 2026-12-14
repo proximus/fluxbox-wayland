@@ -1,0 +1,1096 @@
+// Input.cc - keyboard and pointer handling, interactive move/resize/tabbing.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include <libinput.h>
+
+#include "Client.hh"
+#include "Commands.hh"
+#include "Keys.hh"
+#include "LayerShell.hh"
+#include "Menu.hh"
+#include "Output.hh"
+#include "Server.hh"
+#include "StringUtil.hh"
+#include "Toolbar.hh"
+#include "Window.hh"
+
+extern "C" {
+#include <wlr/backend/libinput.h>
+}
+
+#include <algorithm>
+#include <cmath>
+#include <linux/input-event-codes.h>
+
+namespace fbwl {
+
+namespace {
+
+int xButton(uint32_t code) {
+    switch (code) {
+    case BTN_LEFT: return 1;
+    case BTN_MIDDLE: return 2;
+    case BTN_RIGHT: return 3;
+    case BTN_SIDE: return 8;
+    case BTN_EXTRA: return 9;
+    case BTN_FORWARD: return 9;
+    case BTN_BACK: return 8;
+    default: return static_cast<int>(code - BTN_LEFT) + 1;
+    }
+}
+
+const char *edgeCursor(uint32_t e) {
+    switch (e) {
+    case WLR_EDGE_TOP: return "n-resize";
+    case WLR_EDGE_BOTTOM: return "s-resize";
+    case WLR_EDGE_LEFT: return "w-resize";
+    case WLR_EDGE_RIGHT: return "e-resize";
+    case WLR_EDGE_TOP | WLR_EDGE_LEFT: return "nw-resize";
+    case WLR_EDGE_TOP | WLR_EDGE_RIGHT: return "ne-resize";
+    case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT: return "sw-resize";
+    case WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT: return "se-resize";
+    default: return "default";
+    }
+}
+
+struct Hit {
+    NodeTag *tag = nullptr;
+    wlr_surface *surface = nullptr;
+    double sx = 0, sy = 0;
+    Window *win = nullptr;
+    FrameHit frame;
+};
+
+NodeTag *tagFor(wlr_scene_node *node) {
+    while (node) {
+        if (node->data)
+            return static_cast<NodeTag *>(node->data);
+        node = node->parent ? &node->parent->node : nullptr;
+    }
+    return nullptr;
+}
+
+Hit hitTest(Server &s, double lx, double ly) {
+    Hit h;
+    double nx, ny;
+    wlr_scene_node *node = wlr_scene_node_at(&s.scene->tree.node, lx, ly, &nx, &ny);
+    if (!node)
+        return h;
+    if (node->type == WLR_SCENE_NODE_BUFFER) {
+        wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
+        if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b)) {
+            h.surface = ss->surface;
+            h.sx = nx;
+            h.sy = ny;
+        }
+    }
+    h.tag = tagFor(node);
+    if (h.tag && h.tag->kind == NodeTag::Window) {
+        h.win = static_cast<Window *>(h.tag->ptr);
+        h.frame = h.win->frame->hit(lx - h.win->x, ly - h.win->y);
+        // a client surface (or a popup reaching over the frame) wins over decorations
+        if (h.surface)
+            h.frame.part = FramePart::Client;
+    }
+    return h;
+}
+
+std::vector<unsigned> contextsFor(const FrameHit &fh) {
+    switch (fh.part) {
+    case FramePart::Client: return {CTX_WINDOW};
+    case FramePart::Titlebar: return {CTX_TITLEBAR, CTX_WINDOW};
+    case FramePart::Label: return {CTX_TAB, CTX_TITLEBAR, CTX_WINDOW};
+    case FramePart::Button: return {CTX_TITLEBAR, CTX_WINDOW};
+    case FramePart::Handle:
+    case FramePart::Border: return {CTX_WINDOWBORDER, CTX_WINDOW};
+    case FramePart::LeftGrip: return {CTX_LEFTGRIP, CTX_WINDOWBORDER, CTX_WINDOW};
+    case FramePart::RightGrip: return {CTX_RIGHTGRIP, CTX_WINDOWBORDER, CTX_WINDOW};
+    default: return {CTX_WINDOW};
+    }
+}
+
+} // namespace
+
+// --- setup ---------------------------------------------------------------------------------
+
+void Server::initInput() {
+    seat = wlr_seat_create(display, "seat0");
+    cursor = wlr_cursor_create();
+    wlr_cursor_attach_output_layout(cursor, outputLayout);
+    const char *theme = getenv("XCURSOR_THEME");
+    const char *size_s = getenv("XCURSOR_SIZE");
+    int size = size_s ? std::max(8, atoi(size_s)) : 24;
+    xcursorMgr = wlr_xcursor_manager_create(theme, size);
+    wlr_xcursor_manager_load(xcursorMgr, 1);
+
+    m_cursorMotion.connect(&cursor->events.motion, [this](void *d) {
+        onCursorMotion(static_cast<wlr_pointer_motion_event *>(d));
+    });
+    m_cursorMotionAbs.connect(&cursor->events.motion_absolute, [this](void *d) {
+        onCursorMotionAbsolute(static_cast<wlr_pointer_motion_absolute_event *>(d));
+    });
+    m_cursorButton.connect(&cursor->events.button, [this](void *d) {
+        onCursorButton(static_cast<wlr_pointer_button_event *>(d));
+    });
+    m_cursorAxis.connect(&cursor->events.axis, [this](void *d) {
+        onCursorAxis(static_cast<wlr_pointer_axis_event *>(d));
+    });
+    m_cursorFrame.connect(&cursor->events.frame, [this](void *) { onCursorFrame(); });
+
+    m_newInput.connect(&backend->events.new_input,
+                       [this](void *d) { onNewInput(static_cast<wlr_input_device *>(d)); });
+
+    m_requestCursor.connect(&seat->events.request_set_cursor, [this](void *d) {
+        auto *ev = static_cast<wlr_seat_pointer_request_set_cursor_event *>(d);
+        if (grabActive())
+            return;
+        if (seat->pointer_state.focused_client == ev->seat_client)
+            wlr_cursor_set_surface(cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
+    });
+    m_requestSetSelection.connect(&seat->events.request_set_selection, [this](void *d) {
+        auto *ev = static_cast<wlr_seat_request_set_selection_event *>(d);
+        wlr_seat_set_selection(seat, ev->source, ev->serial);
+    });
+    m_requestSetPrimary.connect(&seat->events.request_set_primary_selection, [this](void *d) {
+        auto *ev = static_cast<wlr_seat_request_set_primary_selection_event *>(d);
+        wlr_seat_set_primary_selection(seat, ev->source, ev->serial);
+    });
+    m_requestStartDrag.connect(&seat->events.request_start_drag, [this](void *d) {
+        auto *ev = static_cast<wlr_seat_request_start_drag_event *>(d);
+        if (wlr_seat_validate_pointer_grab_serial(seat, ev->origin, ev->serial))
+            wlr_seat_start_pointer_drag(seat, ev->drag, ev->serial);
+        else
+            wlr_data_source_destroy(ev->drag->source);
+    });
+    m_startDrag.connect(&seat->events.start_drag, [this](void *d) {
+        auto *drag = static_cast<wlr_drag *>(d);
+        if (drag->icon) {
+            wlr_scene_tree *t = wlr_scene_drag_icon_create(dragTree, drag->icon);
+            drag->icon->data = t;
+            wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cursor->x),
+                                        static_cast<int>(cursor->y));
+        }
+    });
+}
+
+void Server::onNewInput(wlr_input_device *dev) {
+    switch (dev->type) {
+    case WLR_INPUT_DEVICE_KEYBOARD: {
+        wlr_keyboard *wk = wlr_keyboard_from_input_device(dev);
+        auto kb = std::make_unique<Keyboard>(*this, wk);
+        xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        // XKB_DEFAULT_LAYOUT etc. are honoured by libxkbcommon
+        xkb_keymap *km = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        if (km) {
+            wlr_keyboard_set_keymap(wk, km);
+            xkb_keymap_unref(km);
+        }
+        xkb_context_unref(ctx);
+        int rate = getenv("FBWL_REPEAT_RATE") ? atoi(getenv("FBWL_REPEAT_RATE")) : 25;
+        int delay = getenv("FBWL_REPEAT_DELAY") ? atoi(getenv("FBWL_REPEAT_DELAY")) : 600;
+        wlr_keyboard_set_repeat_info(wk, rate, delay);
+        Keyboard *k = kb.get();
+        k->modifiers.connect(&wk->events.modifiers, [this, k](void *) {
+            wlr_seat_set_keyboard(seat, k->kb);
+            wlr_seat_keyboard_notify_modifiers(seat, &k->kb->modifiers);
+            unsigned mods = wlr_keyboard_get_modifiers(k->kb) & ~MOD_IGNORE;
+            if (m_cycling && mods == 0)
+                endCycling();
+        });
+        k->key.connect(&wk->events.key, [this, k](void *d) {
+            auto *ev = static_cast<wlr_keyboard_key_event *>(d);
+            wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+            if (!onKey(k, ev)) {
+                wlr_seat_set_keyboard(seat, k->kb);
+                wlr_seat_keyboard_notify_key(seat, ev->time_msec, ev->keycode, ev->state);
+            }
+        });
+        k->destroy.connect(&dev->events.destroy, [this, k](void *) {
+            keyboards.remove_if([k](const std::unique_ptr<Keyboard> &p) { return p.get() == k; });
+            updateCapabilities();
+        });
+        wlr_seat_set_keyboard(seat, wk);
+        keyboards.push_back(std::move(kb));
+        break;
+    }
+    case WLR_INPUT_DEVICE_POINTER:
+        if (wlr_input_device_is_libinput(dev)) {
+            libinput_device *li = wlr_libinput_get_device_handle(dev);
+            if (libinput_device_config_tap_get_finger_count(li) > 0) {
+                libinput_device_config_tap_set_enabled(li, LIBINPUT_CONFIG_TAP_ENABLED);
+                libinput_device_config_dwt_set_enabled(li, LIBINPUT_CONFIG_DWT_ENABLED);
+            }
+            if (getenv("FBWL_NATURAL_SCROLL") && libinput_device_config_scroll_has_natural_scroll(li))
+                libinput_device_config_scroll_set_natural_scroll_enabled(li, 1);
+        }
+        wlr_cursor_attach_input_device(cursor, dev);
+        break;
+    default:
+        break;
+    }
+    updateCapabilities();
+}
+
+void Server::updateCapabilities() {
+    uint32_t caps = WL_SEAT_CAPABILITY_POINTER;
+    if (!keyboards.empty())
+        caps |= WL_SEAT_CAPABILITY_KEYBOARD;
+    wlr_seat_set_capabilities(seat, caps);
+}
+
+unsigned Server::currentModifiers() const {
+    wlr_keyboard *kb = wlr_seat_get_keyboard(seat);
+    return kb ? (wlr_keyboard_get_modifiers(kb) & ~MOD_IGNORE) : 0;
+}
+
+void Server::cancelKeyChain() {
+    if (keys)
+        keys->resetChain();
+}
+
+void Server::setKeyMode(const std::string &mode) {
+    if (keys)
+        keys->setMode(mode);
+}
+
+// --- keyboard ------------------------------------------------------------------------------
+
+bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
+    uint32_t xkeycode = ev->keycode + 8;
+    bool pressed = ev->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    xkb_state *state = k->kb->xkb_state;
+
+    // VT switching always works
+    const xkb_keysym_t *tsyms;
+    int nt = xkb_state_key_get_syms(state, xkeycode, &tsyms);
+    if (pressed && session) {
+        for (int i = 0; i < nt; ++i) {
+            if (tsyms[i] >= XKB_KEY_XF86Switch_VT_1 && tsyms[i] <= XKB_KEY_XF86Switch_VT_12) {
+                wlr_session_change_vt(session, tsyms[i] - XKB_KEY_XF86Switch_VT_1 + 1);
+                return true;
+            }
+        }
+    }
+    if (locked)
+        return false;
+
+    // released keys whose press we consumed are swallowed too
+    if (!pressed) {
+        auto it = std::find(m_consumedKeys.begin(), m_consumedKeys.end(), xkeycode);
+        if (it != m_consumedKeys.end()) {
+            m_consumedKeys.erase(it);
+            return true;
+        }
+    }
+
+    // fluxbox matches the unshifted keysym (level 0) plus modifiers
+    xkb_layout_index_t layout = xkb_state_key_get_layout(state, xkeycode);
+    const xkb_keysym_t *syms;
+    int n = xkb_keymap_key_get_syms_by_level(k->kb->keymap, xkeycode, layout, 0, &syms);
+    uint32_t sym = n > 0 ? xkb_keysym_to_lower(syms[0]) : 0;
+    unsigned mods = wlr_keyboard_get_modifiers(k->kb);
+
+    if (keyboardGrab) {
+        uint32_t tsym = nt > 0 ? tsyms[0] : sym;
+        if (pressed) {
+            auto grab = keyboardGrab; // the grab may remove itself
+            if (grab(tsym, mods, true)) {
+                m_consumedKeys.push_back(xkeycode);
+                return true;
+            }
+        }
+    }
+
+    if (!pressed || !keys)
+        return false;
+
+    // a client may inhibit compositor shortcuts (e.g. a VM viewer)
+    if (shortcutsInhibit && seat->keyboard_state.focused_surface) {
+        wlr_keyboard_shortcuts_inhibitor_v1 *inh;
+        wl_list_for_each(inh, &shortcutsInhibit->inhibitors, link) {
+            if (inh->surface == seat->keyboard_state.focused_surface && inh->active)
+                return false;
+        }
+    }
+
+    CmdContext ctx;
+    ctx.fromKeyboard = true;
+    ctx.win = focused;
+    ctx.x = cursor->x;
+    ctx.y = cursor->y;
+    if (keys->handleKey(sym, xkeycode, mods, ctx)) {
+        m_consumedKeys.push_back(xkeycode);
+        return true;
+    }
+    return false;
+}
+
+// --- pointer ----------------------------------------------------------------------------------
+
+void Server::onCursorMotion(wlr_pointer_motion_event *ev) {
+    wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    wlr_relative_pointer_manager_v1_send_relative_motion(relativePointer, seat, uint64_t(ev->time_msec) * 1000,
+                                                         ev->delta_x, ev->delta_y, ev->unaccel_dx, ev->unaccel_dy);
+    // locked pointer constraint: do not move the cursor
+    if (wlr_surface *s = seat->pointer_state.focused_surface) {
+        wlr_pointer_constraint_v1 *c = wlr_pointer_constraints_v1_constraint_for_surface(pointerConstraints, s, seat);
+        if (c && c->type == WLR_POINTER_CONSTRAINT_V1_LOCKED && !grabActive())
+            return;
+    }
+    wlr_cursor_move(cursor, &ev->pointer->base, ev->delta_x, ev->delta_y);
+    processCursorMotion(ev->time_msec);
+}
+
+void Server::onCursorMotionAbsolute(wlr_pointer_motion_absolute_event *ev) {
+    wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    wlr_cursor_warp_absolute(cursor, &ev->pointer->base, ev->x, ev->y);
+    processCursorMotion(ev->time_msec);
+}
+
+void Server::onCursorFrame() { wlr_seat_pointer_notify_frame(seat); }
+
+void Server::pointerFocusUpdate() {
+    if (!cursor || grabActive())
+        return;
+    processCursorMotion(nowMsec(), false);
+}
+
+void Server::processCursorMotion(uint32_t time, bool from_device) {
+    double cx = cursor->x, cy = cursor->y;
+    if (dragTree)
+        wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cx), static_cast<int>(cy));
+
+    switch (m_grab.mode) {
+    case Grab::Move: {
+        Window *w = m_grab.win;
+        int nx = m_grab.winX + static_cast<int>(std::lround(cx - m_grab.startX));
+        int ny = m_grab.winY + static_cast<int>(std::lround(cy - m_grab.startY));
+        // edge snapping (session.screen0.edgeSnapThreshold)
+        int snap = config.scrInt("edgeSnapThreshold", 10);
+        if (snap > 0) {
+            int fw = w->frameWidth(), fh = w->frameHeight();
+            int bx = nx, by = ny, best_dx = snap + 1, best_dy = snap + 1;
+            auto tryX = [&](int edge, int target) {
+                int d = target - edge;
+                if (std::abs(d) < std::abs(best_dx)) {
+                    best_dx = d;
+                }
+            };
+            auto tryY = [&](int edge, int target) {
+                int d = target - edge;
+                if (std::abs(d) < std::abs(best_dy))
+                    best_dy = d;
+            };
+            for (Output *o : outputs) {
+                wlr_box a = usableArea(o);
+                tryX(bx, a.x);
+                tryX(bx + fw, a.x + a.width);
+                tryY(by, a.y);
+                tryY(by + fh, a.y + a.height);
+            }
+            for (Window *o : windows) {
+                if (o == w || !o->isVisible())
+                    continue;
+                wlr_box b = o->frameBox();
+                if (by < b.y + b.height && by + fh > b.y) {
+                    tryX(bx, b.x + b.width);
+                    tryX(bx + fw, b.x);
+                }
+                if (bx < b.x + b.width && bx + fw > b.x) {
+                    tryY(by, b.y + b.height);
+                    tryY(by + fh, b.y);
+                }
+            }
+            if (std::abs(best_dx) <= snap)
+                nx += best_dx;
+            if (std::abs(best_dy) <= snap)
+                ny += best_dy;
+        }
+        // workspace warping when dragging past the left/right screen edge
+        if (config.scrBool("workspacewarping", true) && from_device && workspaceCount > 1) {
+            wlr_box lb;
+            wlr_output_layout_get_box(outputLayout, nullptr, &lb);
+            int dir = cx <= lb.x ? -1 : cx >= lb.x + lb.width - 1 ? 1 : 0;
+            if (dir != 0) {
+                int ws = ((currentWorkspace + dir) % workspaceCount + workspaceCount) % workspaceCount;
+                double wx = dir < 0 ? lb.x + lb.width - 2 : lb.x + 1;
+                m_grab.startX += wx - cx;
+                setWorkspace(ws);
+                wlr_cursor_warp(cursor, nullptr, wx, cy);
+                nx = m_grab.winX + static_cast<int>(std::lround(cursor->x - m_grab.startX));
+            }
+        }
+        w->move(nx, ny);
+        return;
+    }
+    case Grab::Resize: {
+        Window *w = m_grab.win;
+        int dx = static_cast<int>(std::lround(cx - m_grab.startX));
+        int dy = static_cast<int>(std::lround(cy - m_grab.startY));
+        int fx = m_grab.winX, fy = m_grab.winY;
+        int fw = w->frame->left + m_grab.winW + w->frame->right;
+        int fh = w->frame->top + m_grab.winH + w->frame->bottom;
+        int right = fx + fw, bottom = fy + fh;
+        if (m_grab.edges & WLR_EDGE_LEFT)
+            fx += dx;
+        else if (m_grab.edges & WLR_EDGE_RIGHT)
+            right += dx;
+        if (m_grab.edges & WLR_EDGE_TOP)
+            fy += dy;
+        else if (m_grab.edges & WLR_EDGE_BOTTOM)
+            bottom += dy;
+        int nw = right - fx - w->frame->left - w->frame->right;
+        int nh = bottom - fy - w->frame->top - w->frame->bottom;
+        w->applySizeHints(nw, nh);
+        if (m_grab.edges & WLR_EDGE_LEFT)
+            fx = right - (w->frame->left + nw + w->frame->right);
+        if (m_grab.edges & WLR_EDGE_TOP)
+            fy = bottom - (w->frame->top + nh + w->frame->bottom);
+        w->resizeAnchorX = right;
+        w->resizeAnchorY = bottom;
+        w->moveResize(fx, fy, nw, nh);
+        return;
+    }
+    case Grab::Tabbing:
+        setCursorImage("dnd-move");
+        return;
+    case Grab::Pending: {
+        double ddx = cx - m_grab.startX, ddy = cy - m_grab.startY;
+        if (!m_grab.moved && ddx * ddx + ddy * ddy >= 9) {
+            m_grab.moved = true;
+            // Move<N> bindings fire once the pointer moved with the button held
+            Window *w = m_grab.win;
+            if (w && std::find(windows.begin(), windows.end(), w) == windows.end())
+                w = nullptr;
+            CmdContext ctx;
+            ctx.win = w;
+            ctx.client = m_grab.client;
+            ctx.fromMouse = true;
+            ctx.button = m_grab.button;
+            ctx.x = m_grab.startX;
+            ctx.y = m_grab.startY;
+            ctx.edges = m_grab.edges;
+            Command *cmd = nullptr;
+            unsigned ctx_mask = m_grab.context;
+            std::vector<unsigned> order;
+            for (unsigned bit : {CTX_TAB, CTX_TITLEBAR, CTX_LEFTGRIP, CTX_RIGHTGRIP, CTX_WINDOWBORDER,
+                                 CTX_WINDOW, CTX_DESKTOP, CTX_TOOLBAR, CTX_ICONBUTTON})
+                if (ctx_mask & bit)
+                    order.push_back(bit);
+            for (unsigned c : order) {
+                ctx.context = c;
+                if ((cmd = keys->findMouse(KeyStep::MouseMove, m_grab.button, m_grab.mods, c, false)))
+                    break;
+            }
+            if (cmd) {
+                double sx = m_grab.startX, sy = m_grab.startY;
+                cmd->execute(*this, ctx);
+                // grabs started by the command anchor at the press position
+                if (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize) {
+                    m_grab.startX = sx;
+                    m_grab.startY = sy;
+                    processCursorMotion(time, false);
+                }
+                return;
+            }
+        }
+        if (m_grab.passToClient && m_pointerFocusSurface) {
+            // implicit grab: keep sending motion to the pressed surface
+            wlr_seat_pointer_notify_motion(seat, time, m_grab.winX + (cx - m_grab.startX),
+                                           m_grab.winY + (cy - m_grab.startY));
+        }
+        return;
+    }
+    case Grab::FrameButton: {
+        Window *w = m_grab.win;
+        FrameHit fh = w->frame->hit(cx - w->x, cy - w->y);
+        bool inside = fh.part == FramePart::Button && fh.button == m_grab.frameButton;
+        w->frame->setPressedButton(inside ? m_grab.frameButton : -1);
+        return;
+    }
+    case Grab::Menu:
+    case Grab::None:
+        break;
+    }
+
+    // menus are on top of everything
+    if (Menu *m = openMenu()) {
+        if (Menu *under = m->menuAt(cx, cy)) {
+            int idx = under->itemAt(cx, cy);
+            if (idx >= 0)
+                under->select(idx, false);
+            if (m_grab.mode == Grab::Menu)
+                m_grab.moved = true;
+            wlr_seat_pointer_notify_clear_focus(seat);
+            m_pointerFocusSurface = nullptr;
+            setCursorImage("default");
+            return;
+        }
+    }
+
+    if (toolbar && toolbar->contains(cx, cy)) {
+        toolbar->motion(cx, cy);
+        wlr_seat_pointer_notify_clear_focus(seat);
+        m_pointerFocusSurface = nullptr;
+        setCursorImage("default");
+        return;
+    }
+    if (toolbar)
+        toolbar->motion(cx, cy);
+
+    Hit h = hitTest(*this, cx, cy);
+    if (h.surface) {
+        if (m_pointerFocusSurface != h.surface || seat->pointer_state.focused_surface != h.surface)
+            wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
+        wlr_seat_pointer_notify_motion(seat, time, h.sx, h.sy);
+        m_pointerFocusSurface = h.surface;
+    } else {
+        wlr_seat_pointer_notify_clear_focus(seat);
+        m_pointerFocusSurface = nullptr;
+        if (h.win) {
+            const FrameHit &fh = h.frame;
+            if (fh.part == FramePart::Border || fh.part == FramePart::LeftGrip || fh.part == FramePart::RightGrip)
+                setCursorImage(edgeCursor(fh.edges));
+            else
+                setCursorImage("default");
+        } else {
+            setCursorImage("default");
+        }
+    }
+
+    // focus follows mouse
+    if (focusModel != FocusModel::Click && h.win && h.win != focused && from_device && !locked &&
+        h.win->isVisible() && !h.win->focusHidden) {
+        focusWindow(h.win, false);
+        if (config.scrBool("autoRaise", false)) {
+            m_autoRaiseTarget = h.win;
+            if (!m_autoRaiseTimer)
+                m_autoRaiseTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+                    auto *s = static_cast<Server *>(d);
+                    if (s->m_autoRaiseTarget && s->m_autoRaiseTarget == s->focused)
+                        s->m_autoRaiseTarget->raise();
+                    return 0;
+                }, this);
+            wl_event_source_timer_update(m_autoRaiseTimer,
+                                         std::max(1, config.integer("session.autoRaiseDelay", 250)));
+        }
+    }
+    if (h.tag && h.tag->kind == NodeTag::LayerSurface && focusModel != FocusModel::Click) {
+        // hovering a panel does not steal focus from windows
+    }
+}
+
+void Server::onCursorButton(wlr_pointer_button_event *ev) {
+    wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    bool pressed = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    int button = xButton(ev->button);
+    double cx = cursor->x, cy = cursor->y;
+    unsigned mods = currentModifiers();
+
+    if (locked) {
+        wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+        return;
+    }
+
+    // --- active grabs --------------------------------------------------------------------
+    if (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize) {
+        if (!pressed)
+            endGrab(false);
+        return;
+    }
+    if (m_grab.mode == Grab::Tabbing) {
+        if (pressed)
+            return;
+        Window *src = m_grab.win;
+        Client *c = m_grab.client;
+        endGrab(false);
+        if (!src || !c || std::find(windows.begin(), windows.end(), src) == windows.end() || src->indexOf(c) < 0)
+            return;
+        Hit h = hitTest(*this, cx, cy);
+        bool titlebar_only = toLower(config.str("session.tabsAttachArea", "Window")) == "titlebar";
+        if (h.win && h.win != src &&
+            (!titlebar_only || h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label)) {
+            h.win->attachClient(c, true);
+            focusWindow(h.win, true);
+        } else if (!h.win && src->clients.size() > 1) {
+            src->detachClient(c);
+            if (c->window)
+                c->window->move(static_cast<int>(cx), static_cast<int>(cy));
+        } else if (!h.win && src->clients.size() == 1) {
+            src->move(static_cast<int>(cx), static_cast<int>(cy));
+        }
+        return;
+    }
+    if (m_grab.mode == Grab::FrameButton) {
+        if (pressed)
+            return;
+        Window *w = m_grab.win;
+        int idx = m_grab.frameButton;
+        int btn = m_grab.button;
+        m_grab.mode = Grab::None;
+        m_grab.win = nullptr;
+        if (!w || std::find(windows.begin(), windows.end(), w) == windows.end())
+            return;
+        w->frame->setPressedButton(-1);
+        FrameHit fh = w->frame->hit(cx - w->x, cy - w->y);
+        if (fh.part != FramePart::Button || fh.button != idx || idx >= static_cast<int>(w->frame->buttons.size()))
+            return;
+        switch (w->frame->buttons[idx].type) {
+        case ButtonType::Close: w->close(); break;
+        case ButtonType::Minimize: w->iconify(); break;
+        case ButtonType::Maximize:
+            if (btn == 2)
+                w->maximize(false, true);
+            else if (btn == 3)
+                w->maximize(true, false);
+            else
+                w->maximize(true, true);
+            break;
+        case ButtonType::Shade: w->setShaded(!w->shaded); break;
+        case ButtonType::Stick: w->setSticky(!w->sticky); break;
+        case ButtonType::MenuIcon: showWindowMenu(w, static_cast<int>(cx), static_cast<int>(cy), false); break;
+        case ButtonType::LHalf:
+        case ButtonType::RHalf: {
+            Output *o = outputForWindow(w);
+            if (!o)
+                break;
+            wlr_box a = usableArea(o);
+            bool left = w->frame->buttons[idx].type == ButtonType::LHalf;
+            w->setMaximized(false, false);
+            w->moveResizeFrame(left ? a.x : a.x + a.width / 2, a.y, a.width / 2, a.height);
+            break;
+        }
+        }
+        return;
+    }
+    if (m_grab.mode == Grab::Pending) {
+        if (pressed) {
+            // another button while one is held: forward if it was a client press
+            if (m_grab.passToClient)
+                wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+            return;
+        }
+        Grab g = m_grab;
+        m_grab.mode = Grab::None;
+        if (g.passToClient)
+            wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+        if (!g.moved && button == g.button) {
+            // Click<N>: press and release without moving
+            Window *w = g.win;
+            if (w && std::find(windows.begin(), windows.end(), w) == windows.end())
+                w = nullptr;
+            CmdContext ctx;
+            ctx.win = w;
+            ctx.client = g.client;
+            ctx.fromMouse = true;
+            ctx.button = button;
+            ctx.x = cx;
+            ctx.y = cy;
+            for (unsigned c : {CTX_TAB, CTX_TITLEBAR, CTX_LEFTGRIP, CTX_RIGHTGRIP, CTX_WINDOWBORDER, CTX_WINDOW,
+                               CTX_DESKTOP, CTX_TOOLBAR, CTX_ICONBUTTON}) {
+                if (!(g.context & c))
+                    continue;
+                ctx.context = c;
+                if (Command *cmd = keys->findMouse(KeyStep::MouseClick, button, g.mods, c, false)) {
+                    cmd->execute(*this, ctx);
+                    break;
+                }
+                if (Command *cmd = keys->findMouse(KeyStep::MouseRelease, button, g.mods, c, false)) {
+                    cmd->execute(*this, ctx);
+                    break;
+                }
+            }
+            // toolbar buttons act on release
+            if ((g.context & CTX_TOOLBAR) && toolbar)
+                toolbar->button(cx, cy, button, false);
+        }
+        processCursorMotion(ev->time_msec, false);
+        return;
+    }
+
+    // --- menus ------------------------------------------------------------------------------
+    if (Menu *m = openMenu()) {
+        Menu *under = m->menuAt(cx, cy);
+        if (under) {
+            if (pressed) {
+                m_grab.mode = Grab::Menu;
+                m_grab.moved = false;
+                int idx = under->itemAt(cx, cy);
+                if (idx >= 0)
+                    under->select(idx, true);
+            } else {
+                bool activate = m_grab.mode == Grab::Menu || m_grab.moved;
+                m_grab.mode = Grab::None;
+                int idx = under->itemAt(cx, cy);
+                if (activate && idx >= 0)
+                    under->activate(idx, false);
+            }
+            return;
+        }
+        if (pressed) {
+            hideMenus();
+            // continue: the click also acts on what is under the pointer
+        } else {
+            if (m_grab.mode == Grab::Menu)
+                m_grab.mode = Grab::None;
+            return;
+        }
+    }
+    if (!pressed) {
+        // stray release (press went to a client or toolbar)
+        if (toolbar && toolbar->contains(cx, cy) && m_grab.context == CTX_TOOLBAR) {
+            toolbar->button(cx, cy, button, false);
+            m_grab.context = 0;
+            return;
+        }
+        wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+        return;
+    }
+
+    // --- press ------------------------------------------------------------------------------
+    bool is_double = false;
+    uint32_t dbl = static_cast<uint32_t>(std::max(0, config.integer("session.doubleClickInterval", 250)));
+
+    auto runBinding = [&](const std::vector<unsigned> &ctxs, Window *w, Client *c, uint32_t edges,
+                          unsigned &matched, bool dbl_click) -> bool {
+        CmdContext ctx;
+        ctx.win = w;
+        ctx.client = c;
+        ctx.fromMouse = true;
+        ctx.button = button;
+        ctx.x = cx;
+        ctx.y = cy;
+        ctx.edges = edges;
+        for (unsigned cm : ctxs) {
+            Command *cmd = nullptr;
+            if (dbl_click)
+                cmd = keys->findMouse(KeyStep::MousePress, button, mods, cm, true);
+            if (!cmd)
+                cmd = keys->findMouse(KeyStep::MousePress, button, mods, cm, false);
+            if (cmd) {
+                ctx.context = cm;
+                matched = cm;
+                cmd->execute(*this, ctx);
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // toolbar
+    if (toolbar && toolbar->contains(cx, cy)) {
+        Window *iw = toolbar->windowAt(cx, cy);
+        std::vector<unsigned> ctxs;
+        if (iw)
+            ctxs.push_back(CTX_ICONBUTTON);
+        ctxs.push_back(CTX_TOOLBAR);
+        is_double = m_lastClick.button == button && m_lastClick.context == CTX_TOOLBAR &&
+                    ev->time_msec - m_lastClick.time < dbl;
+        m_lastClick = {ev->time_msec, button, CTX_TOOLBAR, nullptr};
+        unsigned matched = 0;
+        if (!runBinding(ctxs, iw, nullptr, 0, matched, is_double))
+            toolbar->button(cx, cy, button, true);
+        m_grab = Grab{};
+        m_grab.mode = Grab::Pending;
+        m_grab.context = CTX_TOOLBAR | (iw ? CTX_ICONBUTTON : 0);
+        m_grab.button = button;
+        m_grab.mods = mods;
+        m_grab.startX = cx;
+        m_grab.startY = cy;
+        m_grab.win = iw;
+        return;
+    }
+
+    Hit h = hitTest(*this, cx, cy);
+
+    // layer surfaces and override redirect windows get the click directly
+    if (h.tag && (h.tag->kind == NodeTag::LayerSurface || h.tag->kind == NodeTag::Unmanaged)) {
+        if (h.tag->kind == NodeTag::LayerSurface) {
+            auto *ls = static_cast<LayerSurface *>(h.tag->ptr);
+            if (ls->wantsKeyboard())
+                focusLayer(ls);
+        }
+        wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+        return;
+    }
+
+    if (!h.win) {
+        // desktop
+        is_double = m_lastClick.button == button && m_lastClick.context == CTX_DESKTOP &&
+                    ev->time_msec - m_lastClick.time < dbl;
+        m_lastClick = {ev->time_msec, button, CTX_DESKTOP, nullptr};
+        unsigned matched = 0;
+        runBinding({CTX_DESKTOP}, nullptr, nullptr, 0, matched, is_double);
+        if (m_grab.mode == Grab::None) {
+            m_grab = Grab{};
+            m_grab.mode = Grab::Pending;
+            m_grab.context = CTX_DESKTOP;
+            m_grab.button = button;
+            m_grab.mods = mods;
+            m_grab.startX = cx;
+            m_grab.startY = cy;
+        }
+        if (h.surface) // e.g. a desktop layer client without tag
+            wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+        return;
+    }
+
+    Window *w = h.win;
+    const FrameHit &fh = h.frame;
+    Client *tab_client = nullptr;
+    if (fh.part == FramePart::Label && fh.tab >= 0 && fh.tab < static_cast<int>(w->clients.size()))
+        tab_client = w->clients[fh.tab];
+
+    // click to focus (and raise) like FluxboxWindow::buttonPressEvent
+    if (button == 1 || focusModel == FocusModel::Click) {
+        bool raise = config.scrBool("clickRaises", true) || fh.part != FramePart::Client;
+        if (focused != w || raise)
+            focusWindow(w, raise && button == 1);
+        else if (raise && button == 1)
+            w->raise();
+    }
+
+    std::vector<unsigned> ctxs = contextsFor(fh);
+    unsigned ctx_bits = 0;
+    for (unsigned c : ctxs)
+        ctx_bits |= c;
+    is_double = m_lastClick.button == button && m_lastClick.win == w && m_lastClick.context == ctx_bits &&
+                ev->time_msec - m_lastClick.time < dbl;
+    m_lastClick = {ev->time_msec, button, ctx_bits, w};
+
+    m_grab = Grab{};
+    unsigned matched = 0;
+    bool consumed_client = false;
+    bool had_binding = runBinding(ctxs, w, tab_client, fh.edges, matched, is_double);
+    if (had_binding && fh.part == FramePart::Client && mods != 0)
+        consumed_client = true; // e.g. "OnWindow Mod1 Mouse1" is not seen by the client
+
+    if (m_grab.mode != Grab::None) {
+        // the binding started a move/resize/tab drag
+        if (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize) {
+            m_grab.startX = cx;
+            m_grab.startY = cy;
+        }
+        return;
+    }
+    if (std::find(windows.begin(), windows.end(), w) == windows.end())
+        return; // e.g. closed by the binding
+
+    if (fh.part == FramePart::Button && !had_binding) {
+        m_grab.mode = Grab::FrameButton;
+        m_grab.win = w;
+        m_grab.frameButton = fh.button;
+        m_grab.button = button;
+        w->frame->setPressedButton(fh.button);
+        return;
+    }
+
+    m_grab.mode = Grab::Pending;
+    m_grab.win = w;
+    m_grab.client = tab_client;
+    m_grab.context = ctx_bits;
+    m_grab.button = button;
+    m_grab.mods = mods;
+    m_grab.edges = fh.edges;
+    m_grab.startX = cx;
+    m_grab.startY = cy;
+    if (fh.part == FramePart::Client && !consumed_client && h.surface) {
+        m_grab.passToClient = true;
+        m_grab.winX = static_cast<int>(h.sx); // surface-local press position
+        m_grab.winY = static_cast<int>(h.sy);
+        if (seat->pointer_state.focused_surface != h.surface)
+            wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
+        m_pointerFocusSurface = h.surface;
+        wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+    }
+}
+
+void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
+    wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    double cx = cursor->x, cy = cursor->y;
+    if (locked) {
+        wlr_seat_pointer_notify_axis(seat, ev->time_msec, ev->orientation, ev->delta, ev->delta_discrete,
+                                     ev->source, ev->relative_direction);
+        return;
+    }
+    // translate to fluxbox' Mouse4..7 buttons, one per wheel click (120 units)
+    static double acc_v = 0, acc_h = 0;
+    double &acc = ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL ? acc_v : acc_h;
+    int steps = 0;
+    if (ev->delta_discrete != 0) {
+        acc += ev->delta_discrete;
+        steps = static_cast<int>(acc / 120);
+        acc -= steps * 120;
+    } else {
+        acc += ev->delta * 8; // ~15 units of smooth scroll per step
+        steps = static_cast<int>(acc / 120);
+        acc -= steps * 120;
+    }
+    unsigned mods = currentModifiers();
+
+    if (Menu *m = openMenu()) {
+        if (Menu *under = m->menuAt(cx, cy)) {
+            for (int i = 0; i < std::abs(steps); ++i)
+                under->handleKey(steps < 0 ? XKB_KEY_Up : XKB_KEY_Down);
+            return;
+        }
+    }
+
+    auto bindingFor = [&](int step_sign, unsigned ctx) -> Command * {
+        int b = ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL ? (step_sign < 0 ? 4 : 5) : (step_sign < 0 ? 6 : 7);
+        return keys->findMouse(KeyStep::MousePress, b, mods, ctx, false);
+    };
+    auto run = [&](const std::vector<unsigned> &ctxs, Window *w) -> bool {
+        if (steps == 0) {
+            // swallow smooth scroll fragments if a binding would take them
+            int sgn = ev->delta < 0 ? -1 : 1;
+            for (unsigned c : ctxs)
+                if (bindingFor(sgn, c))
+                    return true;
+            return false;
+        }
+        for (unsigned c : ctxs) {
+            if (Command *cmd = bindingFor(steps, c)) {
+                CmdContext ctx;
+                ctx.win = w;
+                ctx.fromMouse = true;
+                ctx.x = cx;
+                ctx.y = cy;
+                ctx.context = c;
+                for (int i = 0; i < std::abs(steps); ++i)
+                    cmd->execute(*this, ctx);
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (toolbar && toolbar->contains(cx, cy)) {
+        Window *iw = toolbar->windowAt(cx, cy);
+        std::vector<unsigned> ctxs;
+        if (iw)
+            ctxs.push_back(CTX_ICONBUTTON);
+        ctxs.push_back(CTX_TOOLBAR);
+        run(ctxs, iw);
+        return;
+    }
+    Hit h = hitTest(*this, cx, cy);
+    if (h.win) {
+        std::vector<unsigned> ctxs = contextsFor(h.frame);
+        // plain scrolling over the client goes to the client
+        bool client_area = h.frame.part == FramePart::Client;
+        if ((!client_area || mods != 0) && run(ctxs, h.win))
+            return;
+    } else if (!h.surface || (h.tag == nullptr)) {
+        if (run({CTX_DESKTOP}, nullptr))
+            return;
+    }
+    wlr_seat_pointer_notify_axis(seat, ev->time_msec, ev->orientation, ev->delta, ev->delta_discrete,
+                                 ev->source, ev->relative_direction);
+}
+
+// --- interactive operations ---------------------------------------------------------------------
+
+void Server::beginMove(Window *w) {
+    if (!w || w->fullscreen || locked)
+        return;
+    if (w->isMaximized() && config.scrBool("maxDisableMove", false))
+        return;
+    hideMenus();
+    m_grab.mode = Grab::Move;
+    m_grab.win = w;
+    m_grab.startX = cursor->x;
+    m_grab.startY = cursor->y;
+    m_grab.winX = w->x;
+    m_grab.winY = w->y;
+    wlr_seat_pointer_notify_clear_focus(seat);
+    m_pointerFocusSurface = nullptr;
+    setCursorImage("grabbing");
+}
+
+void Server::beginResize(Window *w, uint32_t edges) {
+    if (!w || w->fullscreen || locked || w->shaded)
+        return;
+    if (w->isMaximized() && config.scrBool("maxDisableResize", false))
+        return;
+    if (edges == 0)
+        edges = WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT;
+    hideMenus();
+    if (w->maxH || w->maxV) {
+        // resizing a maximized window keeps its current geometry
+        w->maxH = w->maxV = false;
+        for (Client *c : w->clients) {
+            c->setMaximized(false, false);
+            c->setTiled(0);
+        }
+    }
+    m_grab.mode = Grab::Resize;
+    m_grab.win = w;
+    m_grab.edges = edges;
+    m_grab.startX = cursor->x;
+    m_grab.startY = cursor->y;
+    m_grab.winX = w->x;
+    m_grab.winY = w->y;
+    m_grab.winW = w->w;
+    m_grab.winH = w->h;
+    w->resizeEdges = edges;
+    w->resizeAnchorX = w->x + w->frameWidth();
+    w->resizeAnchorY = w->y + w->frameHeight();
+    for (Client *c : w->clients)
+        c->setResizing(true);
+    wlr_seat_pointer_notify_clear_focus(seat);
+    m_pointerFocusSurface = nullptr;
+    setCursorImage(edgeCursor(edges));
+}
+
+void Server::beginTabbing(Window *w, Client *c) {
+    if (!w || !c || locked)
+        return;
+    hideMenus();
+    m_grab.mode = Grab::Tabbing;
+    m_grab.win = w;
+    m_grab.client = c;
+    m_grab.startX = cursor->x;
+    m_grab.startY = cursor->y;
+    wlr_seat_pointer_notify_clear_focus(seat);
+    m_pointerFocusSurface = nullptr;
+    setCursorImage("dnd-move");
+}
+
+void Server::endGrab(bool cancel) {
+    Window *w = m_grab.win;
+    bool alive = w && std::find(windows.begin(), windows.end(), w) != windows.end();
+    if (m_grab.mode == Grab::Resize && alive) {
+        for (Client *c : w->clients)
+            c->setResizing(false);
+        w->resizeEdges = 0;
+    }
+    if (cancel && alive && m_grab.mode == Grab::Move)
+        w->move(m_grab.winX, m_grab.winY);
+    if (m_grab.mode == Grab::FrameButton && alive)
+        w->frame->setPressedButton(-1);
+    m_grab = Grab{};
+    setCursorImage("default");
+    if (cursor)
+        processCursorMotion(nowMsec(), false);
+}
+
+bool Server::handleMouseBinding(KeyStep::Type type, int button, unsigned ctx, Window *win, bool &consumed) {
+    consumed = false;
+    if (!keys)
+        return false;
+    Command *cmd = keys->findMouse(type, button, currentModifiers(), ctx, false);
+    if (!cmd)
+        return false;
+    CmdContext c;
+    c.win = win;
+    c.fromMouse = true;
+    c.button = button;
+    c.context = ctx;
+    c.x = cursor->x;
+    c.y = cursor->y;
+    cmd->execute(*this, c);
+    consumed = true;
+    return true;
+}
+
+} // namespace fbwl

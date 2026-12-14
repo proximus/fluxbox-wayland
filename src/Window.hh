@@ -1,0 +1,150 @@
+// Window.hh - a fluxbox window: a frame holding one or more clients (tabs).
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#pragma once
+
+#include "Frame.hh"
+#include "Server.hh"
+#include "wlr.hh"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace fbwl {
+
+class Client;
+
+// fluxbox decoration bits (session.screen0.defaultDeco / [Deco])
+enum Deco : unsigned {
+    DECO_TITLEBAR = 1 << 0,
+    DECO_HANDLE = 1 << 1,
+    DECO_BORDER = 1 << 2,
+    DECO_ICONIFY = 1 << 3,
+    DECO_MAXIMIZE = 1 << 4,
+    DECO_CLOSE = 1 << 5,
+    DECO_MENU = 1 << 6,
+    DECO_STICKY = 1 << 7,
+    DECO_SHADE = 1 << 8,
+    DECO_TAB = 1 << 9,
+    DECO_ENABLED = 1 << 10,
+    DECO_NORMAL = DECO_TITLEBAR | DECO_HANDLE | DECO_BORDER | DECO_ICONIFY | DECO_MAXIMIZE |
+                  DECO_CLOSE | DECO_MENU | DECO_STICKY | DECO_SHADE | DECO_TAB | DECO_ENABLED,
+    DECO_NONE = 0,
+    DECO_TOOL = DECO_TITLEBAR | DECO_ICONIFY | DECO_CLOSE | DECO_BORDER,
+    DECO_TINY = DECO_TITLEBAR | DECO_ICONIFY | DECO_BORDER,
+};
+unsigned parseDeco(const std::string &s, unsigned def = DECO_NORMAL);
+
+class Window {
+public:
+    Window(Server &s, Client *first);
+    ~Window();
+    Window(const Window &) = delete;
+    Window &operator=(const Window &) = delete;
+
+    Server &server;
+    wlr_scene_tree *tree = nullptr;        // root, child of a layer tree
+    wlr_scene_tree *contentTree = nullptr; // holds the clients' trees
+    std::unique_ptr<Frame> frame;
+    NodeTag tag;
+    uint64_t creationOrder = 0;
+
+    // --- clients / tabs ------------------------------------------------------
+    std::vector<Client *> clients;
+    size_t activeIndex = 0;
+    Client *active() const { return clients.empty() ? nullptr : clients[activeIndex]; }
+    void attachClient(Client *c, bool activate = false);
+    void detachClient(Client *c);   // client moves to a new window of its own
+    void removeClient(Client *c);   // client is gone (unmapped/destroyed)
+    void activateClient(Client *c);
+    void activateTab(int index);    // 0 based
+    void nextTab(int delta);
+    void moveTab(int delta);
+    int indexOf(const Client *c) const;
+
+    // --- geometry --------------------------------------------------------------
+    // Frame outer position and client content size.
+    int x = 0, y = 0, w = 1, h = 1;
+    int frameWidth() const;
+    int frameHeight() const;
+    wlr_box frameBox() const { return {x, y, frameWidth(), frameHeight()}; }
+    wlr_box contentBox() const;
+    void moveResize(int nx, int ny, int nw, int nh);
+    void move(int nx, int ny) { moveResize(nx, ny, w, h); }
+    void resizeClient(int nw, int nh) { moveResize(x, y, nw, nh); }
+    void moveResizeFrame(int fx, int fy, int fw, int fh); // outer frame geometry
+    void applySizeHints(int &nw, int &nh, bool ignore_increments = false) const;
+    void center(const wlr_box &area);
+    void clientCommitted(Client *c);
+    void ensureOnScreen();
+
+    // --- state -----------------------------------------------------------------
+    bool focusedState = false;
+    bool minimized = false;
+    bool shaded = false;
+    bool sticky = false;
+    bool maxH = false, maxV = false;
+    bool fullscreen = false;
+    bool focusHidden = false;  // skip in focus cycling
+    bool iconHidden = false;   // hide from the iconbar
+    bool urgent = false;
+    int workspace = 0;
+    Layer layer = Layer::Normal;
+    Layer layerBeforeFullscreen = Layer::Normal;
+    unsigned deco = DECO_NORMAL;
+    unsigned savedDeco = 0;
+    int focusAlpha = 255, unfocusAlpha = 255;
+    wlr_box savedGeom{};   // geometry before maximize/fullscreen
+    bool hasSavedGeom = false;
+    int savedX = 0, savedY = 0; // for vertical/horizontal restore
+    int savedW = 0, savedH = 0;
+    std::string titleOverride;
+    std::string defaultTitle; // set by SetTitle
+
+    bool isMaximized() const { return maxH && maxV; }
+    bool isVisible() const; // mapped on current workspace and not minimized
+    bool onWorkspace(int ws) const { return sticky || workspace == ws; }
+
+    void setFocused(bool on);
+    void setLayer(Layer l);
+    void raise();
+    void lower();
+    void iconify();
+    void deiconify(bool focus = true);
+    void toggleMinimize();
+    void maximize(bool horz, bool vert); // toggles the requested directions
+    void setMaximized(bool horz, bool vert);
+    void setFullscreen(bool on);
+    void setShaded(bool on);
+    void setSticky(bool on);
+    void setDeco(unsigned mask);
+    void toggleDecor();
+    void setWorkspace(int ws);
+    void setAlpha(int focus, int unfocus);
+    void close();
+    void kill();
+    void updateVisibility();
+    void redraw();         // re-render decorations
+    void updateFrame();    // relayout after deco/theme change
+
+    std::string title() const;
+    bool hasTitlebar() const { return (deco & DECO_TITLEBAR) && !fullscreen; }
+    bool hasHandle() const { return (deco & DECO_HANDLE) && !fullscreen && !shaded; }
+    bool hasBorder() const { return (deco & DECO_BORDER) && !fullscreen; }
+    bool isTransient() const;
+    Window *transientParent() const;
+
+    // interactive resize anchoring
+    uint32_t resizeEdges = 0;
+    int resizeAnchorX = 0, resizeAnchorY = 0;
+
+    wlr_foreign_toplevel_handle_v1 *foreignHandle = nullptr;
+    wlr_ext_foreign_toplevel_handle_v1 *extForeignHandle = nullptr;
+
+private:
+    void applyGeometry();
+    void configureClients();
+    void showActiveClient();
+};
+
+} // namespace fbwl

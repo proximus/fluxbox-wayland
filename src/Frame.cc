@@ -1,0 +1,433 @@
+// Frame.cc - window decorations.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Frame.hh"
+#include "Client.hh"
+#include "Image.hh"
+#include "Server.hh"
+#include "StringUtil.hh"
+#include "Window.hh"
+
+#include <algorithm>
+#include <cmath>
+
+namespace fbwl {
+
+namespace {
+constexpr int GRIP_WIDTH = 20;
+
+void setRectColor(wlr_scene_rect *r, const Color &c) {
+    float col[4] = {float(c.rf()), float(c.gf()), float(c.bf()), 1.0f};
+    wlr_scene_rect_set_color(r, col);
+}
+} // namespace
+
+std::vector<ButtonType> parseButtons(const std::string &s) {
+    std::vector<ButtonType> out;
+    for (const auto &tok : splitWs(s)) {
+        std::string t = toLower(tok);
+        if (t == "close")
+            out.push_back(ButtonType::Close);
+        else if (t == "maximize")
+            out.push_back(ButtonType::Maximize);
+        else if (t == "minimize" || t == "iconify")
+            out.push_back(ButtonType::Minimize);
+        else if (t == "shade")
+            out.push_back(ButtonType::Shade);
+        else if (t == "stick")
+            out.push_back(ButtonType::Stick);
+        else if (t == "menuicon")
+            out.push_back(ButtonType::MenuIcon);
+        else if (t == "lhalf")
+            out.push_back(ButtonType::LHalf);
+        else if (t == "rhalf")
+            out.push_back(ButtonType::RHalf);
+    }
+    return out;
+}
+
+Frame::Frame(Window &w) : m_win(w) {
+    float black[4] = {0, 0, 0, 1};
+    m_border = wlr_scene_rect_create(w.tree, 1, 1, black);
+    m_clientBg = wlr_scene_rect_create(w.tree, 1, 1, black);
+    m_title = std::make_unique<SceneImage>(w.tree);
+    m_handle = std::make_unique<SceneImage>(w.tree);
+    m_border->node.data = &w.tag;
+    m_clientBg->node.data = &w.tag;
+    m_title->node()->data = &w.tag;
+    m_handle->node()->data = &w.tag;
+    setButtonLayout(parseButtons(w.server.config.scr("titlebar.left", "Stick")),
+                    parseButtons(w.server.config.scr("titlebar.right", "Shade Minimize Maximize Close")));
+}
+
+Frame::~Frame() {
+    m_title.reset();
+    m_handle.reset();
+    // m_border / m_clientBg are destroyed together with the window tree
+}
+
+void Frame::setButtonLayout(std::vector<ButtonType> l, std::vector<ButtonType> r) {
+    m_left = std::move(l);
+    m_right = std::move(r);
+}
+
+bool Frame::buttonAllowed(ButtonType t) const {
+    unsigned d = m_win.deco;
+    switch (t) {
+    case ButtonType::Close: return d & DECO_CLOSE;
+    case ButtonType::Maximize: return d & DECO_MAXIMIZE;
+    case ButtonType::Minimize: return d & DECO_ICONIFY;
+    case ButtonType::Shade: return d & DECO_SHADE;
+    case ButtonType::Stick: return d & DECO_STICKY;
+    case ButtonType::MenuIcon: return d & DECO_MENU;
+    default: return true;
+    }
+}
+
+void Frame::layout() {
+    const WindowTheme &th = m_win.server.theme.window;
+    const WindowFocusTheme &ft = m_win.focusedState ? th.focus : th.unfocus;
+    borderWidth = m_win.hasBorder() ? ft.borderWidth : 0;
+    titleHeight = m_win.hasTitlebar() ? th.effectiveTitleHeight() : 0;
+    handleHeight = m_win.hasHandle() ? th.handleWidth : 0;
+    int bw = borderWidth;
+
+    left = right = bw;
+    top = bw + (titleHeight > 0 ? titleHeight + bw : 0);
+    bottom = bw + (handleHeight > 0 ? handleHeight + bw : 0);
+    if (m_win.shaded && titleHeight > 0)
+        bottom = 0; // client area collapses, see frame height
+
+    const int W = m_win.w;
+    const int fw = m_win.frameWidth();
+    const int fh = m_win.frameHeight();
+
+    // outer border fills everything, the parts are drawn on top of it
+    wlr_scene_node_set_position(&m_border->node, 0, 0);
+    wlr_scene_rect_set_size(m_border, fw, fh);
+    setRectColor(m_border, ft.borderColor);
+    wlr_scene_node_set_enabled(&m_border->node, bw > 0 || titleHeight > 0);
+
+    bool show_client = !m_win.shaded || titleHeight == 0;
+    wlr_scene_node_set_position(&m_clientBg->node, left, top);
+    wlr_scene_rect_set_size(m_clientBg, W, m_win.h);
+    setRectColor(m_clientBg, ft.frameColor);
+    wlr_scene_node_set_enabled(&m_clientBg->node, show_client);
+
+    // titlebar layout
+    buttons.clear();
+    tabs.clear();
+    if (titleHeight > 0) {
+        int bev = th.bevelWidth;
+        buttonSize = std::max(1, titleHeight - 2 * bev);
+        int nx = bev;
+        for (ButtonType t : m_left) {
+            if (!buttonAllowed(t))
+                continue;
+            buttons.push_back({t, nx});
+            nx += buttonSize + bev;
+        }
+        nx += bev;
+        int nright = 0;
+        for (ButtonType t : m_right)
+            if (buttonAllowed(t))
+                ++nright;
+        int space = W - nx - nright * (buttonSize + bev) - bev;
+        if (space <= 0)
+            space = 1;
+        labelX = nx;
+        labelW = space;
+        nx += space + bev;
+        for (ButtonType t : m_right) {
+            if (!buttonAllowed(t))
+                continue;
+            buttons.push_back({t, nx});
+            nx += buttonSize + bev;
+        }
+        size_t n = std::max<size_t>(1, m_win.clients.size());
+        int tw = labelW / static_cast<int>(n);
+        for (size_t i = 0; i < n; ++i) {
+            int tx = labelX + static_cast<int>(i) * tw;
+            int ww = i + 1 == n ? labelW - static_cast<int>(i) * tw : tw;
+            tabs.push_back({tx, ww});
+        }
+        m_title->setPosition(bw, bw);
+        m_title->setEnabled(true);
+    } else {
+        m_title->setEnabled(false);
+    }
+
+    if (handleHeight > 0) {
+        m_handle->setPosition(bw, top + m_win.h + bw);
+        m_handle->setEnabled(true);
+    } else {
+        m_handle->setEnabled(false);
+    }
+    render();
+}
+
+void Frame::render() {
+    double scale = m_win.server.renderScale;
+    if (titleHeight > 0)
+        m_title->draw(m_win.w, titleHeight, scale,
+                      [&](cairo_t *cr) { drawTitlebar(cr, m_win.w, titleHeight, scale); });
+    if (handleHeight > 0)
+        m_handle->draw(m_win.w, handleHeight, scale,
+                       [&](cairo_t *cr) { drawHandle(cr, m_win.w, handleHeight, scale); });
+    m_lastW = m_win.w;
+    m_lastTitleH = titleHeight;
+    m_lastHandleH = handleHeight;
+}
+
+void Frame::setPressedButton(int index) {
+    if (m_pressed == index)
+        return;
+    m_pressed = index;
+    render();
+}
+
+void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
+    const WindowTheme &th = m_win.server.theme.window;
+    bool f = m_win.focusedState;
+    const WindowFocusTheme &ft = f ? th.focus : th.unfocus;
+
+    ft.title.render(cr, 0, 0, W, H, scale);
+
+    // tabs / label
+    int bev = th.bevelWidth;
+    size_t n = std::max<size_t>(1, m_win.clients.size());
+    for (size_t i = 0; i < tabs.size() && i < n; ++i) {
+        const TabPos &tp = tabs[i];
+        bool active = i == m_win.activeIndex;
+        const Texture *tex;
+        Color tc;
+        if (active) {
+            tex = f ? &th.focus.label : (n > 1 ? &th.labelActive : &th.unfocus.label);
+            tc = f ? th.focus.labelText : (n > 1 ? th.labelActiveText : th.unfocus.labelText);
+        } else {
+            tex = &th.unfocus.label;
+            tc = th.unfocus.labelText;
+        }
+        tex->render(cr, tp.x, bev, tp.w, buttonSize, scale);
+        std::string text;
+        if (i < m_win.clients.size())
+            text = m_win.clients[i]->displayTitle();
+        if (n == 1)
+            text = m_win.title();
+        int pad = bev + 1;
+        th.font.drawInBox(cr, text, tp.x, bev, tp.w, buttonSize, th.justify, tc, pad);
+    }
+
+    for (size_t i = 0; i < buttons.size(); ++i)
+        drawButton(cr, buttons[i].type, buttons[i].x, bev, buttonSize, scale,
+                   static_cast<int>(i) == m_pressed);
+}
+
+void Frame::drawButton(cairo_t *cr, ButtonType t, int x, int y, int s, double scale, bool pressed) {
+    const WindowTheme &th = m_win.server.theme.window;
+    const WindowFocusTheme &ft = m_win.focusedState ? th.focus : th.unfocus;
+    if (pressed)
+        th.buttonPressed.render(cr, x, y, s, s, scale);
+    else
+        ft.button.render(cr, x, y, s, s, scale);
+
+    // pixmap buttons from the style take precedence
+    std::string pm;
+    switch (t) {
+    case ButtonType::Close: pm = ft.closePm; break;
+    case ButtonType::Maximize: pm = ft.maximizePm; break;
+    case ButtonType::Minimize: pm = ft.iconifyPm; break;
+    case ButtonType::Shade: pm = m_win.shaded ? ft.unshadePm : ft.shadePm; break;
+    case ButtonType::Stick: pm = m_win.sticky ? ft.stuckPm : ft.stickPm; break;
+    case ButtonType::MenuIcon: pm = ft.menuiconPm; break;
+    default: break;
+    }
+    if (!pm.empty()) {
+        if (cairo_surface_t *img = loadImage(pm)) {
+            cairo_save(cr);
+            cairo_translate(cr, x, y);
+            paintImage(cr, img, s, s, FillMode::Center);
+            cairo_restore(cr);
+            cairo_surface_destroy(img);
+            return;
+        }
+    }
+
+    const Color &c = ft.buttonPic;
+    cairo_save(cr);
+    cairo_set_source_rgb(cr, c.rf(), c.gf(), c.bf());
+    double lw = std::max(1.0, std::round(scale)) / scale;
+    cairo_set_line_width(cr, lw);
+    cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
+    // fluxbox draws its pictures in the inner 3/4 of the button
+    double m = std::floor(s / 4.0);
+    if (m < 2)
+        m = 2;
+    double x0 = x + m, y0 = y + m, x1 = x + s - m, y1 = y + s - m;
+    double half = lw / 2;
+    switch (t) {
+    case ButtonType::Close:
+        cairo_set_antialias(cr, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_line_width(cr, lw * 1.5);
+        cairo_move_to(cr, x0, y0);
+        cairo_line_to(cr, x1, y1);
+        cairo_move_to(cr, x1, y0);
+        cairo_line_to(cr, x0, y1);
+        cairo_stroke(cr);
+        break;
+    case ButtonType::Maximize:
+        cairo_rectangle(cr, x0 + half, y0 + half, x1 - x0 - lw, y1 - y0 - lw);
+        cairo_stroke(cr);
+        cairo_rectangle(cr, x0, y0, x1 - x0, 2 * lw); // thick top
+        cairo_fill(cr);
+        break;
+    case ButtonType::Minimize:
+        cairo_rectangle(cr, x0, y1 - 2 * lw, x1 - x0, 2 * lw);
+        cairo_fill(cr);
+        break;
+    case ButtonType::Shade:
+        if (m_win.shaded) {
+            cairo_rectangle(cr, x0, y0, x1 - x0, 2 * lw);
+            cairo_fill(cr);
+            cairo_rectangle(cr, x0 + half, y0 + 2 * lw + half, x1 - x0 - lw, y1 - y0 - 2 * lw - lw);
+            cairo_stroke(cr);
+        } else {
+            cairo_rectangle(cr, x0, y0, x1 - x0, 2 * lw);
+            cairo_fill(cr);
+        }
+        break;
+    case ButtonType::Stick: {
+        double cs = std::max(2.0, std::floor((x1 - x0) / 2));
+        double cx = x + (s - cs) / 2, cy = y + (s - cs) / 2;
+        if (m_win.sticky) {
+            cairo_rectangle(cr, cx, cy, cs, cs);
+            cairo_fill(cr);
+        } else {
+            cairo_rectangle(cr, cx + half, cy + half, cs - lw, cs - lw);
+            cairo_stroke(cr);
+        }
+        break;
+    }
+    case ButtonType::MenuIcon:
+        for (int i = 0; i < 3; ++i) {
+            double yy = y0 + (y1 - y0) * i / 2.0;
+            cairo_rectangle(cr, x0, std::floor(yy) - (i == 2 ? lw : 0), x1 - x0, lw);
+        }
+        cairo_fill(cr);
+        break;
+    case ButtonType::LHalf:
+        cairo_rectangle(cr, x0, y0, (x1 - x0) / 2, y1 - y0);
+        cairo_fill(cr);
+        break;
+    case ButtonType::RHalf:
+        cairo_rectangle(cr, x0 + (x1 - x0) / 2, y0, (x1 - x0) / 2, y1 - y0);
+        cairo_fill(cr);
+        break;
+    }
+    cairo_restore(cr);
+}
+
+void Frame::drawHandle(cairo_t *cr, int W, int H, double scale) {
+    const WindowTheme &th = m_win.server.theme.window;
+    const WindowFocusTheme &ft = m_win.focusedState ? th.focus : th.unfocus;
+    ft.handle.render(cr, 0, 0, W, H, scale);
+    int bw = borderWidth;
+    int gw = std::min(GRIP_WIDTH, W / 3);
+    // grips with a border line separating them from the handle
+    if (bw > 0) {
+        cairo_set_source_rgb(cr, ft.borderColor.rf(), ft.borderColor.gf(), ft.borderColor.bf());
+        cairo_rectangle(cr, gw - bw, 0, bw, H);
+        cairo_rectangle(cr, W - gw, 0, bw, H);
+        cairo_fill(cr);
+    }
+    if (ft.grip.isParentRelative()) {
+        // parentrelative grips simply show the handle texture
+    } else {
+        ft.grip.render(cr, 0, 0, gw - bw, H, scale);
+        ft.grip.render(cr, W - gw + bw, 0, gw - bw, H, scale);
+    }
+}
+
+FrameHit Frame::hit(double fx, double fy) const {
+    FrameHit h;
+    const int fw = m_win.frameWidth();
+    const int fh = m_win.frameHeight();
+    if (fx < 0 || fy < 0 || fx >= fw || fy >= fh)
+        return h;
+    int bw = borderWidth;
+    const int corner = std::max(GRIP_WIDTH, titleHeight);
+
+    auto edgesAt = [&](double px, double py) {
+        uint32_t e = 0;
+        if (px < corner)
+            e |= WLR_EDGE_LEFT;
+        else if (px >= fw - corner)
+            e |= WLR_EDGE_RIGHT;
+        if (py < corner)
+            e |= WLR_EDGE_TOP;
+        else if (py >= fh - corner)
+            e |= WLR_EDGE_BOTTOM;
+        // on a side border away from corners only that side resizes
+        if (px < bw || px >= fw - bw) {
+            if (py >= corner && py < fh - corner)
+                e &= WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+        } else if (py < bw || py >= fh - bw) {
+            if (px >= corner && px < fw - corner)
+                e &= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
+        }
+        return e;
+    };
+
+    if (fx < bw || fx >= fw - bw || fy < bw || fy >= fh - bw) {
+        h.part = FramePart::Border;
+        h.edges = edgesAt(fx, fy);
+        return h;
+    }
+    double lx = fx - bw, ly = fy - bw;
+    if (titleHeight > 0 && ly < titleHeight) {
+        int bs = buttonSize;
+        for (size_t i = 0; i < buttons.size(); ++i) {
+            if (lx >= buttons[i].x && lx < buttons[i].x + bs) {
+                h.part = FramePart::Button;
+                h.button = static_cast<int>(i);
+                return h;
+            }
+        }
+        for (size_t i = 0; i < tabs.size(); ++i) {
+            if (lx >= tabs[i].x && lx < tabs[i].x + tabs[i].w) {
+                h.part = FramePart::Label;
+                h.tab = static_cast<int>(i);
+                return h;
+            }
+        }
+        h.part = FramePart::Titlebar;
+        return h;
+    }
+    if (titleHeight > 0 && ly < titleHeight + bw) {
+        h.part = FramePart::Border;
+        return h;
+    }
+    double cy = fy - top;
+    if (!m_win.shaded && cy >= 0 && cy < m_win.h) {
+        h.part = FramePart::Client;
+        return h;
+    }
+    if (handleHeight > 0 && cy >= m_win.h + bw) {
+        int gw = std::min(GRIP_WIDTH, m_win.w / 3);
+        if (lx < gw) {
+            h.part = FramePart::LeftGrip;
+            h.edges = WLR_EDGE_LEFT | WLR_EDGE_BOTTOM;
+        } else if (lx >= m_win.w - gw) {
+            h.part = FramePart::RightGrip;
+            h.edges = WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM;
+        } else {
+            h.part = FramePart::Handle;
+            h.edges = WLR_EDGE_BOTTOM;
+        }
+        return h;
+    }
+    h.part = FramePart::Border;
+    h.edges = edgesAt(fx, fy);
+    return h;
+}
+
+} // namespace fbwl

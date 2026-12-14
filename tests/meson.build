@@ -1,0 +1,19 @@
+tests_exe = executable('test_core', 'test_core.cc',
+  dependencies: [core_dep],
+  cpp_args: ['-DTEST_DATA="@0@"'.format(meson.current_source_dir() / 'data'),
+             '-DSTYLES_DIR="@0@"'.format(meson.project_source_root() / 'data' / 'styles')],
+)
+test('core', tests_exe)
+
+# virtual input driver for interactive tests (scripts/headless.sh, tests/interactive.sh)
+input_protos = []
+foreach xml : ['protocol/wlr-virtual-pointer-unstable-v1.xml', 'protocol/virtual-keyboard-unstable-v1.xml']
+  input_protos += custom_target(xml.underscorify() + '_client_h', input: xml,
+    output: '@BASENAME@-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+  input_protos += custom_target(xml.underscorify() + '_client_c', input: xml,
+    output: '@BASENAME@-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+endforeach
+executable('fbwl-input', 'fbwl-input.c', input_protos,
+  dependencies: [wayland_c, xkbcommon])

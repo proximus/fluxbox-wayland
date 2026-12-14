@@ -1,0 +1,101 @@
+project('fluxbox-wayland', ['c', 'cpp'],
+  version: '0.1.0',
+  license: 'MIT',
+  meson_version: '>=1.0.0',
+  default_options: [
+    'cpp_std=c++20',
+    'warning_level=2',
+    'buildtype=debugoptimized',
+  ],
+)
+
+add_project_arguments([
+    '-DWLR_USE_UNSTABLE',
+    '-DFBWL_VERSION="@0@"'.format(meson.project_version()),
+    '-DFBWL_DATADIR="@0@"'.format(get_option('prefix') / get_option('datadir') / 'fluxbox-wayland'),
+    '-Wno-unused-parameter',
+    '-Wno-missing-field-initializers',
+  ], language: ['c', 'cpp'])
+# The wlroots C headers are included through src/wlr.hh which needs these.
+add_project_arguments(['-Wno-pedantic'], language: 'cpp')
+
+wlroots   = dependency('wlroots-0.19')
+wayland_s = dependency('wayland-server')
+wayland_c = dependency('wayland-client')
+wlprotos  = dependency('wayland-protocols', version: '>=1.41')
+xkbcommon = dependency('xkbcommon')
+pixman    = dependency('pixman-1')
+cairo     = dependency('cairo')
+pango     = dependency('pangocairo')
+gdkpixbuf = dependency('gdk-pixbuf-2.0')
+xcb       = dependency('xcb')
+xcb_icccm = dependency('xcb-icccm')
+libinput  = dependency('libinput')
+libdrm    = dependency('libdrm').partial_dependency(compile_args: true, includes: true)
+threads   = dependency('threads')
+
+subdir('protocol')
+
+srcs = files(
+  'src/main.cc',
+  'src/Server.cc',
+  'src/Output.cc',
+  'src/Input.cc',
+  'src/Window.cc',
+  'src/Client.cc',
+  'src/XdgClient.cc',
+  'src/XwlClient.cc',
+  'src/Frame.cc',
+  'src/SceneImage.cc',
+  'src/LayerShell.cc',
+  'src/Commands.cc',
+  'src/Keys.cc',
+  'src/Menu.cc',
+  'src/MenuParser.cc',
+  'src/Toolbar.cc',
+  'src/Placement.cc',
+  'src/Remember.cc',
+  'src/ClientPattern.cc',
+  'src/Background.cc',
+  'src/Ipc.cc',
+  'src/OutputManagement.cc',
+  'src/ForeignToplevel.cc',
+)
+
+# Everything that does not need wlroots lives in a static library so the
+# unit tests can link against it without a running compositor.
+core_srcs = files(
+  'src/ResourceDB.cc',
+  'src/Color.cc',
+  'src/Texture.cc',
+  'src/Font.cc',
+  'src/Theme.cc',
+  'src/Config.cc',
+  'src/StringUtil.cc',
+  'src/KeysParser.cc',
+  'src/CommandParser.cc',
+  'src/MenuFile.cc',
+  'src/AppsFile.cc',
+  'src/Image.cc',
+)
+
+core_deps = [cairo, pango, gdkpixbuf, xkbcommon]
+core = static_library('fbwlcore', core_srcs, dependencies: core_deps)
+core_dep = declare_dependency(link_with: core, dependencies: core_deps,
+  include_directories: include_directories('src'))
+
+executable('fluxbox-wayland', srcs,
+  dependencies: [core_dep, wlroots, wayland_s, xkbcommon, pixman, cairo, pango,
+                 gdkpixbuf, xcb, xcb_icccm, libdrm, libinput, threads, protocol_dep],
+  install: true,
+)
+
+executable('fluxbox-remote-wayland', 'src/remote/fluxbox-remote.cc', install: true)
+
+install_data('data/fluxbox-wayland.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
+install_data('data/startfluxbox-wayland', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_subdir('data/styles', install_dir: get_option('datadir') / 'fluxbox-wayland')
+
+if get_option('tests')
+  subdir('tests')
+endif
