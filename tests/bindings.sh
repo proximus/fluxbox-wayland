@@ -184,9 +184,16 @@ I dclick 1; sleep 0.4
 check "OnTitlebar Double Mouse1 Shade off" "$(field $t shaded)" 0
 
 # handle (OnWindowBorder) and grips
-x0=$(gx $t); hy=$(( $(gy $t) + $(gh $t) - 3 ))
-I drag $(( x0 + $(gw $t) / 2 )) $hy $(( x0 + $(gw $t) / 2 + 25 )) $(( hy + 15 )); sleep 0.3
-check "OnWindowBorder Move1 StartMoving (handle)" "$(( $(gx $t) - x0 ))" 25
+# the stock keys move the window, many users (and the built-in keys of
+# fluxbox-wayland) resize from the nearest edge instead
+place $t 100 80 600 450
+x0=$(gx $t); h0=$(gh $t); hy=$(( $(gy $t) + $(gh $t) - 3 ))
+I drag $(( x0 + $(gw $t) / 2 )) $hy $(( x0 + $(gw $t) / 2 + 25 )) $(( hy + 30 )); sleep 0.5
+if grep -q "^OnWindowBorder Move1 :StartResizing NearestEdge" "$HOME/.fluxbox/keys"; then
+    check "OnWindowBorder Move1 StartResizing NearestEdge (handle)" "$(( $(gx $t) - x0 ))/$(changed "$h0" "$(gh $t)")" "0/changed"
+else
+    check "OnWindowBorder Move1 StartMoving (handle)" "$(( $(gx $t) - x0 ))" 25
+fi
 place $t 100 80 600 450
 w0=$(gw $t); x0=$(gx $t); hy=$(( $(gy $t) + $(gh $t) - 3 ))
 I drag $(( x0 + $(gw $t) - 6 )) $hy $(( x0 + $(gw $t) - 6 + 40 )) $(( hy + 30 )); sleep 0.5

@@ -1346,7 +1346,29 @@ uint32_t Server::nowMsec() const {
     return static_cast<uint32_t>(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
-void Server::setCursorImage(const char *name) { wlr_cursor_set_xcursor(cursor, xcursorMgr, name); }
+void Server::setCursorImage(const char *name) {
+    if (!cursor || !xcursorMgr)
+        return;
+    // X11 cursor font names (as fluxbox uses them) are not in every theme;
+    // fall back to the equivalent CSS/freedesktop names
+    static const struct { const char *name; const char *alt[3]; } fallbacks[] = {
+        {"fleur", {"move", "all-scroll", "grabbing"}},
+        {"dnd-move", {"move", "fleur", "grabbing"}},
+    };
+    float scale = static_cast<float>(renderScale);
+    if (!wlr_xcursor_manager_get_xcursor(xcursorMgr, name, scale)) {
+        for (const auto &f : fallbacks) {
+            if (strcmp(f.name, name) != 0)
+                continue;
+            for (const char *alt : f.alt)
+                if (alt && wlr_xcursor_manager_get_xcursor(xcursorMgr, alt, scale)) {
+                    name = alt;
+                    break;
+                }
+        }
+    }
+    wlr_cursor_set_xcursor(cursor, xcursorMgr, name);
+}
 
 void Server::warpCursor(double lx, double ly) {
     wlr_cursor_warp(cursor, nullptr, lx, ly);

@@ -1008,7 +1008,7 @@ void Server::beginMove(Window *w) {
     m_grab.winY = w->y;
     wlr_seat_pointer_notify_clear_focus(seat);
     m_pointerFocusSurface = nullptr;
-    setCursorImage("grabbing");
+    setCursorImage("fleur"); // the move cursor fluxbox uses (XC_fleur)
 }
 
 void Server::beginResize(Window *w, uint32_t edges) {
