@@ -234,6 +234,7 @@ private:
     // init helpers
     bool initBackend();
     bool createRenderer();
+    void updateActivationEnvironment(bool starting);
     void initProtocols();
     void initXwayland();
     void initInput();

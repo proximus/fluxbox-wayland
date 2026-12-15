@@ -4,6 +4,7 @@
 
 #include "Client.hh"
 #include "Commands.hh"
+#include "KeyboardConfig.hh"
 #include "Keys.hh"
 #include "LayerShell.hh"
 #include "Menu.hh"
@@ -178,8 +179,36 @@ void Server::onNewInput(wlr_input_device *dev) {
         wlr_keyboard *wk = wlr_keyboard_from_input_device(dev);
         auto kb = std::make_unique<Keyboard>(*this, wk);
         xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-        // XKB_DEFAULT_LAYOUT etc. are honoured by libxkbcommon
-        xkb_keymap *km = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        // Layout: XKB_DEFAULT_LAYOUT/_MODEL/_VARIANT/_OPTIONS when set,
+        // otherwise the system keyboard configuration that X11 would use
+        // (/etc/default/keyboard or localed's 00-keyboard.conf). Empty fields
+        // fall back to libxkbcommon's defaults.
+        KeyboardConfig sys = systemKeyboardConfig();
+        auto pick = [](const char *env, const std::string &sys_value) -> std::string {
+            const char *e = getenv(env);
+            return e && *e ? std::string() : sys_value; // "" lets libxkbcommon read the env var
+        };
+        std::string model = pick("XKB_DEFAULT_MODEL", sys.model);
+        std::string layout = pick("XKB_DEFAULT_LAYOUT", sys.layout);
+        // a variant/options only make sense together with their layout
+        bool env_layout = getenv("XKB_DEFAULT_LAYOUT") && *getenv("XKB_DEFAULT_LAYOUT");
+        std::string variant = env_layout ? std::string() : pick("XKB_DEFAULT_VARIANT", sys.variant);
+        std::string options = pick("XKB_DEFAULT_OPTIONS", sys.options);
+        xkb_rule_names names{};
+        names.model = model.empty() ? nullptr : model.c_str();
+        names.layout = layout.empty() ? nullptr : layout.c_str();
+        names.variant = variant.empty() ? nullptr : variant.c_str();
+        names.options = options.empty() ? nullptr : options.c_str();
+        xkb_keymap *km = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        if (!km) {
+            wlr_log(WLR_ERROR, "keyboard layout '%s' (model '%s', variant '%s', options '%s') failed, using the default",
+                    layout.c_str(), model.c_str(), variant.c_str(), options.c_str());
+            km = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        } else {
+            wlr_log(WLR_INFO, "keyboard %s: layout %s%s%s", dev->name ? dev->name : "",
+                    layout.empty() ? (env_layout ? getenv("XKB_DEFAULT_LAYOUT") : "us (default)") : layout.c_str(),
+                    variant.empty() ? "" : ", variant ", variant.c_str());
+        }
         if (km) {
             wlr_keyboard_set_keymap(wk, km);
             xkb_keymap_unref(km);

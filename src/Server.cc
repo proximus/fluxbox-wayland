@@ -22,6 +22,7 @@
 #include <csignal>
 #include <cmath>
 #include <set>
+#include <fcntl.h>
 #include <sys/wait.h>
 
 namespace fbwl {
@@ -127,6 +128,9 @@ struct Server::SessionLock {
 Server::Server() { g_server = this; }
 
 Server::~Server() {
+    // the session's D-Bus/systemd environment must not keep pointing at our
+    // display once we are gone (the next session may be X11)
+    updateActivationEnvironment(false);
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
     if (m_clockTimer)
@@ -352,6 +356,7 @@ bool Server::init(const Options &o) {
     wl_event_source_timer_update(m_clockTimer, 1000);
 
     wlr_log(WLR_INFO, "fluxbox-wayland %s running on WAYLAND_DISPLAY=%s", FBWL_VERSION, socketName.c_str());
+    updateActivationEnvironment(true);
     runStartup();
     return true;
 }
@@ -1290,6 +1295,59 @@ void Server::showClientMenu(const std::string &pattern, int x, int y, bool kbd) 
 }
 
 // --- misc -----------------------------------------------------------------------------------
+
+// Runs a short helper and waits for it (at most `timeout_ms`).
+static void runAndWait(const std::string &cmd, int timeout_ms) {
+    pid_t pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        setsid();
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            dup2(devnull, STDOUT_FILENO);
+        }
+        execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char *>(nullptr));
+        _exit(127);
+    }
+    for (int waited = 0; waited < timeout_ms; waited += 20) {
+        if (waitpid(pid, nullptr, WNOHANG) == pid)
+            return;
+        usleep(20 * 1000);
+    }
+    kill(-pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+}
+
+// D-Bus and systemd start services such as gnome-terminal-server with the
+// user session's activation environment, which outlives sessions and may
+// still describe a previous X11 session (DISPLAY, XDG_SESSION_TYPE=x11).
+// Like other compositors, export our variables there at start and remove
+// the Wayland ones at exit. Only for real sessions on a seat: a nested or
+// headless compositor (tests) must not change the user's environment.
+void Server::updateActivationEnvironment(bool starting) {
+    if (!session)
+        return;
+    static const char *vars = "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "
+                              "XDG_SESSION_DESKTOP FLUXBOX_SOCKET";
+    std::string cmd;
+    if (starting) {
+        cmd = std::string("if command -v dbus-update-activation-environment >/dev/null; then "
+                          "dbus-update-activation-environment --systemd ") + vars +
+              "; else systemctl --user import-environment " + vars + "; fi";
+        // a stale XAUTHORITY of an X11 session would confuse X11 clients
+        if (!getenv("XAUTHORITY"))
+            cmd += "; systemctl --user unset-environment XAUTHORITY";
+        if (opts.noXwayland || !xwayland)
+            cmd += "; systemctl --user unset-environment DISPLAY";
+    } else {
+        cmd = "systemctl --user unset-environment WAYLAND_DISPLAY FLUXBOX_SOCKET";
+    }
+    runAndWait(cmd + " 2>/dev/null", 3000);
+    wlr_log(WLR_INFO, "%s the D-Bus/systemd activation environment",
+            starting ? "exported WAYLAND_DISPLAY, DISPLAY, XDG_* to" : "removed WAYLAND_DISPLAY from");
+}
 
 void Server::spawn(const std::string &cmd) {
     if (trim(cmd).empty())

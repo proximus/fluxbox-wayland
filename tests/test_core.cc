@@ -4,6 +4,7 @@
 #include "Color.hh"
 #include "CommandParser.hh"
 #include "Config.hh"
+#include "KeyboardConfig.hh"
 #include "KeysParser.hh"
 #include "MenuFile.hh"
 #include "OutputModes.hh"
@@ -323,8 +324,29 @@ static void testOutputModes() {
     CHECK(parseModePolicy("Preferred") == ModePolicy::Preferred && parseModePolicy("") == ModePolicy::Highest);
 }
 
+static void testKeyboardConfig() {
+    // Ubuntu's /etc/default/keyboard as on the user's desktop
+    KeyboardConfig k = parseDefaultKeyboard("# KEYBOARD CONFIGURATION FILE\n\n"
+                                            "XKBMODEL=\"pc105\"\nXKBLAYOUT=\"se\"\nXKBVARIANT=\"\"\n"
+                                            "XKBOPTIONS=\"\"\n\nBACKSPACE=\"guess\"\n");
+    CHECK(k.model == "pc105" && k.layout == "se" && k.variant.empty() && k.options.empty());
+    k = parseDefaultKeyboard("XKBLAYOUT='us,se'\nexport XKBOPTIONS=\"grp:alt_shift_toggle,ctrl:nocaps\"\n");
+    CHECK(k.layout == "us,se" && k.options == "grp:alt_shift_toggle,ctrl:nocaps");
+    // systemd-localed's 00-keyboard.conf
+    k = parseXorgKeyboardConf("Section \"InputClass\"\n"
+                              "        Identifier \"system-keyboard\"\n"
+                              "        MatchIsKeyboard \"on\"\n"
+                              "        Option \"XkbLayout\" \"se\"\n"
+                              "        Option \"XkbModel\" \"pc105\"\n"
+                              "        Option \"XkbVariant\" \"nodeadkeys\"\n"
+                              "EndSection\n");
+    CHECK(k.layout == "se" && k.model == "pc105" && k.variant == "nodeadkeys");
+    CHECK(parseDefaultKeyboard("").empty());
+}
+
 int main() {
     testStringUtil();
+    testKeyboardConfig();
     testOutputModes();
     testResourceDB();
     testColor();

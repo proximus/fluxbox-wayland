@@ -78,6 +78,7 @@ core_srcs = files(
   'src/AppsFile.cc',
   'src/Image.cc',
   'src/OutputModes.cc',
+  'src/KeyboardConfig.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]
