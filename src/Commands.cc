@@ -6,6 +6,7 @@
 #include "ClientPattern.hh"
 #include "Keys.hh"
 #include "Menu.hh"
+#include "ResizeDirection.hh"
 #include "Output.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
@@ -248,54 +249,14 @@ void cycleArgs(const std::string &args, std::string &opts, std::string &pattern)
     }
 }
 
+static_assert(uint32_t(EDGE_TOP) == uint32_t(WLR_EDGE_TOP) && uint32_t(EDGE_BOTTOM) == uint32_t(WLR_EDGE_BOTTOM) &&
+                  uint32_t(EDGE_LEFT) == uint32_t(WLR_EDGE_LEFT) && uint32_t(EDGE_RIGHT) == uint32_t(WLR_EDGE_RIGHT),
+              "ResizeEdge must match wlr_edges");
+
+// fluxbox semantics, see ResizeDirection.cc
 uint32_t parseResizeCorner(const std::string &arg, Window *w, double cx, double cy) {
-    std::string a = toLower(trim(arg));
     wlr_box fb = w->frameBox();
-    double rx = (cx - fb.x) / std::max(1, fb.width);
-    double ry = (cy - fb.y) / std::max(1, fb.height);
-    if (a == "topleft")
-        return WLR_EDGE_TOP | WLR_EDGE_LEFT;
-    if (a == "top")
-        return WLR_EDGE_TOP;
-    if (a == "topright")
-        return WLR_EDGE_TOP | WLR_EDGE_RIGHT;
-    if (a == "left")
-        return WLR_EDGE_LEFT;
-    if (a == "right")
-        return WLR_EDGE_RIGHT;
-    if (a == "bottomleft")
-        return WLR_EDGE_BOTTOM | WLR_EDGE_LEFT;
-    if (a == "bottom")
-        return WLR_EDGE_BOTTOM;
-    if (a == "bottomright" || a.empty())
-        return a.empty() ? WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT : WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT;
-    if (a == "center") // fluxbox: resizes all edges, approximate with nearest corner
-        a = "nearestcorner";
-    if (a == "nearestedge") {
-        double dl = rx, dr = 1 - rx, dt = ry, db = 1 - ry;
-        double m = std::min({dl, dr, dt, db});
-        if (m == dl)
-            return WLR_EDGE_LEFT;
-        if (m == dr)
-            return WLR_EDGE_RIGHT;
-        if (m == dt)
-            return WLR_EDGE_TOP;
-        return WLR_EDGE_BOTTOM;
-    }
-    if (a == "nearestcorneroredge") {
-        uint32_t e = 0;
-        if (rx < 1.0 / 3)
-            e |= WLR_EDGE_LEFT;
-        else if (rx > 2.0 / 3)
-            e |= WLR_EDGE_RIGHT;
-        if (ry < 1.0 / 3)
-            e |= WLR_EDGE_TOP;
-        else if (ry > 2.0 / 3)
-            e |= WLR_EDGE_BOTTOM;
-        return e ? e : WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT;
-    }
-    // nearestcorner
-    return (rx < 0.5 ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT) | (ry < 0.5 ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM);
+    return resizeEdgesFor(arg, static_cast<int>(cx) - fb.x, static_cast<int>(cy) - fb.y, fb.width, fb.height);
 }
 
 void arrangeWindows(Server &s, const std::string &how, const std::string &pattern) {

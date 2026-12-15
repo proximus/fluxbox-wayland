@@ -3,11 +3,13 @@
 #include <libinput.h>
 
 #include "Client.hh"
+#include "CommandParser.hh"
 #include "Commands.hh"
 #include "KeyboardConfig.hh"
 #include "Keys.hh"
 #include "LayerShell.hh"
 #include "Menu.hh"
+#include "ResizeDirection.hh"
 #include "Output.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
@@ -107,6 +109,38 @@ std::vector<unsigned> contextsFor(const FrameHit &fh) {
     case FramePart::RightGrip: return {CTX_RIGHTGRIP, CTX_WINDOWBORDER, CTX_WINDOW};
     default: return {CTX_WINDOW};
     }
+}
+
+// The ParsedCommand of the first StartResizing/StartMoving in a command
+// (also inside MacroCmd), or nullptr.
+const ParsedCommand *findDragCommand(const ParsedCommand &pc) {
+    if (pc.name == "startresizing" || pc.name == "startmoving")
+        return &pc;
+    for (const auto &c : pc.children)
+        if (const ParsedCommand *r = findDragCommand(c))
+            return r;
+    return nullptr;
+}
+
+// Edges a "Move1" drag starting at (lx, ly) on a frame part would resize,
+// or 0 when it would move the window (or do nothing).
+uint32_t dragResizeEdges(Server &s, Window *w, const FrameHit &fh, double lx, double ly, unsigned mods) {
+    if (!s.keys || !(fh.part == FramePart::Border || fh.part == FramePart::Handle ||
+                     fh.part == FramePart::LeftGrip || fh.part == FramePart::RightGrip))
+        return 0;
+    for (unsigned c : contextsFor(fh)) {
+        std::string text = s.keys->findMouseText(KeyStep::MouseMove, 1, mods, c, false);
+        if (text.empty())
+            continue;
+        auto pc = parseCommand(text);
+        const ParsedCommand *drag = pc ? findDragCommand(*pc) : nullptr;
+        if (!drag || drag->name != "startresizing")
+            return 0;
+        wlr_box fb = w->frameBox();
+        return resizeEdgesFor(drag->args, static_cast<int>(lx) - fb.x, static_cast<int>(ly) - fb.y, fb.width,
+                              fb.height, fh.edges);
+    }
+    return 0;
 }
 
 } // namespace
@@ -576,11 +610,10 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         wlr_seat_pointer_notify_clear_focus(seat);
         m_pointerFocusSurface = nullptr;
         if (h.win) {
-            const FrameHit &fh = h.frame;
-            if (fh.part == FramePart::Border || fh.part == FramePart::LeftGrip || fh.part == FramePart::RightGrip)
-                setCursorImage(edgeCursor(fh.edges));
-            else
-                setCursorImage("default");
+            // show what dragging here would do: the Move1 binding of this
+            // part decides (resize from an edge/corner, or move)
+            uint32_t edges = dragResizeEdges(*this, h.win, h.frame, cx, cy, currentModifiers());
+            setCursorImage(edges ? edgeCursor(edges) : "default");
         } else {
             setCursorImage("default");
         }

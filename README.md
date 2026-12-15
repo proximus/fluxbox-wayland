@@ -159,10 +159,15 @@ byte for byte.
 Without a `~/.fluxbox/keys` the built-in keys are fluxbox' stock keys file
 with three changes: `Mod1 F1` starts `$FLUXBOX_TERMINAL` (default foot),
 `Mod1 F2` starts `$FLUXBOX_RUN` (default fuzzel, fbrun is X11 only), and
-dragging a window border or the handle resizes the window from the nearest
-edge (`OnWindowBorder Move1 :StartResizing NearestEdge`) instead of moving
+dragging a window border or the handle resizes the window
+(`OnWindowBorder Move1 :StartResizing NearestCornerOrEdge`: near a corner
+both width and height, elsewhere only the nearest edge) instead of moving
 it; the titlebar still moves windows. Your own keys file is used unchanged;
-to get the same resizing there, change its `OnWindowBorder Move1` line.
+to get the same resizing there, change its `OnWindowBorder Move1` line. The
+corner area is 50 pixels or 30% of half the window size, whichever is
+larger, and can be changed: `StartResizing NearestCornerOrEdge 100 40`.
+(`NearestEdge` never resizes from a corner.) The pointer shows what a drag
+will do.
 
 `Restart` re-executes the compositor, but unlike on X11 the open windows do
 not survive it: Wayland applications lose their connection to the

@@ -28,6 +28,9 @@ public:
     // Finds a mouse binding. `ctx_mask` is the single context to look for
     // (callers try from the most to the least specific one).
     Command *findMouse(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double);
+    // The command text of the same binding ("" if none), e.g. to show the
+    // right cursor before a drag starts.
+    std::string findMouseText(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double);
 
     void setMode(const std::string &mode);
     void setModeExitKey(const std::string &spec);
@@ -41,9 +44,11 @@ private:
     struct Node {
         KeyStep step;
         std::unique_ptr<Command> cmd;
+        std::string text;
         std::vector<std::unique_ptr<Node>> children;
     };
     void add(const KeyBinding &kb);
+    Node *findMouseNode(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double);
     static bool keyMatches(const KeyStep &s, uint32_t keysym, uint32_t keycode, unsigned mods);
 
     Server &m_server;

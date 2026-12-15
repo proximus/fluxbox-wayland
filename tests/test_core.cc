@@ -8,6 +8,7 @@
 #include "KeysParser.hh"
 #include "MenuFile.hh"
 #include "OutputModes.hh"
+#include "ResizeDirection.hh"
 #include "ResourceDB.hh"
 #include "StringUtil.hh"
 #include "Texture.hh"
@@ -344,8 +345,40 @@ static void testKeyboardConfig() {
     CHECK(parseDefaultKeyboard("").empty());
 }
 
+static void testResizeDirection() {
+    // frame 600x450; same answers as fluxbox' getResizeDirection()
+    const int W = 600, H = 450;
+    const uint32_t BR = EDGE_BOTTOM | EDGE_RIGHT, BL = EDGE_BOTTOM | EDGE_LEFT;
+    // NearestEdge never resizes a corner: dragging next to the bottom right
+    // corner only changes the height (the reported problem)
+    CHECK_EQ(resizeEdgesFor("NearestEdge", 590, 449, W, H), uint32_t(EDGE_BOTTOM));
+    CHECK_EQ(resizeEdgesFor("NearestEdge", 599, 300, W, H), uint32_t(EDGE_RIGHT));
+    // NearestCornerOrEdge: corner within 50 px or 30% of half the size
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 590, 449, W, H), BR);
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 560, 449, W, H), BR);           // 39 px from the right
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 80, 449, W, H), BL);            // 8000 < 30% * 300 * 100
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 100, 449, W, H), uint32_t(EDGE_BOTTOM)); // outside the corner
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 300, 449, W, H), uint32_t(EDGE_BOTTOM)); // middle of the handle
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 0, 225, W, H), uint32_t(EDGE_LEFT));
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge", 5, 5, W, H), uint32_t(EDGE_TOP | EDGE_LEFT));
+    // explicit corner sizes: "<px> <pc>" and "<pc>%"
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge 120 0", 480, 449, W, H), BR);
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge 10 0", 560, 449, W, H), uint32_t(EDGE_BOTTOM));
+    CHECK_EQ(resizeEdgesFor("NearestCornerOrEdge 50%", 460, 449, W, H), BR);
+    // NearestCorner always resizes a corner
+    CHECK_EQ(resizeEdgesFor("NearestCorner", 200, 449, W, H), BL);
+    CHECK_EQ(resizeEdgesFor("NearestCorner", 300, 449, W, H), BR); // the middle counts as right, like fluxbox
+    CHECK_EQ(resizeEdgesFor("nearestcorner", 400, 10, W, H), uint32_t(EDGE_TOP | EDGE_RIGHT));
+    // fixed directions, empty and unknown arguments
+    CHECK_EQ(resizeEdgesFor("bottomright", 0, 0, W, H), BR);
+    CHECK_EQ(resizeEdgesFor("Top", 0, 0, W, H), uint32_t(EDGE_TOP));
+    CHECK_EQ(resizeEdgesFor("", 0, 0, W, H, EDGE_LEFT), uint32_t(EDGE_LEFT));
+    CHECK_EQ(resizeEdgesFor("bogus", 0, 0, W, H), BR);
+}
+
 int main() {
     testStringUtil();
+    testResizeDirection();
     testKeyboardConfig();
     testOutputModes();
     testResourceDB();

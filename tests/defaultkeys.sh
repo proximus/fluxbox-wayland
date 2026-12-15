@@ -39,7 +39,15 @@ G=$($H remote _windows | awk -F'\t' '/focused=1/ {print $10}' | sed 's/geom=//')
 X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
 I drag $((X + W / 2)) $((Y + HH - 3)) $((X + W / 2)) $((Y + HH - 3 + 60)); sleep 0.6
 G2=$($H remote _windows | awk -F'\t' '/focused=1/ {print $10}' | sed 's/geom=//')
-check "OnWindowBorder Move1 StartResizing NearestEdge (handle: taller, not moved)" \
+check "OnWindowBorder Move1 NearestCornerOrEdge (middle of the handle: taller, not moved)" \
       "$([ "${G2%%x*}" = "${G%%x*}" ] && [ "${G2##*x}" -gt "$HH" ] && echo yes || echo "no: $G -> $G2")" yes
+# near the bottom right corner both width and height change
+G=$($H remote _windows | awk -F'\t' '/focused=1/ {print $10}' | sed 's/geom=//')
+X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
+I drag $((X + W - 25)) $((Y + HH - 3)) $((X + W - 25 + 50)) $((Y + HH - 3 + 40)); sleep 0.6
+G3=$($H remote _windows | awk -F'\t' '/focused=1/ {print $10}' | sed 's/geom=//')
+S3=${G3##*,}
+check "OnWindowBorder Move1 NearestCornerOrEdge (near the corner: wider and taller)" \
+      "$([ "${S3%x*}" -gt "$W" ] && [ "${S3#*x}" -gt "$HH" ] && echo yes || echo "no: $G -> $G3")" yes
 $H stop
 exit $fail

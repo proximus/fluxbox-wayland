@@ -12,7 +12,8 @@ const char *Keys::defaultKeys() {
     // fluxbox' stock keys file (data/keys), with three changes for wayland:
     // Mod1 F1/F2 start foot/fuzzel unless $FLUXBOX_TERMINAL/$FLUXBOX_RUN are
     // set (fbrun is X11 only), and dragging a border or the handle resizes
-    // the window ("StartResizing NearestEdge") instead of moving it.
+    // the window ("StartResizing NearestCornerOrEdge": from the corner near
+    // a corner, otherwise from the nearest edge) instead of moving it.
     return R"(
 OnDesktop Mouse1 :HideMenus
 OnDesktop Mouse2 :WorkspaceMenu
@@ -22,7 +23,7 @@ OnDesktop Mouse5 :NextWorkspace
 OnToolbar Mouse4 :PrevWindow {static groups} (iconhidden=no)
 OnToolbar Mouse5 :NextWindow {static groups} (iconhidden=no)
 OnWindow Mod1 Mouse1 :MacroCmd {Raise} {Focus} {StartMoving}
-OnWindowBorder Move1 :StartResizing NearestEdge
+OnWindowBorder Move1 :StartResizing NearestCornerOrEdge
 OnWindow Mod1 Mouse3 :MacroCmd {Raise} {Focus} {StartResizing NearestCorner}
 OnLeftGrip Move1 :StartResizing bottomleft
 OnRightGrip Move1 :StartResizing bottomright
@@ -151,6 +152,7 @@ void Keys::add(const KeyBinding &kb) {
         node = found;
     }
     node->cmd = std::move(cmd);
+    node->text = kb.command;
 }
 
 bool Keys::keyMatches(const KeyStep &s, uint32_t keysym, uint32_t keycode, unsigned mods) {
@@ -210,7 +212,7 @@ bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContex
     return false;
 }
 
-Command *Keys::findMouse(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double) {
+Keys::Node *Keys::findMouseNode(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double) {
     Node *root = &m_modes[m_mode];
     mods &= ~MOD_IGNORE;
     for (auto &c : root->children) {
@@ -232,9 +234,19 @@ Command *Keys::findMouse(KeyStep::Type type, int button, unsigned mods, unsigned
                 continue;
         }
         if (c->cmd)
-            return c->cmd.get();
+            return c.get();
     }
     return nullptr;
+}
+
+Command *Keys::findMouse(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double) {
+    Node *n = findMouseNode(type, button, mods, ctx_mask, is_double);
+    return n ? n->cmd.get() : nullptr;
+}
+
+std::string Keys::findMouseText(KeyStep::Type type, int button, unsigned mods, unsigned ctx_mask, bool is_double) {
+    Node *n = findMouseNode(type, button, mods, ctx_mask, is_double);
+    return n ? n->text : std::string();
 }
 
 } // namespace fbwl

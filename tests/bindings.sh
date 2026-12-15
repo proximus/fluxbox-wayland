@@ -189,8 +189,8 @@ check "OnTitlebar Double Mouse1 Shade off" "$(field $t shaded)" 0
 place $t 100 80 600 450
 x0=$(gx $t); h0=$(gh $t); hy=$(( $(gy $t) + $(gh $t) - 3 ))
 I drag $(( x0 + $(gw $t) / 2 )) $hy $(( x0 + $(gw $t) / 2 + 25 )) $(( hy + 30 )); sleep 0.5
-if grep -q "^OnWindowBorder Move1 :StartResizing NearestEdge" "$HOME/.fluxbox/keys"; then
-    check "OnWindowBorder Move1 StartResizing NearestEdge (handle)" "$(( $(gx $t) - x0 ))/$(changed "$h0" "$(gh $t)")" "0/changed"
+if grep -qE "^OnWindowBorder Move1 :StartResizing Nearest(Corner)?(OrEdge|Edge)" "$HOME/.fluxbox/keys"; then
+    check "OnWindowBorder Move1 StartResizing (middle of the handle: height only)" "$(( $(gx $t) - x0 ))/$(changed "$h0" "$(gh $t)")" "0/changed"
 else
     check "OnWindowBorder Move1 StartMoving (handle)" "$(( $(gx $t) - x0 ))" 25
 fi

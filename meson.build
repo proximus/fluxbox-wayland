@@ -79,6 +79,7 @@ core_srcs = files(
   'src/Image.cc',
   'src/OutputModes.cc',
   'src/KeyboardConfig.cc',
+  'src/ResizeDirection.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]
