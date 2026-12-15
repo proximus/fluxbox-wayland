@@ -1,0 +1,57 @@
+Source: fluxbox-wayland
+Section: x11
+Priority: optional
+Maintainer: Samuel Gabrielsson <samuel.gabrielsson@gmail.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ meson,
+ ninja-build,
+ pkgconf,
+ libwlroots-0.19-dev,
+ libwayland-dev,
+ wayland-protocols,
+ libxkbcommon-dev,
+ libinput-dev,
+ libpixman-1-dev,
+ libdrm-dev,
+ libcairo2-dev,
+ libpango1.0-dev,
+ libgdk-pixbuf-2.0-dev,
+ libxcb1-dev,
+ libxcb-icccm4-dev,
+ fonts-dejavu-core,
+Standards-Version: 4.7.0
+Homepage: https://github.com/proximus/fluxbox-wayland
+Vcs-Git: https://github.com/proximus/fluxbox-wayland.git
+Vcs-Browser: https://github.com/proximus/fluxbox-wayland
+Rules-Requires-Root: no
+
+Package: fluxbox-wayland
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ xwayland,
+Recommends:
+ dbus-user-session,
+ fonts-dejavu-core,
+ foot,
+ librsvg2-common,
+Suggests:
+ fluxbox,
+ fuzzel,
+ grim,
+ swaybg,
+ wlr-randr,
+Description: fluxbox window manager as a Wayland compositor (unofficial)
+ fluxbox-wayland is a Wayland compositor built on wlroots that reads an
+ existing fluxbox configuration (~/.fluxbox/init, keys, menu, windowmenu,
+ apps, overlay and styles) and reproduces fluxbox' look and behaviour:
+ decorations with tabs, toolbar, menus, workspaces, key and mouse bindings.
+ X11 applications run through XWayland.
+ .
+ It installs next to the regular fluxbox package, so both the X11 and the
+ Wayland session can be chosen in the display manager while sharing the
+ same configuration.
+ .
+ This is an unofficial project, not affiliated with the fluxbox developers.

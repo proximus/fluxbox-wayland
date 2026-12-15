@@ -1,0 +1,5 @@
+fluxbox-wayland (0.1.0) unstable; urgency=medium
+
+  * First package: fluxbox as a wlroots Wayland compositor.
+
+ -- Samuel Gabrielsson <samuel.gabrielsson@gmail.com>  Tue, 15 Dec 2026 12:00:00 +0100

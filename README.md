@@ -40,6 +40,22 @@ and look:
 
 ## Build
 
+### Ubuntu package (recommended)
+
+```sh
+scripts/build-deb.sh            # builds in a clean ubuntu:26.04 LXD container
+sudo apt install ./dist/fluxbox-wayland_*_amd64.deb
+```
+
+The package installs next to Ubuntu's `fluxbox` package: the display
+manager (GDM, ...) then offers both **Fluxbox** (X11) and **Fluxbox
+(Wayland)**, and both use the same `~/.fluxbox`. Every build gets a higher
+version (`0.1.0+gitYYYYMMDDHHMM.<commit>`), so installing a newer `.deb` is an
+upgrade; `sudo apt remove fluxbox-wayland` removes it again. The build only
+needs LXD (`lxd init --minimal` once) and nothing else on the host.
+
+### From source
+
 ```sh
 sudo apt install build-essential meson ninja-build pkg-config libwlroots-0.19-dev \
     libwayland-dev wayland-protocols libxkbcommon-dev libinput-dev libpixman-1-dev \
