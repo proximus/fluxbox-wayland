@@ -198,6 +198,13 @@ compositor. `Reconfigure` (or editing the menu, keys or style and choosing
 Reconfigure) reloads everything without closing windows; the menu file is
 not reloaded automatically when it changes.
 
+## Debugging
+
+* The log of the session is `~/.local/state/fluxbox-wayland/fluxbox-wayland.log`.
+* `export FBWL_TRACE_X11=1` in `~/.fluxbox/startup-wayland.env` logs every
+  request of X11 applications (configure, move, resize, activate, focus) and
+  every reply, for applications that fight the window manager.
+
 ## Testing
 
 `scripts/headless.sh` runs the compositor on a virtual output (on a copy of

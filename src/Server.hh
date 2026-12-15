@@ -221,6 +221,11 @@ public:
     void beginTabbing(Window *w, Client *c);
     void endGrab(bool cancel = false);
     bool grabActive() const { return m_grab.mode != Grab::None; }
+    // true while the user moves or resizes `w` interactively
+    bool isMovingOrResizing(const Window *w) const {
+        return w && m_grab.win == w && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize);
+    }
+    void clientGone(Client *c) { if (m_activatedClient == c) m_activatedClient = nullptr; }
     void processCursorMotion(uint32_t time, bool from_device = true);
     void cancelKeyChain();
     void setKeyMode(const std::string &mode);
@@ -276,6 +281,7 @@ private:
     } m_lastClick;
 
     std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
+    Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
     std::vector<Window *> m_cycleList;
     std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop

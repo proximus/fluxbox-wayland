@@ -80,6 +80,7 @@ static void usage(const char *argv0) {
            "  FBWL_OUTPUT_MODE      highest (default: preferred resolution at the highest\n"
            "                        refresh rate) or preferred (the monitor's preferred mode)\n"
            "  FBWL_ALLOW_REMOTE     allow fluxbox-remote-wayland even without allowRemoteActions\n"
+           "  FBWL_TRACE_X11        log X11 client requests and replies (debugging)\n"
            "  XKB_DEFAULT_LAYOUT    keyboard layout (also _MODEL, _VARIANT, _OPTIONS)\n",
            FBWL_VERSION, argv0);
 }

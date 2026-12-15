@@ -751,7 +751,8 @@ void Server::focusWindow(Window *w, bool raise) {
         focused = w;
         if (old)
             old->setFocused(false);
-        w->setFocused(true);
+        w->setFocused(true); // activates the active tab
+        m_activatedClient = w->active();
         if (old && toolbar)
             toolbar->update();
         if (foreignToplevels) {
@@ -771,8 +772,15 @@ void Server::focusWindow(Window *w, bool raise) {
     if (Client *c = w->active()) {
         if (c->surface())
             setKeyboardFocus(c->surface());
-        for (Client *o : w->clients)
-            o->setActivated(o == c);
+        // Activate only when the focused client really changes: activating
+        // an X11 window sends it WM_TAKE_FOCUS every time (even when it is
+        // focused already), and toolkits like Chromium/CEF (Steam) answer
+        // with a new activation request, an endless focus/restack loop.
+        if (c != m_activatedClient) {
+            for (Client *o : w->clients)
+                o->setActivated(o == c);
+            m_activatedClient = c;
+        }
     }
     if (toolbar)
         toolbar->update();
@@ -786,6 +794,7 @@ void Server::focusLayer(LayerSurface *l) {
 }
 
 void Server::unfocus() {
+    m_activatedClient = nullptr;
     if (focused) {
         Window *old = focused;
         focused = nullptr;

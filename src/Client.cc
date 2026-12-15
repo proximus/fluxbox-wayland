@@ -16,6 +16,7 @@ Client::Client(Server &s) : server(s) {
 }
 
 Client::~Client() {
+    server.clientGone(this);
     if (tree)
         wlr_scene_node_destroy(&tree->node);
 }
@@ -112,6 +113,11 @@ void Client::handleRequestMinimize(bool on) {
 
 void Client::handleRequestActivate() {
     if (!window)
+        return;
+    // already the focused client: nothing to do (re-activating would start
+    // a focus loop with clients that request activation on every focus-in)
+    if (server.focused == window && window->active() == this && !window->minimized &&
+        window->onWorkspace(server.currentWorkspace))
         return;
     window->activateClient(this);
     if (window->minimized)

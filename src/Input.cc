@@ -1137,6 +1137,8 @@ void Server::beginMove(Window *w) {
     if (w->isMaximized() && config.scrBool("maxDisableMove", false))
         return;
     hideMenus();
+    if (getenv("FBWL_TRACE_X11"))
+        wlr_log(WLR_INFO, "grab: move \"%s\"", w->title().c_str());
     m_grab.mode = Grab::Move;
     m_grab.win = w;
     m_grab.startX = cursor->x;
@@ -1164,6 +1166,8 @@ void Server::beginResize(Window *w, uint32_t edges) {
             c->setTiled(0);
         }
     }
+    if (getenv("FBWL_TRACE_X11"))
+        wlr_log(WLR_INFO, "grab: resize \"%s\" edges 0x%x", w->title().c_str(), edges);
     m_grab.mode = Grab::Resize;
     m_grab.win = w;
     m_grab.edges = edges;
@@ -1199,6 +1203,8 @@ void Server::beginTabbing(Window *w, Client *c) {
 
 void Server::endGrab(bool cancel) {
     Window *w = m_grab.win;
+    if (getenv("FBWL_TRACE_X11") && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize))
+        wlr_log(WLR_INFO, "grab: end%s", cancel ? " (cancelled)" : "");
     bool alive = w && std::find(windows.begin(), windows.end(), w) != windows.end();
     if (m_grab.mode == Grab::Resize && alive) {
         for (Client *c : w->clients)

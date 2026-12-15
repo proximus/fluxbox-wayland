@@ -7,6 +7,22 @@
 
 namespace fbwl {
 
+// FBWL_TRACE_X11=1 logs what X11 clients request and what we answer, to
+// debug clients that fight the window manager (resizing, focus loops).
+static bool traceX11() {
+    static const bool on = [] {
+        const char *e = getenv("FBWL_TRACE_X11");
+        return e && *e && *e != '0';
+    }();
+    return on;
+}
+#define XTRACE(xs, fmt, ...)                                                                        \
+    do {                                                                                            \
+        if (traceX11())                                                                             \
+            wlr_log(WLR_INFO, "x11 0x%x %s: " fmt, (xs)->window_id, (xs)->title ? (xs)->title : "", \
+                    ##__VA_ARGS__);                                                                 \
+    } while (0)
+
 // Override redirect windows (menus, tooltips, ...) are shown as is.
 class Unmanaged {
 public:
@@ -89,6 +105,9 @@ public:
         });
         m_reqConfigure.connect(&xs->events.request_configure, [this](void *data) {
             auto *ev = static_cast<wlr_xwayland_surface_configure_event *>(data);
+            XTRACE(m_xs, "request configure %d,%d %dx%d mask 0x%x%s", ev->x, ev->y, ev->width, ev->height,
+                   ev->mask, window ? (server.isMovingOrResizing(window) ? " (during drag: ignored)" : "")
+                                    : " (not mapped)");
             if (!window) {
                 wlr_xwayland_surface_configure(m_xs, ev->x, ev->y, ev->width, ev->height);
                 return;
@@ -103,16 +122,23 @@ public:
             }
             int nw = (ev->mask & XCB_CONFIG_WINDOW_WIDTH) ? ev->width : cb.width;
             int nh = (ev->mask & XCB_CONFIG_WINDOW_HEIGHT) ? ev->height : cb.height;
-            if (window->fullscreen || window->isMaximized()) {
+            // the window manager decides while maximized/fullscreen and while
+            // the user moves or resizes the window: answer with the current
+            // geometry, otherwise the app and the drag fight each other
+            if (window->fullscreen || window->isMaximized() || server.isMovingOrResizing(window)) {
                 m_lastW = -1; // force resend
                 configure(cb.x, cb.y, cb.width, cb.height);
                 return;
             }
             window->moveResize(nx, ny, nw, nh);
         });
-        m_reqMove.connect(&xs->events.request_move, [this](void *) { handleRequestMove(); });
+        m_reqMove.connect(&xs->events.request_move, [this](void *) {
+            XTRACE(m_xs, "request move");
+            handleRequestMove();
+        });
         m_reqResize.connect(&xs->events.request_resize, [this](void *data) {
             auto *ev = static_cast<wlr_xwayland_resize_event *>(data);
+            XTRACE(m_xs, "request resize edges 0x%x", ev->edges);
             handleRequestResize(ev->edges);
         });
         m_reqMaximize.connect(&xs->events.request_maximize, [this](void *) {
@@ -125,7 +151,12 @@ public:
             auto *ev = static_cast<wlr_xwayland_minimize_event *>(data);
             handleRequestMinimize(ev->minimize);
         });
-        m_reqActivate.connect(&xs->events.request_activate, [this](void *) { handleRequestActivate(); });
+        m_reqActivate.connect(&xs->events.request_activate, [this](void *) {
+            XTRACE(m_xs, "request activate%s", window && server.focused == window && window->active() == this
+                                                   ? " (already focused: ignored)" : "");
+            handleRequestActivate();
+        });
+        m_focusIn.connect(&xs->events.focus_in, [this](void *) { XTRACE(m_xs, "focus in (moved by the client)"); });
         m_reqClose.connect(&xs->events.request_close, [this](void *) { sendClose(); });
         m_reqSticky.connect(&xs->events.request_sticky, [this](void *) {
             if (window)
@@ -170,6 +201,7 @@ public:
     void configure(int lx, int ly, int w, int h) override {
         if (lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH)
             return;
+        XTRACE(m_xs, "configure %d,%d %dx%d", lx, ly, w, h);
         m_lastX = lx;
         m_lastY = ly;
         m_lastW = w;
@@ -179,6 +211,7 @@ public:
                                        static_cast<uint16_t>(std::max(1, h)));
     }
     void setActivated(bool on) override {
+        XTRACE(m_xs, "activate %d", on);
         wlr_xwayland_surface_activate(m_xs, on);
         if (on)
             wlr_xwayland_surface_restack(m_xs, nullptr, XCB_STACK_MODE_ABOVE);
@@ -284,6 +317,7 @@ private:
         m_reqMinimize.disconnect();
         m_reqActivate.disconnect();
         m_reqClose.disconnect();
+        m_focusIn.disconnect();
         m_reqSticky.disconnect();
         m_reqShaded.disconnect();
         m_reqAbove.disconnect();
@@ -300,7 +334,7 @@ private:
     Listener m_associate, m_dissociate, m_map, m_unmap, m_commit, m_reqConfigure, m_reqMove,
         m_reqResize, m_reqMaximize, m_reqFullscreen, m_reqMinimize, m_reqActivate, m_reqClose,
         m_reqSticky, m_reqShaded, m_reqAbove, m_reqBelow, m_setTitle, m_setClass,
-        m_setDecorations, m_destroy;
+        m_setDecorations, m_destroy, m_focusIn;
 };
 
 } // namespace

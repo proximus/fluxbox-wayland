@@ -11,6 +11,9 @@ cd "$(dirname "$0")/.."
 . scripts/devenv.sh
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 export FBWL_STYLES_DIR=$PWD/data/styles
+# no core dumps from test runs (XWayland runs with -core and would write one
+# into the source tree when it cannot start)
+ulimit -c 0
 STATE=/tmp/fbwl-headless.env
 LOG=/tmp/fbwl-headless.log
 

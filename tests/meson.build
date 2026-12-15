@@ -17,3 +17,6 @@ foreach xml : ['protocol/wlr-virtual-pointer-unstable-v1.xml', 'protocol/virtual
 endforeach
 executable('fbwl-input', 'fbwl-input.c', input_protos,
   dependencies: [wayland_c, xkbcommon])
+
+# X11 client behaving like Chromium/CEF for tests/x11focus.sh
+executable('x11-focusloop', 'x11-focusloop.c', dependencies: [xcb, xcb_icccm])
