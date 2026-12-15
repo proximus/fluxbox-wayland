@@ -91,6 +91,16 @@ log is kept as `fluxbox-wayland.log.old`). Programs started from the session
 log there too, like `~/.xsession-errors` on X11. Pass `-log FILE` to use
 another file.
 
+## Monitors
+
+Each monitor starts at its preferred resolution with the **highest refresh
+rate** it offers for it: many monitors mark 60 Hz as preferred even when they
+do 144 or 240 Hz. If the card, cable or link cannot drive a mode, the next
+lower rate is tried. The log says which mode was chosen. Set
+`FBWL_OUTPUT_MODE=preferred` (e.g. in `~/.fluxbox/startup-wayland.env`) to use
+the monitor's preferred mode instead; `wlr-randr` or `kanshi` change modes at
+runtime.
+
 ## GPU support
 
 fluxbox-wayland has no vendor specific code. It uses the standard Linux

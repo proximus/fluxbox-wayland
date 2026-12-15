@@ -1,12 +1,15 @@
 // Output.cc - a monitor ("head" in fluxbox terms).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Output.hh"
+#include "OutputModes.hh"
 #include "Background.hh"
 #include "SceneImage.hh"
 #include "Server.hh"
 #include "Toolbar.hh"
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 namespace fbwl {
 
@@ -17,19 +20,48 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     wlr_output_state st;
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
-    if (wlr_output_mode *mode = wlr_output_preferred_mode(o))
-        wlr_output_state_set_mode(&st, mode);
     if (const char *sc = getenv("FBWL_SCALE"))
         wlr_output_state_set_scale(&st, std::max(0.5, atof(sc)));
-    if (!wlr_output_commit_state(o, &st)) {
-        // preferred mode failed (e.g. bandwidth); try the others
-        wlr_output_mode *m;
-        wl_list_for_each(m, &o->modes, link) {
-            wlr_output_state_set_mode(&st, m);
-            if (wlr_output_commit_state(o, &st))
+
+    // Initial mode: the monitor's preferred resolution at its highest
+    // refresh rate (many monitors mark 60 Hz as preferred even when they do
+    // 240 Hz). FBWL_OUTPUT_MODE=preferred keeps the preferred mode instead.
+    // Modes the output cannot drive are skipped (tested before committing).
+    std::vector<wlr_output_mode *> list;
+    std::vector<ModeInfo> infos;
+    wlr_output_mode *m;
+    wl_list_for_each(m, &o->modes, link) {
+        list.push_back(m);
+        infos.push_back({m->width, m->height, m->refresh, m->preferred});
+    }
+    const char *policy_env = getenv("FBWL_OUTPUT_MODE");
+    ModePolicy policy = parseModePolicy(policy_env ? policy_env : "highest");
+    bool committed = false;
+    if (list.empty()) {
+        // nested and headless outputs have no modes
+        committed = wlr_output_commit_state(o, &st);
+    } else {
+        std::string preferred;
+        for (const ModeInfo &mi : infos)
+            if (mi.preferred)
+                preferred = describeMode(mi);
+        for (size_t idx : modeCandidates(infos, policy)) {
+            wlr_output_state_set_mode(&st, list[idx]);
+            if (!wlr_output_test_state(o, &st)) {
+                wlr_log(WLR_INFO, "%s: mode %s not usable, trying the next one", o->name,
+                        describeMode(infos[idx]).c_str());
+                continue;
+            }
+            if (wlr_output_commit_state(o, &st)) {
+                committed = true;
+                wlr_log(WLR_INFO, "%s: using %s (preferred: %s)", o->name, describeMode(infos[idx]).c_str(),
+                        preferred.empty() ? "none" : preferred.c_str());
                 break;
+            }
         }
     }
+    if (!committed)
+        wlr_log(WLR_ERROR, "%s: no usable mode found", o->name);
     wlr_output_state_finish(&st);
 
     m_frame.connect(&o->events.frame, [this](void *) {

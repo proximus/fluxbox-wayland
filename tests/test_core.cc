@@ -6,6 +6,7 @@
 #include "Config.hh"
 #include "KeysParser.hh"
 #include "MenuFile.hh"
+#include "OutputModes.hh"
 #include "ResourceDB.hh"
 #include "StringUtil.hh"
 #include "Texture.hh"
@@ -296,8 +297,35 @@ static void testStringUtil() {
     CHECK_EQ(expandPath("${FBWL_T}y"), std::string("valy"));
 }
 
+static void testOutputModes() {
+    // Gigabyte AORUS FO32U2P on a GeForce RTX 3070 (DP 1.4 + DSC): the
+    // monitor marks 3840x2160@60 as preferred although it does 240 Hz
+    std::vector<ModeInfo> m = {
+        {3840, 2160, 60000, true}, {3840, 2160, 240000, false}, {3840, 2160, 199980, false},
+        {3840, 2160, 164990, false}, {3840, 2160, 119880, false}, {3840, 2160, 100000, false},
+        {3840, 2160, 59940, false}, {3840, 2160, 50000, false}, {2560, 1440, 240000, false},
+        {1920, 1080, 60000, false},
+    };
+    auto c = modeCandidates(m, ModePolicy::Highest);
+    CHECK_EQ(c.size(), m.size());
+    CHECK_EQ(describeMode(m[c[0]]), std::string("3840x2160 @ 240.000 Hz"));
+    CHECK_EQ(m[c[1]].refresh, 199980); // fallbacks: same resolution, lower rates
+    CHECK_EQ(m[c[4]].refresh, 100000);
+    CHECK_EQ(m[c[5]].refresh, 60000);  // the preferred 60 Hz before 59.94
+    CHECK_EQ(m[c[6]].refresh, 59940);
+    CHECK(m[c[8]].width == 2560 && m[c[9]].width == 1920); // then smaller resolutions
+    auto p = modeCandidates(m, ModePolicy::Preferred);
+    CHECK(m[p[0]].preferred && m[p[1]].refresh == 240000);
+    // no preferred flag: largest resolution, highest rate
+    std::vector<ModeInfo> np = {{1920, 1080, 144000, false}, {2560, 1440, 60000, false}, {2560, 1440, 165000, false}};
+    CHECK_EQ(describeMode(np[modeCandidates(np, ModePolicy::Highest)[0]]), std::string("2560x1440 @ 165.000 Hz"));
+    CHECK(modeCandidates({}, ModePolicy::Highest).empty());
+    CHECK(parseModePolicy("Preferred") == ModePolicy::Preferred && parseModePolicy("") == ModePolicy::Highest);
+}
+
 int main() {
     testStringUtil();
+    testOutputModes();
     testResourceDB();
     testColor();
     testTexture();

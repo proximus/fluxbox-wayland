@@ -77,6 +77,8 @@ static void usage(const char *argv0) {
            "Environment:\n"
            "  WLR_BACKENDS          wlroots backends (drm, libinput, wayland, x11, headless)\n"
            "  FBWL_SCALE            output scale for all outputs\n"
+           "  FBWL_OUTPUT_MODE      highest (default: preferred resolution at the highest\n"
+           "                        refresh rate) or preferred (the monitor's preferred mode)\n"
            "  FBWL_ALLOW_REMOTE     allow fluxbox-remote-wayland even without allowRemoteActions\n"
            "  XKB_DEFAULT_LAYOUT    keyboard layout (also _MODEL, _VARIANT, _OPTIONS)\n",
            FBWL_VERSION, argv0);
