@@ -11,9 +11,16 @@ namespace fbwl {
 
 class Config {
 public:
-    // Loads ~/.fluxbox/init (or the given file). Missing file is fine.
+    // Loads ~/.fluxbox/init (or the given file) and, on top of it, the
+    // Wayland-only ~/.fluxbox/init-wayland next to it. Missing files are fine.
+    //
+    // init is shared with X11 fluxbox, which rewrites it and drops lines it
+    // does not know. Settings only fluxbox-wayland understands (and Wayland
+    // specific overrides of shared ones) therefore live in init-wayland,
+    // which is read only and never written by either session.
     bool load(const std::string &path);
-    bool save() const;
+    bool save() const; // writes init only, never init-wayland
+    std::string waylandPath() const { return m_waylandPath; }
     const std::string &path() const { return m_path; }
     std::string fluxboxDir() const; // directory of the init file
 
@@ -43,7 +50,9 @@ public:
 
 private:
     std::string m_path;
-    ResourceDB m_db;
+    std::string m_waylandPath;
+    ResourceDB m_db;      // init
+    ResourceDB m_wayland; // init-wayland (takes precedence)
 };
 
 } // namespace fbwl

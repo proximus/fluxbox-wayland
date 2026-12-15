@@ -1,0 +1,34 @@
+#!/bin/sh
+# fullscreen.sh - a fullscreen window covers the toolbar, also for input:
+# pointer events at the bottom edge go to the window (e.g. edge panning in
+# games), not to the hidden toolbar.
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+focused() { $H remote _windows | awk -F'\t' '/focused=1/ {print $1}'; }
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+
+$H start >/dev/null; sleep 0.5
+$H run "foot -T f0"; sleep 1.2
+$H run "foot -T f1"; sleep 1.2
+# toolbar row: middle of the bottom of the screen
+BOTTOM=$(( $($H remote _outputs | head -1 | sed 's/.*,\([0-9]*\)x\([0-9]*\)\tscale.*/\2/') - 5 ))
+
+# without fullscreen the toolbar takes the wheel (OnToolbar Mouse5 NextWindow)
+f=$(focused); I move 640 $BOTTOM scroll 1; sleep 0.4
+check "visible toolbar takes the wheel" "$([ "$(focused)" != "$f" ] && echo switched || echo same)" switched
+
+$H remote "Fullscreen" >/dev/null; sleep 0.5
+f=$(focused)
+check "(fullscreen)" "$($H remote _windows | awk -F'\t' -v id="$f" '$1==id {print $6}')" "full=1"
+I move 640 $BOTTOM scroll 1; sleep 0.4
+check "hidden toolbar does not take the wheel" "$(focused)" "$f"
+I move 640 $BOTTOM click 3; sleep 0.4
+check "hidden toolbar does not take clicks" "$(focused)/$($H remote _menu)" "$f/closed"
+$H remote "Fullscreen" >/dev/null; sleep 0.5
+f=$(focused); I move 640 $BOTTOM scroll 1; sleep 0.4
+check "after leaving fullscreen the toolbar works again" "$([ "$(focused)" != "$f" ] && echo switched || echo same)" switched
+
+$H stop
+exit $fail

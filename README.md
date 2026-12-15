@@ -91,6 +91,28 @@ log is kept as `fluxbox-wayland.log.old`). Programs started from the session
 log there too, like `~/.xsession-errors` on X11. Pass `-log FILE` to use
 another file.
 
+## Wayland-only settings: `~/.fluxbox/init-wayland`
+
+`init`, `keys`, `menu`, `apps` and the styles are shared with X11 fluxbox.
+X11 fluxbox rewrites `init` and drops lines it does not know, so settings
+that only fluxbox-wayland understands go into `~/.fluxbox/init-wayland`. It
+uses the same `name: value` syntax, is read after `init` (its values win,
+so it can also override shared settings for the Wayland session only) and
+is never written by either session.
+
+| Setting | Default | |
+|---|---|---|
+| `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
+
+Example:
+
+```
+! ~/.fluxbox/init-wayland
+session.screen0.resizeMargin: 16
+```
+
+Choose Reconfigure in the menu (or log in again) after changing it.
+
 ## Monitors
 
 Each monitor starts at its preferred resolution with the **highest refresh
@@ -129,14 +151,15 @@ Rendering:
 
 Driver specific tips:
 
-* **NVIDIA proprietary:** `startfluxbox-wayland` sets `GBM_BACKEND=nvidia-drm`,
-  `__GLX_VENDOR_LIBRARY_NAME=nvidia` and `WLR_NO_HARDWARE_CURSORS=1` when the
-  driver is loaded (only if you have not set them yourself). Check that
+* **NVIDIA proprietary:** `startfluxbox-wayland` sets `GBM_BACKEND=nvidia-drm`
+  and `__GLX_VENDOR_LIBRARY_NAME=nvidia` when the driver is loaded (only if
+  you have not set them yourself). Hardware cursors are used: a software
+  cursor would cost a full redraw of every frame of fullscreen games. Check that
   `cat /sys/module/nvidia_drm/parameters/modeset` prints `Y`.
 * **Several GPUs (laptops with hybrid graphics):** `WLR_DRM_DEVICES=/dev/dri/card1`
   selects the GPU that drives the displays (separate several with `:`).
 * **Flickering, invisible or upside down cursor:** try `WLR_NO_HARDWARE_CURSORS=1`
-  (set automatically for NVIDIA and virtio-gpu).
+  (set automatically for virtio-gpu).
 * **Permissions:** your user needs access to the GPU, normally granted by
   logind (start from a display manager or a TTY login) or the `video` and
   `render` groups.

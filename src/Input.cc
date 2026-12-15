@@ -72,12 +72,73 @@ NodeTag *tagFor(wlr_scene_node *node) {
     return nullptr;
 }
 
+// The toolbar gets the pointer only where it is the topmost thing on screen:
+// a fullscreen window (AboveDock layer) covers it, and a game must then get
+// the pointer at the bottom edge too (e.g. edge panning).
+bool toolbarOnTop(Server &s, double lx, double ly) {
+    if (!s.toolbar || !s.toolbar->contains(lx, ly))
+        return false;
+    double nx, ny;
+    wlr_scene_node *node = wlr_scene_node_at(&s.scene->tree.node, lx, ly, &nx, &ny);
+    NodeTag *t = tagFor(node);
+    return t && t->kind == NodeTag::Toolbar;
+}
+
+// The invisible resize area around windows (session.screen0.resizeMargin,
+// in init-wayland; default 10 logical pixels): over the desktop, close to a
+// window's frame, the pointer acts like on the window's border. Thin
+// borders (1 px in most styles) are hard to hit on high resolution screens.
+bool marginHit(Server &s, double lx, double ly, Hit &h) {
+    int m = s.config.scrInt("resizeMargin", 10);
+    if (m <= 0)
+        return false;
+    for (Window *w : s.stackingOrder()) { // top first
+        wlr_box fb = w->frameBox();
+        if (w->fullscreen || w->isMaximized() || w->layer == Layer::Desktop)
+            continue;
+        if (lx < fb.x - m || lx >= fb.x + fb.width + m || ly < fb.y - m || ly >= fb.y + fb.height + m)
+            continue;
+        uint32_t e = 0;
+        if (lx < fb.x)
+            e |= WLR_EDGE_LEFT;
+        else if (lx >= fb.x + fb.width)
+            e |= WLR_EDGE_RIGHT;
+        if (ly < fb.y)
+            e |= WLR_EDGE_TOP;
+        else if (ly >= fb.y + fb.height)
+            e |= WLR_EDGE_BOTTOM;
+        // near a corner along a side: that corner
+        const int corner = std::max(20, w->frame->titleHeight);
+        if (e == WLR_EDGE_LEFT || e == WLR_EDGE_RIGHT) {
+            if (ly < fb.y + corner)
+                e |= WLR_EDGE_TOP;
+            else if (ly >= fb.y + fb.height - corner)
+                e |= WLR_EDGE_BOTTOM;
+        } else if (e == WLR_EDGE_TOP || e == WLR_EDGE_BOTTOM) {
+            if (lx < fb.x + corner)
+                e |= WLR_EDGE_LEFT;
+            else if (lx >= fb.x + fb.width - corner)
+                e |= WLR_EDGE_RIGHT;
+        }
+        h.win = w;
+        h.tag = &w->tag;
+        h.surface = nullptr;
+        h.frame = FrameHit{};
+        h.frame.part = FramePart::Border;
+        h.frame.edges = e;
+        return true;
+    }
+    return false;
+}
+
 Hit hitTest(Server &s, double lx, double ly) {
     Hit h;
     double nx, ny;
     wlr_scene_node *node = wlr_scene_node_at(&s.scene->tree.node, lx, ly, &nx, &ny);
-    if (!node)
+    if (!node) {
+        marginHit(s, lx, ly, h);
         return h;
+    }
     if (node->type == WLR_SCENE_NODE_BUFFER) {
         wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
         if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b)) {
@@ -93,6 +154,20 @@ Hit hitTest(Server &s, double lx, double ly) {
         // a client surface (or a popup reaching over the frame) wins over decorations
         if (h.surface)
             h.frame.part = FramePart::Client;
+        return h;
+    }
+    // over the desktop (our background, or a wallpaper/desktop layer
+    // surface): maybe the resize area of a nearby window
+    // (untagged surfaces, e.g. drag and drop icons, are not the desktop)
+    bool desktop = (!h.tag && !h.surface) || (h.tag && h.tag->kind == NodeTag::Background);
+    if (h.tag && h.tag->kind == NodeTag::LayerSurface) {
+        auto *ls = static_cast<LayerSurface *>(h.tag->ptr);
+        desktop = ls->layer->current.layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+    }
+    if (desktop) {
+        Hit m;
+        if (marginHit(s, lx, ly, m))
+            return m;
     }
     return h;
 }
@@ -590,7 +665,7 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         }
     }
 
-    if (toolbar && toolbar->contains(cx, cy)) {
+    if (toolbarOnTop(*this, cx, cy)) {
         toolbar->motion(cx, cy);
         wlr_seat_pointer_notify_clear_focus(seat);
         m_pointerFocusSurface = nullptr;
@@ -799,7 +874,7 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     }
     if (!pressed) {
         // stray release (press went to a client or toolbar)
-        if (toolbar && toolbar->contains(cx, cy) && m_grab.context == CTX_TOOLBAR) {
+        if (toolbarOnTop(*this, cx, cy) && m_grab.context == CTX_TOOLBAR) {
             toolbar->button(cx, cy, button, false);
             m_grab.context = 0;
             return;
@@ -839,7 +914,7 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     };
 
     // toolbar
-    if (toolbar && toolbar->contains(cx, cy)) {
+    if (toolbarOnTop(*this, cx, cy)) {
         Window *iw = toolbar->windowAt(cx, cy);
         std::vector<unsigned> ctxs;
         if (iw)
@@ -1030,7 +1105,7 @@ void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
         return false;
     };
 
-    if (toolbar && toolbar->contains(cx, cy)) {
+    if (toolbarOnTop(*this, cx, cy)) {
         Window *iw = toolbar->windowAt(cx, cy);
         std::vector<unsigned> ctxs;
         if (iw)

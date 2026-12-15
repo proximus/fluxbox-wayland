@@ -376,8 +376,41 @@ static void testResizeDirection() {
     CHECK_EQ(resizeEdgesFor("bogus", 0, 0, W, H), BR);
 }
 
+static void testInitWayland() {
+    // init is shared with X11 fluxbox; init-wayland overrides it for the
+    // Wayland session and is never written into init
+    std::string dir = "/tmp/fbwl-test-initwl";
+    std::string cmd = "rm -rf " + dir + " && mkdir -p " + dir;
+    CHECK(system(cmd.c_str()) == 0);
+    FILE *f = fopen((dir + "/init").c_str(), "w");
+    fputs("session.screen0.workspaces:                 4\n"
+          "session.screen0.toolbar.widthPercent:       90\n", f);
+    fclose(f);
+    f = fopen((dir + "/init-wayland").c_str(), "w");
+    fputs("! Wayland-only settings\n"
+          "session.screen0.resizeMargin: 16\n"
+          "session.screen0.toolbar.widthPercent: 100\n", f);
+    fclose(f);
+    Config c;
+    CHECK(c.load(dir + "/init"));
+    CHECK_EQ(c.scrInt("resizeMargin", 10), 16);
+    CHECK_EQ(c.scrInt("toolbar.widthPercent", 0), 100); // override
+    CHECK_EQ(c.scrInt("workspaces", 0), 4);             // from init
+    c.setScr("workspaces", "5");
+    CHECK(c.save());
+    std::string init = readFile(dir + "/init");
+    CHECK(init.find("resizeMargin") == std::string::npos);
+    CHECK(init.find("widthPercent:       90") != std::string::npos);
+    CHECK(init.find("workspaces:                 5") != std::string::npos);
+    CHECK(readFile(dir + "/init-wayland").find("resizeMargin: 16") != std::string::npos);
+    Config none;
+    none.load("/tmp/fbwl-test-initwl-missing/init");
+    CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
+}
+
 int main() {
     testStringUtil();
+    testInitWayland();
     testResizeDirection();
     testKeyboardConfig();
     testOutputModes();

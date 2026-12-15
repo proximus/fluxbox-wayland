@@ -11,7 +11,11 @@ namespace fbwl {
 bool Config::load(const std::string &path) {
     m_path = expandPath(path);
     m_db.clear();
-    return m_db.mergeFile(m_path);
+    m_wayland.clear();
+    bool ok = m_db.mergeFile(m_path);
+    m_waylandPath = fluxboxDir() + "/init-wayland";
+    m_wayland.mergeFile(m_waylandPath);
+    return ok;
 }
 
 bool Config::save() const {
@@ -96,22 +100,22 @@ std::string Config::fluxboxDir() const {
 }
 
 std::string Config::str(const std::string &name, const std::string &def) const {
+    if (auto v = m_wayland.get(name))
+        return *v;
     if (auto v = m_db.get(name))
         return *v;
     return def;
 }
 
 int Config::integer(const std::string &name, int def) const {
-    if (auto v = m_db.get(name))
-        if (auto i = toInt(*v))
-            return *i;
+    if (auto i = toInt(str(name)))
+        return *i;
     return def;
 }
 
 bool Config::boolean(const std::string &name, bool def) const {
-    if (auto v = m_db.get(name))
-        return toBool(*v, def);
-    return def;
+    std::string v = str(name);
+    return v.empty() ? def : toBool(v, def);
 }
 
 void Config::set(const std::string &name, const std::string &value) { m_db.set(name, value); }

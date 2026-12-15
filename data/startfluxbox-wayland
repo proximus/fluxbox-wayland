@@ -18,10 +18,11 @@ export _JAVA_AWT_WM_NONREPARENTING=1
 export ELECTRON_OZONE_PLATFORM_HINT=${ELECTRON_OZONE_PLATFORM_HINT:-auto}
 
 if [ -d /proc/driver/nvidia ]; then
-    # proprietary NVIDIA driver
+    # NVIDIA driver. Hardware cursors work with current drivers; a software
+    # cursor would make the compositor redraw every frame of fullscreen
+    # games instead of scanning them out directly.
     export GBM_BACKEND=${GBM_BACKEND:-nvidia-drm}
     export __GLX_VENDOR_LIBRARY_NAME=${__GLX_VENDOR_LIBRARY_NAME:-nvidia}
-    export WLR_NO_HARDWARE_CURSORS=${WLR_NO_HARDWARE_CURSORS:-1}
 fi
 
 if [ -d /sys/module/virtio_gpu ]; then

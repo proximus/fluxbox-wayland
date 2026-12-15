@@ -1341,12 +1341,23 @@ void Server::updateActivationEnvironment(bool starting) {
             cmd += "; systemctl --user unset-environment XAUTHORITY";
         if (opts.noXwayland || !xwayland)
             cmd += "; systemctl --user unset-environment DISPLAY";
+        // Services of the user manager outlive sessions (it keeps running
+        // while any login, e.g. ssh, exists). A desktop portal started in an
+        // earlier X11 session keeps its X11 environment, its GTK backend then
+        // fails and GTK apps (gnome-terminal, ...) hang on start. Restart the
+        // portals that are running and clear failed ones so they are started
+        // again with our environment.
+        const char *portals = " xdg-desktop-portal.service xdg-desktop-portal-gtk.service"
+                              " xdg-desktop-portal-gnome.service xdg-desktop-portal-wlr.service";
+        cmd += std::string("; systemctl --user reset-failed") + portals + " gnome-terminal-server.service";
+        cmd += std::string("; systemctl --user --no-block try-restart") + portals;
     } else {
         cmd = "systemctl --user unset-environment WAYLAND_DISPLAY FLUXBOX_SOCKET";
     }
     runAndWait(cmd + " 2>/dev/null", 3000);
-    wlr_log(WLR_INFO, "%s the D-Bus/systemd activation environment",
-            starting ? "exported WAYLAND_DISPLAY, DISPLAY, XDG_* to" : "removed WAYLAND_DISPLAY from");
+    wlr_log(WLR_INFO, "%s the D-Bus/systemd activation environment%s",
+            starting ? "exported WAYLAND_DISPLAY, DISPLAY, XDG_* to" : "removed WAYLAND_DISPLAY from",
+            starting ? " and restarted running desktop portals" : "");
 }
 
 void Server::spawn(const std::string &cmd) {
