@@ -2,7 +2,11 @@
 // (like the shadow of GTK/Firefox with client side decorations) and sets
 // its window geometry inside it: red margin, green window.
 //
-//   csd-client SECONDS [MARGIN]
+//   csd-client SECONDS [MARGIN [helper]]
+//
+// With "helper" it also has a small subsurface at -200,-200, outside its
+// window, that keeps asking for frame callbacks (like Firefox; its drawing
+// waits for them) and prints "helper frames: N" at the end.
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #define _GNU_SOURCE
@@ -22,6 +26,9 @@ static struct xdg_wm_base *wm_base;
 static struct wl_surface *surface;
 static struct xdg_surface *xsurface;
 static int margin = 20, want_w = 300, want_h = 200;
+static struct wl_subcompositor *subcompositor;
+static struct wl_surface *helper;
+static long helper_frames;
 
 static void global(void *data, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     if (!strcmp(iface, wl_compositor_interface.name))
@@ -30,9 +37,42 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, xdg_wm_base_interface.name))
         wm_base = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
+    else if (!strcmp(iface, wl_subcompositor_interface.name))
+        subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
 }
 static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
+
+static struct wl_buffer *solid(int w, int h, uint32_t color) {
+    int stride = w * 4, size = stride * h;
+    int fd = memfd_create("csd-helper", 0);
+    if (fd < 0 || ftruncate(fd, size) < 0)
+        exit(1);
+    uint32_t *px = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    for (int i = 0; i < w * h; ++i)
+        px[i] = color;
+    munmap(px, size);
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
+    struct wl_buffer *b = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_XRGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    return b;
+}
+
+static void helper_frame(void *data, struct wl_callback *cb, uint32_t t);
+static const struct wl_callback_listener helper_frame_listener = {helper_frame};
+static void helper_draw(void) {
+    struct wl_callback *cb = wl_surface_frame(helper);
+    wl_callback_add_listener(cb, &helper_frame_listener, NULL);
+    wl_surface_attach(helper, solid(10, 10, 0xff0000ff), 0, 0);
+    wl_surface_damage(helper, 0, 0, 10, 10);
+    wl_surface_commit(helper);
+}
+static void helper_frame(void *data, struct wl_callback *cb, uint32_t t) {
+    wl_callback_destroy(cb);
+    ++helper_frames;
+    helper_draw();
+}
 
 static void ping(void *data, struct xdg_wm_base *b, uint32_t serial) { xdg_wm_base_pong(b, serial); }
 static const struct xdg_wm_base_listener wm_base_listener = {ping};
@@ -78,6 +118,7 @@ int main(int argc, char **argv) {
     double seconds = argc > 1 ? atof(argv[1]) : 5;
     if (argc > 2)
         margin = atoi(argv[2]);
+    int with_helper = argc > 3 && !strcmp(argv[3], "helper");
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy)
         return 1;
@@ -94,6 +135,13 @@ int main(int argc, char **argv) {
     xdg_toplevel_add_listener(top, &top_listener, NULL);
     xdg_toplevel_set_title(top, "csd");
     xdg_toplevel_set_app_id(top, "csd");
+    if (with_helper && subcompositor) {
+        helper = wl_compositor_create_surface(compositor);
+        struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor, helper, surface);
+        wl_subsurface_set_position(sub, -200, -200);
+        wl_subsurface_set_desync(sub);
+        helper_draw();
+    }
     wl_surface_commit(surface);
     struct timespec t0, t;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -101,6 +149,10 @@ int main(int argc, char **argv) {
         clock_gettime(CLOCK_MONOTONIC, &t);
         if ((t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9 > seconds)
             break;
+    }
+    if (with_helper) {
+        printf("helper frames: %ld\n", helper_frames);
+        fflush(stdout);
     }
     return 0;
 }

@@ -32,6 +32,9 @@ cat > $CFG/menu <<MENU
     [wallpapers] ($CFG/wp2)
   [end]
   [config] (Configuration)
+  [submenu] (Screen) {}
+    [scale] (Size)
+  [end]
   [exit] (Exit)
 [end]
 MENU
@@ -103,6 +106,15 @@ Configuration/
     Visible
     Auto hide
     Maximize Over
+Screen/
+  Size/
+    100%
+    125%
+    150%
+    175%
+    200%
+    250%
+    300%
 Exit'
 check "styles and wallpapers are listed in place, missing dirs add nothing" "$T" "$want"
 [ "$T" = "$want" ] || printf '%s\n' "$T"

@@ -136,6 +136,8 @@ Server::~Server() {
     // when the object is destroyed, so the order below matters.
     if (m_clockTimer)
         wl_event_source_remove(m_clockTimer);
+    if (m_hiddenFrameTimer)
+        wl_event_source_remove(m_hiddenFrameTimer);
     if (m_autoRaiseTimer)
         wl_event_source_remove(m_autoRaiseTimer);
     for (auto *src : m_signalSources)
@@ -176,7 +178,7 @@ Server::~Server() {
                         &m_requestSetPrimary, &m_requestStartDrag, &m_startDrag, &m_activationRequest,
                         &m_newConstraint, &m_inhibitCreate, &m_newLock, &m_newVirtualKeyboard,
                         &m_newVirtualPointer, &m_cursorShapeRequest, &m_outputPowerSetMode,
-                        &m_backendDestroy})
+                        &m_backendDestroy, &m_xCursorCommit, &m_xCursorDestroy, &m_newSurface})
         l->disconnect();
 
     // 4. wlroots objects; outputs and input devices are destroyed with the
@@ -272,6 +274,42 @@ bool Server::init(const Options &o) {
     wlr_renderer_init_wl_shm(renderer, display);
 
     compositor = wlr_compositor_create(display, 6, renderer);
+    // A surface that is not shown on any output (e.g. Firefox' helper
+    // surface outside its window) gets no output frames, so a frame
+    // callback it asks for would never come: schedule a frame, the output
+    // frame handler then calls back such surfaces of visible windows.
+    m_newSurface.connect(&compositor->events.new_surface, [this](void *d) {
+        struct Watch {
+            Server *server;
+            wlr_surface *surface;
+            Listener commit, destroy;
+        };
+        auto *w = new Watch{this, static_cast<wlr_surface *>(d), {}, {}};
+        w->commit.connect(&w->surface->events.commit, [w](void *) {
+            Server *s = w->server;
+            if (wl_list_empty(&w->surface->current.frame_callback_list) || !wl_list_empty(&w->surface->current_outputs))
+                return;
+            // at the refresh rate, like a shown surface
+            if (s->m_hiddenFramePending)
+                return;
+            if (!s->m_hiddenFrameTimer)
+                s->m_hiddenFrameTimer = wl_event_loop_add_timer(s->loop, [](void *d) -> int {
+                    auto *srv = static_cast<Server *>(d);
+                    srv->m_hiddenFramePending = false;
+                    timespec now;
+                    clock_gettime(CLOCK_MONOTONIC, &now);
+                    srv->hiddenSurfacesFrameDone(nullptr, &now);
+                    return 0;
+                }, s);
+            s->m_hiddenFramePending = true;
+            int mhz = 0;
+            for (Output *o : s->outputs)
+                mhz = std::max(mhz, o->wlr->refresh);
+            int ms = mhz > 0 ? std::max(1, 1000000 / mhz) : 16;
+            wl_event_source_timer_update(s->m_hiddenFrameTimer, ms);
+        });
+        w->destroy.connect(&w->surface->events.destroy, [w](void *) { delete w; });
+    });
     wlr_subcompositor_create(display);
     wlr_data_device_manager_create(display);
     outputLayout = wlr_output_layout_create(display);
@@ -440,6 +478,7 @@ void Server::initProtocols() {
         auto *ev = static_cast<wlr_cursor_shape_manager_v1_request_set_shape_event *>(d);
         if (grabActive() || ev->seat_client != seat->pointer_state.focused_client)
             return;
+        dropX11Cursor();
         wlr_cursor_set_xcursor(cursor, xcursorMgr, wlr_cursor_shape_v1_name(ev->shape));
     });
 
@@ -1544,7 +1583,86 @@ void Server::setCursorImage(const char *name) {
                 }
         }
     }
+    dropX11Cursor();
     wlr_cursor_set_xcursor(cursor, xcursorMgr, name);
+}
+
+// X11 applications give cursors in X11 pixels (a game's cursor image, or
+// Xcursor.size = 24 x scale): show them at 1/xScale like their windows.
+// A cursor surface would be shown at its buffer size, i.e. scaled up.
+void Server::setX11Cursor(wlr_surface *s, int hx, int hy) {
+    dropX11Cursor();
+    if (!s) {
+        wlr_cursor_set_surface(cursor, nullptr, 0, 0);
+        return;
+    }
+    m_xCursorSurface = s;
+    m_xCursorHotX = hx;
+    m_xCursorHotY = hy;
+    m_xCursorCommit.connect(&s->events.commit, [this](void *) { showX11Cursor(); });
+    m_xCursorDestroy.connect(&s->events.destroy, [this](void *) {
+        dropX11Cursor();
+        wlr_cursor_set_buffer(cursor, nullptr, 0, 0, 1.0f);
+    });
+    showX11Cursor();
+}
+
+void Server::showX11Cursor() {
+    if (!m_xCursorSurface)
+        return;
+    wlr_buffer *b = m_xCursorSurface->buffer ? &m_xCursorSurface->buffer->base : nullptr;
+    float sc = static_cast<float>(xScale);
+    wlr_cursor_set_buffer(cursor, b, static_cast<int32_t>(std::lround(m_xCursorHotX / sc)),
+                          static_cast<int32_t>(std::lround(m_xCursorHotY / sc)), sc);
+}
+
+void Server::hiddenSurfacesFrameDone(const wlr_box *area, const timespec *now) {
+    // wlroots only calls back surfaces it shows on an output. A window can
+    // have surfaces that are not shown: Firefox keeps one at -200,-200
+    // outside its window (cut off by our frame, or off screen when the
+    // window is at the screen's top left) and its GPU drawing waits for
+    // that surface's frame callback: Firefox froze on NVIDIA.
+    for (Window *w : windows) {
+        if (!w->isVisible() || !w->contentTree)
+            continue;
+        wlr_box fb = w->frameBox(), inter;
+        if (area && !wlr_box_intersection(&inter, &fb, area))
+            continue;
+        hiddenBuffersFrameDone(&w->contentTree->node, now);
+    }
+}
+
+// Like wlr_scene_node_for_each_buffer, but a surface cut off completely by
+// a clip has its buffer node disabled by wlroots: include those (trees
+// are disabled for unmapped surfaces: skip them).
+void Server::hiddenBuffersFrameDone(wlr_scene_node *node, const timespec *now) {
+    if (node->type == WLR_SCENE_NODE_TREE) {
+        if (!node->enabled)
+            return;
+        wlr_scene_node *child;
+        wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link)
+            hiddenBuffersFrameDone(child, now);
+        return;
+    }
+    if (node->type != WLR_SCENE_NODE_BUFFER)
+        return;
+    wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
+    if (b->primary_output && node->enabled)
+        return; // wlroots does it
+    if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b))
+        wlr_surface_send_frame_done(ss->surface, now);
+}
+
+void Server::cursorFrameDone(const timespec *now) {
+    // XWayland waits for it before it sends the next cursor image
+    if (m_xCursorSurface)
+        wlr_surface_send_frame_done(m_xCursorSurface, now);
+}
+
+void Server::dropX11Cursor() {
+    m_xCursorCommit.disconnect();
+    m_xCursorDestroy.disconnect();
+    m_xCursorSurface = nullptr;
 }
 
 void Server::warpCursor(double lx, double ly) {

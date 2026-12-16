@@ -62,5 +62,16 @@ print(at(fx, fy), at(fx - 5, fy - 5))
 PY
 check "undecorated: window at the frame position, its own margin around it" "$(cat /tmp/fbwl-csd.out)" "green red"
 kill $CP 2>/dev/null
+
+# Firefox keeps a surface at -200,-200 outside its window and its drawing
+# waits for that surface's frame callbacks (it froze on NVIDIA): it must
+# get them although it is cut off by the frame and off screen.
+$H remote "SetDecor NORMAL" >/dev/null 2>&1
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 helper > /tmp/fbwl-csd-helper.out & HP=$!
+sleep 0.8
+$H remote "MoveTo 0 0" >/dev/null; wait $HP
+N=$(sed -n 's/^helper frames: //p' /tmp/fbwl-csd-helper.out)
+check "a hidden helper surface still gets frame callbacks (got ${N:-0} in 3 s)" \
+      "$([ "${N:-0}" -ge 30 ] && echo yes || echo no)" yes
 $H stop
 exit $fail

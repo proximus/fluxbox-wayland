@@ -230,7 +230,8 @@ Options and Transparency submenus, Workspace Warping, Window Placement and
 Toolbar; like fluxbox a change is saved to `init` right away. Options that
 make no difference on Wayland (opaque moving/resizing, the slit, tab
 options) are not listed. It also has Scale (Wayland only, saved in
-`init-wayland`).
+`init-wayland`); `[scale] (label)` puts that submenu anywhere else in
+your menu, e.g. in a Screen submenu (X11 fluxbox skips the tag).
 
 `Restart` re-executes the compositor, but unlike on X11 the open windows do
 not survive it: Wayland applications lose their connection to the

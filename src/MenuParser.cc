@@ -102,6 +102,25 @@ std::unique_ptr<Menu> alphaMenu(Server &s, const std::string &title, const std::
     return m;
 }
 
+// Wayland only: the monitors' scale, saved in init-wayland (X11 fluxbox has
+// Xft.dpi). In Configuration, and anywhere with [scale] (label).
+std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title) {
+    auto m = std::make_unique<Menu>(s, title);
+    for (int pct : {100, 125, 150, 175, 200, 250, 300}) {
+        double v = pct / 100.0;
+        auto &it = m->addAction(std::to_string(pct) + "%", [v](Server &s, CmdContext &) {
+            char buf[16];
+            snprintf(buf, sizeof buf, "%g", v);
+            if (!s.config.setWayland("session.screen0.scale", buf))
+                wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+            s.setScale(v);
+        });
+        it.selected = [&s, v] { return std::abs(s.renderScale - v) < 0.01; };
+        it.closeOnActivate = false;
+    }
+    return m;
+}
+
 std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title.empty() ? "Configuration" : title);
     m->populate = [](Menu &menu) {
@@ -129,21 +148,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         alpha->addSubmenu("Menu Alpha", alphaMenu(s, "Menu Alpha", "menu.alpha"));
         menu.addSubmenu("Transparency", std::move(alpha));
 
-        // Wayland only: saved in init-wayland (X11 fluxbox has Xft.dpi)
-        auto scale = std::make_unique<Menu>(s, "Scale");
-        for (int pct : {100, 125, 150, 175, 200, 250, 300}) {
-            double v = pct / 100.0;
-            auto &it = scale->addAction(std::to_string(pct) + "%", [v](Server &s, CmdContext &) {
-                char buf[16];
-                snprintf(buf, sizeof buf, "%g", v);
-                if (!s.config.setWayland("session.screen0.scale", buf))
-                    wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
-                s.setScale(v);
-            });
-            it.selected = [&s, v] { return std::abs(s.renderScale - v) < 0.01; };
-            it.closeOnActivate = false;
-        }
-        menu.addSubmenu("Scale", std::move(scale));
+        menu.addSubmenu("Scale", scaleMenu(s, "Scale"));
 
         auto placement = std::make_unique<Menu>(s, "Window Placement");
         for (auto [label, value] : {std::pair{"Row Smart Placement", "RowSmartPlacement"},
@@ -251,6 +256,9 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "wallpapers" || t == "wallpapermenu" || t == "rootcommands") {
             // [wallpapers] (dir) {command}
             addWallpapers(m, label, e.command);
+        } else if (t == "scale") {
+            // fluxbox-wayland only (X11 fluxbox skips unknown tags)
+            m.addSubmenu(label.empty() ? "Scale" : label, scaleMenu(s, label.empty() ? "Scale" : label), e.icon);
         } else if (t == "workspaces") {
             m.addSubmenu(label.empty() ? "Workspaces" : label, buildWorkspaceMenu(s), e.icon);
         } else if (t == "config") {

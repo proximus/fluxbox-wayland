@@ -229,6 +229,11 @@ public:
     void beginTabbing(Window *w, Client *c);
     void endGrab(bool cancel = false);
     void applyPendingResize(); // called before outputs render a frame
+    void cursorFrameDone(const timespec *now); // an X11 cursor surface we show as a buffer
+    // frame callbacks for surfaces of visible windows that are not shown
+    // (outside the window or the screen); area: only windows on it, or all
+    void hiddenSurfacesFrameDone(const wlr_box *area, const timespec *now);
+    void hiddenBuffersFrameDone(wlr_scene_node *node, const timespec *now);
     bool grabActive() const { return m_grab.mode != Grab::None; }
     // true while the user moves or resizes `w` interactively
     bool isMovingOrResizing(const Window *w) const {
@@ -296,6 +301,8 @@ private:
     Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
     bool m_menusStale = false;             // config reloaded while a menu was open
+    wl_event_source *m_hiddenFrameTimer = nullptr;
+    bool m_hiddenFramePending = false;
     std::vector<Window *> m_cycleList;
     std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop
     std::vector<std::unique_ptr<Command>> m_oneShotCommands;
@@ -314,7 +321,13 @@ private:
         m_requestCursor, m_requestSetSelection, m_requestSetPrimary, m_requestStartDrag,
         m_startDrag, m_activationRequest, m_newConstraint, m_inhibitCreate, m_newLock,
         m_newVirtualKeyboard, m_newVirtualPointer, m_cursorShapeRequest, m_outputPowerSetMode,
-        m_backendDestroy;
+        m_backendDestroy, m_xCursorCommit, m_xCursorDestroy, m_newSurface;
+    // an X11 cursor image (X11 pixels), shown at 1/xScale like X11 windows
+    wlr_surface *m_xCursorSurface = nullptr;
+    int m_xCursorHotX = 0, m_xCursorHotY = 0;
+    void setX11Cursor(wlr_surface *s, int hx, int hy);
+    void showX11Cursor();
+    void dropX11Cursor();
 
     void onNewOutput(wlr_output *o);
     void onNewXdgToplevel(wlr_xdg_toplevel *t);

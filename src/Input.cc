@@ -253,8 +253,15 @@ void Server::initInput() {
         auto *ev = static_cast<wlr_seat_pointer_request_set_cursor_event *>(d);
         if (grabActive())
             return;
-        if (seat->pointer_state.focused_client == ev->seat_client)
-            wlr_cursor_set_surface(cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
+        if (seat->pointer_state.focused_client != ev->seat_client)
+            return;
+        bool x11 = xwayland && xwayland->server && ev->seat_client->client == xwayland->server->client;
+        if (x11 && std::abs(xScale - 1.0) > 0.01) {
+            setX11Cursor(ev->surface, ev->hotspot_x, ev->hotspot_y);
+            return;
+        }
+        dropX11Cursor();
+        wlr_cursor_set_surface(cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
     });
     m_requestSetSelection.connect(&seat->events.request_set_selection, [this](void *d) {
         auto *ev = static_cast<wlr_seat_request_set_selection_event *>(d);
@@ -1216,11 +1223,22 @@ void Server::applyPendingResize() {
         return;
     m_grab.resizePending = false;
     Window *w = m_grab.win;
-    if (w && std::find(windows.begin(), windows.end(), w) != windows.end()) {
-        w->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
-        for (Client *c : w->clients)
-            c->updateShownSize(); // stretch a lagging X11 client over the new size
+    if (!w || std::find(windows.begin(), windows.end(), w) == windows.end())
+        return;
+    Client *c = w->active();
+    if (c && c->kind() != Client::Kind::Xwayland && !w->shaded) {
+        // a Wayland client: give it the size, the frame follows when it has
+        // drawn it (Window::clientCommitted), so no frame background shows
+        // around a client that is still drawing the previous size
+        for (Client *cl : w->clients)
+            cl->configure(w->x + w->frame->left, w->y + w->frame->top, m_grab.pendW, m_grab.pendH);
+        return;
     }
+    // X11 clients cannot be followed (their size is ours): the frame moves
+    // now and the client's last picture is stretched until it has drawn
+    w->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
+    for (Client *cl : w->clients)
+        cl->updateShownSize();
 }
 
 void Server::endGrab(bool cancel) {
@@ -1232,7 +1250,13 @@ void Server::endGrab(bool cancel) {
     if (m_grab.mode == Grab::Resize && alive) {
         for (Client *c : w->clients)
             c->setResizing(false);
-        w->resizeEdges = 0;
+        // a Wayland client's last size may come after this: keep the edges
+        // a moment for it (Window::clientCommitted), X11 sizes are ours
+        Client *c = w->active();
+        if (c && c->kind() != Client::Kind::Xwayland)
+            w->resizeEndMs = nowMsec();
+        else
+            w->resizeEdges = 0;
     }
     if (cancel && alive && m_grab.mode == Grab::Move)
         w->move(m_grab.winX, m_grab.winY);

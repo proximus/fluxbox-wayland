@@ -138,6 +138,7 @@ public:
     // interactive resize anchoring
     uint32_t resizeEdges = 0;
     int resizeAnchorX = 0, resizeAnchorY = 0;
+    uint32_t resizeEndMs = 0; // the resize grab ended (its last size may still come)
 
     wlr_foreign_toplevel_handle_v1 *foreignHandle = nullptr;
     wlr_ext_foreign_toplevel_handle_v1 *extForeignHandle = nullptr;

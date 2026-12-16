@@ -353,7 +353,8 @@ public:
         double sc = server.xScale;
         int bw = m_xs->surface->current.width, bh = m_xs->surface->current.height;
         int w = fromX(bw, sc), h = fromX(bh, sc);
-        if (window && window->active() == this && !window->shaded && (bw != m_lastW || bh != m_lastH) &&
+        if (window && window->active() == this && !window->shaded &&
+            (bw != toX(window->w, sc) || bh != toX(window->h, sc)) &&
             (server.isMovingOrResizing(window) || server.nowMsec() - m_lastResizeMs < 1000)) {
             w = window->w;
             h = window->h;

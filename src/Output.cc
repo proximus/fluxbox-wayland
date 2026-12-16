@@ -6,6 +6,7 @@
 #include "SceneImage.hh"
 #include "Server.hh"
 #include "Toolbar.hh"
+#include "Window.hh"
 
 #include <algorithm>
 #include <string>
@@ -71,6 +72,8 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         wlr_scene_output_send_frame_done(sceneOutput, &now);
+        server.cursorFrameDone(&now);
+        server.hiddenSurfacesFrameDone(&box, &now);
     });
     m_requestState.connect(&o->events.request_state, [this](void *data) {
         auto *ev = static_cast<wlr_output_event_request_state *>(data);

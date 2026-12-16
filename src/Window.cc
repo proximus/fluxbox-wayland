@@ -293,6 +293,11 @@ void Window::clientCommitted(Client *c) {
     // Only Wayland clients choose their own size.
     if (c->kind() == Client::Kind::Xwayland)
         return;
+    // during a resize by the user (and for its last size, which comes after
+    // the button was released) keep the dragged edge's opposite side still
+    bool resizing = server.isMovingOrResizing(this) || (resizeEdges && server.nowMsec() - resizeEndMs < 1000);
+    if (!resizing)
+        resizeEdges = 0;
     int nx = x, ny = y;
     if (resizeEdges & WLR_EDGE_LEFT)
         nx = resizeAnchorX - (frame->left + cw + frame->right);
