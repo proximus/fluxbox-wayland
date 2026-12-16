@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <csignal>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -327,6 +328,10 @@ bool Server::init(const Options &o) {
     setenv("XDG_CURRENT_DESKTOP", "fluxbox", 0);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     setenv("XDG_SESSION_DESKTOP", "fluxbox", 0);
+    // Firefox draws its own titlebar on Wayland by default; ask it to use
+    // the window manager's decorations (the fluxbox titlebar and tabs), as
+    // on X11. Set it yourself (e.g. to "client") to change that.
+    setenv("MOZ_GTK_TITLEBAR_DECORATION", "system", 0);
 
     // fluxbox-remote socket
     ipc = std::make_unique<Ipc>(*this);
@@ -488,9 +493,20 @@ void Server::initXwayland() {
         wlr_log(WLR_ERROR, "XWayland not available, X11 applications will not work");
         return;
     }
+    // XWayland takes the screen size from xdg-output, which gives the
+    // scaled (logical) size. Without it XWayland uses the outputs' real
+    // modes: X11 sees the real resolution and we convert coordinates (see
+    // xScale). At scale 1 both are the same.
+    wl_display_set_global_filter(display, [](const wl_client *client, const wl_global *global, void *d) -> bool {
+        auto *s = static_cast<Server *>(d);
+        if (s->xwayland && s->xwayland->server && client == s->xwayland->server->client)
+            return strcmp(wl_global_get_interface(global)->name, "zxdg_output_manager_v1") != 0;
+        return true;
+    }, this);
     m_xwlReady.connect(&xwayland->events.ready, [this](void *) {
         wlr_xwayland_set_seat(xwayland, seat);
-        if (wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(xcursorMgr, "default", 1)) {
+        loadXresources();
+        if (wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(xcursorMgr, "default", static_cast<float>(xScale))) {
             wlr_xcursor_image *img = xc->images[0];
             wlr_xwayland_set_cursor(xwayland, img->buffer, img->width * 4, img->width, img->height,
                                     static_cast<int32_t>(img->hotspot_x), static_cast<int32_t>(img->hotspot_y));
@@ -602,12 +618,55 @@ void Server::runStartup() {
         spawn(opts.startupCmd);
 }
 
+double Server::configuredScale() const {
+    const char *env = getenv("FBWL_SCALE");
+    std::string v = env && *env ? env : config.scr("scale", "1");
+    double s = atof(v.c_str());
+    if (!(s > 0))
+        s = 1.0;
+    return std::clamp(s, 0.5, 4.0);
+}
+
+void Server::setScale(double s) {
+    for (Output *o : outputs) {
+        if (std::abs(o->wlr->scale - s) < 0.001)
+            continue;
+        wlr_output_state st;
+        wlr_output_state_init(&st);
+        wlr_output_state_set_scale(&st, static_cast<float>(s));
+        if (!wlr_output_commit_state(o->wlr, &st))
+            wlr_log(WLR_ERROR, "%s: could not set scale %.2f", o->wlr->name, s);
+        wlr_output_state_finish(&st);
+    }
+    outputLayoutChanged();
+}
+
+void Server::loadXresources() {
+    // like an X session: the user's resources, then the DPI for the scale
+    // (96 per layout pixel; at scale 1 a DPI from ~/.Xresources stays)
+    if (!xwayland || !xwayland->server || xDisplayName.empty())
+        return;
+    std::string cmd = "export DISPLAY='" + xDisplayName + "'; command -v xrdb >/dev/null || exit 0; "
+                      "[ -r \"$HOME/.Xresources\" ] && xrdb -merge \"$HOME/.Xresources\"; ";
+    if (std::abs(xScale - 1.0) > 0.01) {
+        char buf[160];
+        snprintf(buf, sizeof buf, "printf 'Xft.dpi: %d\\nXcursor.size: %d\\n' | xrdb -merge",
+                 static_cast<int>(std::lround(96 * xScale)), static_cast<int>(std::lround(24 * xScale)));
+        cmd += buf;
+    }
+    spawn(cmd);
+}
+
 void Server::reconfigure() {
     // deferred: the command that asked for it may be owned by a menu or a
     // key binding that is about to be replaced
     wl_event_loop_add_idle(loop, [](void *d) {
         auto *s = static_cast<Server *>(d);
         s->loadConfig();
+        // the scale may have been changed in init-wayland
+        double sc = s->configuredScale();
+        if (std::abs(sc - s->renderScale) > 0.001)
+            s->setScale(sc);
         for (Window *w : s->windows)
             w->updateFrame();
         s->arrangeOutputs();
@@ -1259,6 +1318,13 @@ void Server::updateRenderScale() {
     if (std::abs(s - renderScale) < 0.01)
         return;
     renderScale = s;
+    xScale = s;
+    for (Window *w : windows)
+        for (Client *c : w->clients)
+            c->scaleChanged();
+    for (Unmanaged *u : unmanaged)
+        xwaylandScaleChanged(u);
+    loadXresources();
     if (xcursorMgr)
         wlr_xcursor_manager_load(xcursorMgr, static_cast<float>(s));
     for (Window *w : windows)
@@ -1371,7 +1437,7 @@ void Server::updateActivationEnvironment(bool starting) {
     if (!session)
         return;
     static const char *vars = "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "
-                              "XDG_SESSION_DESKTOP FLUXBOX_SOCKET";
+                              "XDG_SESSION_DESKTOP FLUXBOX_SOCKET MOZ_GTK_TITLEBAR_DECORATION";
     std::string cmd;
     if (starting) {
         cmd = std::string("if command -v dbus-update-activation-environment >/dev/null; then "

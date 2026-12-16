@@ -16,10 +16,13 @@ public:
     //
     // init is shared with X11 fluxbox, which rewrites it and drops lines it
     // does not know. Settings only fluxbox-wayland understands (and Wayland
-    // specific overrides of shared ones) therefore live in init-wayland,
-    // which is read only and never written by either session.
+    // specific overrides of shared ones) therefore live in init-wayland.
+    // X11 fluxbox never touches it; we only change single lines of it
+    // (setWayland), everything else in the file is kept as it is.
     bool load(const std::string &path);
-    bool save() const; // writes init only, never init-wayland
+    bool save() const; // writes init only
+    // set a value in init-wayland and write that line to the file
+    bool setWayland(const std::string &name, const std::string &value);
     std::string waylandPath() const { return m_waylandPath; }
     const std::string &path() const { return m_path; }
     std::string fluxboxDir() const; // directory of the init file

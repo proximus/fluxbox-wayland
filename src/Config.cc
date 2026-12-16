@@ -4,7 +4,9 @@
 #include "StringUtil.hh"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
+#include <unistd.h>
 
 namespace fbwl {
 
@@ -119,6 +121,58 @@ bool Config::boolean(const std::string &name, bool def) const {
 }
 
 void Config::set(const std::string &name, const std::string &value) { m_db.set(name, value); }
+
+bool Config::setWayland(const std::string &name, const std::string &value) {
+    m_wayland.set(name, value);
+    if (m_waylandPath.empty())
+        return false;
+    bool ok = false;
+    std::string text = readFile(m_waylandPath, &ok);
+    std::vector<std::string> lines;
+    if (ok)
+        lines = split(text, '\n', false);
+    if (!lines.empty() && lines.back().empty())
+        lines.pop_back();
+    std::string line = name + ":\t" + value;
+    bool found = false;
+    for (auto &l : lines) {
+        size_t b = l.find_first_not_of(" \t");
+        if (b == std::string::npos || l[b] == '!' || l[b] == '#')
+            continue;
+        size_t colon = l.find(':', b);
+        if (colon == std::string::npos)
+            continue;
+        std::string key = l.substr(b, colon - b);
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+            key.pop_back();
+        if (key == name) {
+            if (!found)
+                l = line;
+            else
+                l = "! " + l + "   (replaced by the line above)";
+            found = true;
+        }
+    }
+    if (!found) {
+        if (lines.empty())
+            lines.push_back("! ~/.fluxbox/init-wayland: settings for the Wayland session only");
+        lines.push_back(line);
+    }
+    std::string out;
+    for (const auto &l : lines)
+        out += l + "\n";
+    std::string tmp = m_waylandPath + ".tmp";
+    FILE *f = fopen(tmp.c_str(), "w");
+    if (!f)
+        return false;
+    bool written = fwrite(out.data(), 1, out.size(), f) == out.size();
+    written = fclose(f) == 0 && written;
+    if (!written || rename(tmp.c_str(), m_waylandPath.c_str()) != 0) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    return true;
+}
 
 std::string Config::pathOf(const std::string &name, const std::string &def) const {
     std::string v = str(name);

@@ -1,8 +1,8 @@
 #!/bin/sh
 # wallpaper.sh - the wallpaper at startup. rootCommand "fbsetbg -r DIR" picks
-# a picture in DIR; when DIR has only subfolders (nothing to pick) the last
-# chosen wallpaper (~/.fluxbox/lastwallpaper.wayland) is used instead of
-# leaving the desktop empty.
+# a picture in DIR, or in its subfolders when DIR has only subfolders; with
+# nothing to pick the last chosen wallpaper (~/.fluxbox/lastwallpaper.wayland)
+# is used instead of leaving the desktop empty.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 LOG=/tmp/fbwl-headless.log
@@ -17,9 +17,17 @@ start() { FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5;
 printf 'session.screen0.rootCommand: fbsetbg -a -r %s/wp\n' $CFG > $CFG/init
 printf '# written by fluxbox-wayland, fbsetbg compatible\n$full|%s||wayland\n' "$P" > $CFG/lastwallpaper.wayland
 start
-check "a folder with only subfolders: nothing to pick" "$(grep -c "background: no pictures in $CFG/wp" $LOG)" 1
-check "the last wallpaper is used instead" "$(grep -c "background: $P\$" $LOG)" 1
+check "a folder with only subfolders: random among their pictures (like fbsetbg + feh)" \
+      "$(grep -c "background: random from $CFG/wp\$" $LOG)" 1
 check "the choice is not overwritten" "$(grep -c "$P" $CFG/lastwallpaper.wayland)" 1
+$H stop
+
+# nothing at all to pick: the last wallpaper
+rm -rf $CFG/empty; mkdir -p $CFG/empty/sub
+printf 'session.screen0.rootCommand: fbsetbg -a -r %s/empty\n' $CFG > $CFG/init
+start
+check "no pictures anywhere: nothing to pick" "$(grep -c "background: no pictures in $CFG/empty" $LOG)" 1
+check "the last wallpaper is used instead" "$(grep -c "background: $P\$" $LOG)" 1
 $H stop
 
 cp "$P" $CFG/pics/

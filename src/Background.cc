@@ -61,6 +61,18 @@ std::string randomImage(const std::string &dir) {
     for (const auto &f : listDirectory(dir))
         if (isImageFile(f) && !isDirectory(dir + "/" + f))
             files.push_back(dir + "/" + f);
+    if (files.empty()) {
+        // only subfolders (e.g. one per resolution): fbsetbg -r picks one of
+        // them on X11 and feh shows a picture from it; pick among them all
+        for (const auto &d : listDirectory(dir)) {
+            std::string sub = dir + "/" + d;
+            if (!isDirectory(sub))
+                continue;
+            for (const auto &f : listDirectory(sub))
+                if (isImageFile(f) && !isDirectory(sub + "/" + f))
+                    files.push_back(sub + "/" + f);
+        }
+    }
     if (files.empty())
         return {};
     static std::mt19937 rng{std::random_device{}()};

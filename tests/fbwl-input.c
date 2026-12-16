@@ -222,6 +222,10 @@ int main(int argc, char **argv) {
         if (out_y[i] + out_h[i] > extent_h)
             extent_h = out_y[i] + out_h[i];
     }
+    // coordinates are in output pixels; with a scaled output give the
+    // layout size (FBWL_INPUT_EXTENT=WxH) to use layout coordinates
+    if (const char *e = getenv("FBWL_INPUT_EXTENT"))
+        sscanf(e, "%dx%d", &extent_w, &extent_h);
     ptr = zwlr_virtual_pointer_manager_v1_create_virtual_pointer(vpm, seat);
     kbd = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(vkm, seat);
 

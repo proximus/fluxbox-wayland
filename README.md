@@ -32,9 +32,10 @@ and look:
   `OnTitlebar`/`OnWindow`/... mouse bindings with `Mouse`/`Click`/`Move`/`Double`.
 * Commands: about 130 fluxbox commands incl. `MacroCmd`, `ToggleCmd`, `If`,
   `ForEach`, `Delay`, client patterns.
-* `fbsetbg`/`feh --bg-*` in `rootCommand` and menus set the wallpaper. When
-  `rootCommand` picks a random picture from a folder that has none (only
-  subfolders), the wallpaper chosen last from the menu is used.
+* `fbsetbg`/`feh --bg-*` in `rootCommand` and menus set the wallpaper. A random
+  picture from a folder with only subfolders (`fbsetbg -r` of a folder per
+  resolution) is picked from the subfolders, like fbsetbg and feh do; with
+  no pictures at all the wallpaper chosen last from the menu is used.
 * X11 applications run through XWayland; Wayland protocols for panels,
   launchers, lock screens, screenshots, screen sharing, `wlr-randr`/`kanshi`
   and taskbars (layer-shell, session-lock, screencopy, output-management,
@@ -98,13 +99,15 @@ another file.
 `init`, `keys`, `menu`, `apps` and the styles are shared with X11 fluxbox.
 X11 fluxbox rewrites `init` and drops lines it does not know, so settings
 that only fluxbox-wayland understands go into `~/.fluxbox/init-wayland`. It
-uses the same `name: value` syntax, is read after `init` (its values win,
-so it can also override shared settings for the Wayland session only) and
-is never written by either session.
+uses the same `name: value` syntax and is read after `init` (its values
+win, so it can also override shared settings for the Wayland session only).
+X11 fluxbox never touches it; fluxbox-wayland only changes the line of a
+setting you choose in the menu (Scale) and keeps the rest of the file.
 
 | Setting | Default | |
 |---|---|---|
 | `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
+| `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Scale in the menu (see Scaling) |
 
 Example:
 
@@ -124,6 +127,26 @@ lower rate is tried. The log says which mode was chosen. Set
 `FBWL_OUTPUT_MODE=preferred` (e.g. in `~/.fluxbox/startup-wayland.env`) to use
 the monitor's preferred mode instead; `wlr-randr` or `kanshi` change modes at
 runtime.
+
+## Scaling
+
+Configuration → Scale (100 % to 300 %, or `session.screen0.scale` in
+`init-wayland`) makes everything bigger, like a 4K monitor at 150 %. It
+works like KDE and Hyprland:
+
+* Wayland applications draw at the scale themselves (fractional scaling),
+  so they stay sharp; the titlebars, menus and toolbar are drawn at the
+  monitor's resolution too.
+* X11 applications are not stretched: XWayland sees the real resolution
+  (a game still runs at 3840x2160), and they get `Xft.dpi` = 96 × scale
+  (and `Xcursor.size`) to draw their text bigger themselves. Your
+  `~/.Xresources` is loaded into XWayland first, like an X session does;
+  at 100 % a `Xft.dpi` from it stays. Applications that do not use Xft.dpi
+  stay small; many have their own scale setting (Steam: Settings →
+  Interface). X11 applications read the DPI when they start, so restart
+  them after changing the scale.
+
+`FBWL_SCALE=1.5` in `~/.fluxbox/startup-wayland.env` overrides the setting.
 
 ## GPU support
 
@@ -195,17 +218,19 @@ larger, and can be changed: `StartResizing NearestCornerOrEdge 100 40`.
 will do.
 
 Applications that draw their own titlebar and say so (GTK 3 apps with a
-header bar and Firefox, through the KDE server-decoration protocol) are
-not decorated, like X11 apps that ask for no decorations; their titlebar
-has the window buttons. Firefox uses the fluxbox titlebar when "Title Bar"
-is ticked in its Customize Toolbar. Other applications are always
-decorated by fluxbox.
+header bar, through the KDE server-decoration protocol) are not decorated,
+like X11 apps that ask for no decorations; their titlebar has the window
+buttons. Firefox gets the fluxbox titlebar and tabs: the session sets
+`MOZ_GTK_TITLEBAR_DECORATION=system` (set it to `client` in
+`~/.fluxbox/startup-wayland.env` for Firefox' own titlebar). Other
+applications are always decorated by fluxbox.
 
 The Configuration menu (`[config]`) has fluxbox' Focus Model, Maximize
 Options and Transparency submenus, Workspace Warping, Window Placement and
 Toolbar; like fluxbox a change is saved to `init` right away. Options that
 make no difference on Wayland (opaque moving/resizing, the slit, tab
-options) are not listed.
+options) are not listed. It also has Scale (Wayland only, saved in
+`init-wayland`).
 
 `Restart` re-executes the compositor, but unlike on X11 the open windows do
 not survive it: Wayland applications lose their connection to the

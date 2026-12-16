@@ -32,3 +32,4 @@ xdg_client_protos = [
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
 executable('csd-client', 'csd-client.c', xdg_client_protos, dependencies: [wayland_c])
+executable('x11-pointer', 'x11-pointer.c', dependencies: [xcb])

@@ -1216,8 +1216,11 @@ void Server::applyPendingResize() {
         return;
     m_grab.resizePending = false;
     Window *w = m_grab.win;
-    if (w && std::find(windows.begin(), windows.end(), w) != windows.end())
+    if (w && std::find(windows.begin(), windows.end(), w) != windows.end()) {
         w->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
+        for (Client *c : w->clients)
+            c->updateShownSize(); // stretch a lagging X11 client over the new size
+    }
 }
 
 void Server::endGrab(bool cancel) {

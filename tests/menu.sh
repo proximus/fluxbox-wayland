@@ -83,6 +83,14 @@ Configuration/
       70%
       60%
       50%
+  Scale/
+    100%
+    125%
+    150%
+    175%
+    200%
+    250%
+    300%
   Window Placement/
     Row Smart Placement
     Col Smart Placement

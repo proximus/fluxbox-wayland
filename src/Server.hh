@@ -141,6 +141,11 @@ public:
     bool showingDesktop = false;
     bool locked = false;
     double renderScale = 1.0; // max output scale, used for internal buffers
+    // X11 pixels per layout pixel. Like KDE and Hyprland, X11 applications
+    // are not scaled up: XWayland sees the real resolution, they draw at it
+    // (sharp, games keep their full resolution) and get the DPI (Xft.dpi)
+    // to draw text at the right size. We convert their coordinates.
+    double xScale = 1.0;
     std::string socketName;
     std::string xDisplayName;
 
@@ -185,6 +190,9 @@ public:
     void arrangeOutputs(); // layer shell, toolbar, struts
     void outputLayoutChanged();
     void updateRenderScale();
+    double configuredScale() const; // FBWL_SCALE or session.screen0.scale
+    void setScale(double s);        // all outputs, applied right away
+    void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
 
     // --- menus -------------------------------------------------------------------
     void showMenu(Menu *m, int x, int y, bool from_keyboard = false);

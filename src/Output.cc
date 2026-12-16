@@ -20,8 +20,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     wlr_output_state st;
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
-    if (const char *sc = getenv("FBWL_SCALE"))
-        wlr_output_state_set_scale(&st, std::max(0.5, atof(sc)));
+    wlr_output_state_set_scale(&st, static_cast<float>(s.configuredScale()));
 
     // Initial mode: the monitor's preferred resolution at its highest
     // refresh rate (many monitors mark 60 Hz as preferred even when they do

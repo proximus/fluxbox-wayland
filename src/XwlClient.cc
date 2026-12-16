@@ -23,6 +23,45 @@ static bool traceX11() {
                     ##__VA_ARGS__);                                                                 \
     } while (0)
 
+// X11 applications draw at the real resolution (see Server::xScale):
+// layout <-> X11 pixel coordinates, and the size their buffers are shown at.
+static int toX(double v, double scale) { return static_cast<int>(std::lround(v * scale)); }
+static int fromX(double v, double scale) { return static_cast<int>(std::lround(v / scale)); }
+
+// wlroots maps the pointer into the surface as if it was shown at its
+// buffer size: convert to X11 pixels when it is shown smaller (or larger)
+static bool xwlPointAcceptsInput(wlr_scene_buffer *b, double *sx, double *sy) {
+    wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b);
+    if (!ss)
+        return false;
+    int w = ss->surface->current.width, h = ss->surface->current.height;
+    if (b->dst_width > 0 && b->dst_height > 0 && w > 0 && h > 0) {
+        *sx *= double(w) / b->dst_width;
+        *sy *= double(h) / b->dst_height;
+    }
+    return wlr_surface_point_accepts_input(ss->surface, *sx, *sy);
+}
+
+// Show an X11 surface at the layout size w x h (its buffer is in X11
+// pixels). Called after wlroots set its size on a commit.
+static void showXwlSurfaceAt(wlr_scene_surface *ss, int w, int h) {
+    if (!ss || !ss->buffer)
+        return;
+    wlr_scene_buffer *b = ss->buffer;
+    b->point_accepts_input = xwlPointAcceptsInput;
+    int sw = ss->surface->current.width, sh = ss->surface->current.height;
+    if (sw <= 0 || sh <= 0 || w <= 0 || h <= 0 || (w == sw && h == sh))
+        return;
+    wlr_scene_buffer_set_dest_size(b, w, h);
+    // the opaque region is in buffer pixels, the scene wants layout ones
+    pixman_region32_t opaque;
+    pixman_region32_init(&opaque);
+    if (w * sh == h * sw) // same aspect: scale it, else (stretched) none
+        wlr_region_scale(&opaque, &ss->surface->current.opaque, float(w) / sw);
+    wlr_scene_buffer_set_opaque_region(b, &opaque);
+    pixman_region32_fini(&opaque);
+}
+
 // Override redirect windows (menus, tooltips, ...) are shown as is.
 class Unmanaged {
 public:
@@ -40,10 +79,7 @@ public:
             auto *ev = static_cast<wlr_xwayland_surface_configure_event *>(data);
             wlr_xwayland_surface_configure(m_xs, ev->x, ev->y, ev->width, ev->height);
         });
-        m_setGeometry.connect(&xs->events.set_geometry, [this](void *) {
-            if (m_tree)
-                wlr_scene_node_set_position(&m_tree->node, m_xs->x, m_xs->y);
-        });
+        m_setGeometry.connect(&xs->events.set_geometry, [this](void *) { place(); });
         m_destroy.connect(&xs->events.destroy, [this](void *) {
             onUnmap();
             m_server.unmanaged.remove(this);
@@ -54,22 +90,37 @@ public:
 
     wlr_xwayland_surface *xsurface() const { return m_xs; }
 
+    // position and size in the layout (X11 coordinates are real pixels)
+    void place() {
+        if (!m_tree)
+            return;
+        double sc = m_server.xScale;
+        wlr_scene_node_set_position(&m_tree->node, fromX(m_xs->x, sc), fromX(m_xs->y, sc));
+        if (m_xs->surface)
+            showXwlSurfaceAt(m_surfaceNode, fromX(m_xs->surface->current.width, sc),
+                             fromX(m_xs->surface->current.height, sc));
+    }
+
 private:
     void onMap() {
         if (m_tree)
             return;
         m_tree = wlr_scene_tree_create(m_server.unmanagedTree);
         m_tree->node.data = &m_tag;
-        wlr_scene_surface_create(m_tree, m_xs->surface);
-        wlr_scene_node_set_position(&m_tree->node, m_xs->x, m_xs->y);
+        m_surfaceNode = wlr_scene_surface_create(m_tree, m_xs->surface);
+        // after the scene's own commit handler, which resets the size
+        m_commit.connect(&m_xs->surface->events.commit, [this](void *) { place(); });
+        place();
         if (wlr_xwayland_surface_override_redirect_wants_focus(m_xs))
             m_server.setKeyboardFocus(m_xs->surface);
     }
     void onUnmap() {
         if (!m_tree)
             return;
+        m_commit.disconnect();
         wlr_scene_node_destroy(&m_tree->node);
         m_tree = nullptr;
+        m_surfaceNode = nullptr;
         if (m_xs->surface && m_server.seat->keyboard_state.focused_surface == m_xs->surface) {
             // give focus back to the focused window
             if (m_server.focused)
@@ -80,9 +131,12 @@ private:
     Server &m_server;
     wlr_xwayland_surface *m_xs;
     wlr_scene_tree *m_tree = nullptr;
+    wlr_scene_surface *m_surfaceNode = nullptr;
     NodeTag m_tag;
-    Listener m_associate, m_dissociate, m_map, m_unmap, m_reqConfigure, m_setGeometry, m_destroy;
+    Listener m_associate, m_dissociate, m_map, m_unmap, m_reqConfigure, m_setGeometry, m_destroy, m_commit;
 };
+
+void xwaylandScaleChanged(Unmanaged *u) { u->place(); }
 
 namespace {
 
@@ -118,13 +172,14 @@ public:
             // honour size changes, keep fluxbox' idea of the position
             // unless the app asked for a move explicitly
             wlr_box cb = window->contentBox();
+            double sc = server.xScale;
             int nx = window->x, ny = window->y;
             if (ev->mask & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y)) {
-                nx = ev->x - window->frame->left;
-                ny = ev->y - window->frame->top;
+                nx = fromX(ev->x, sc) - window->frame->left;
+                ny = fromX(ev->y, sc) - window->frame->top;
             }
-            int nw = (ev->mask & XCB_CONFIG_WINDOW_WIDTH) ? ev->width : cb.width;
-            int nh = (ev->mask & XCB_CONFIG_WINDOW_HEIGHT) ? ev->height : cb.height;
+            int nw = (ev->mask & XCB_CONFIG_WINDOW_WIDTH) ? fromX(ev->width, sc) : cb.width;
+            int nh = (ev->mask & XCB_CONFIG_WINDOW_HEIGHT) ? fromX(ev->height, sc) : cb.height;
             // the window manager decides while maximized/fullscreen and while
             // the user moves or resizes the window: answer with the current
             // geometry, otherwise the app and the drag fight each other
@@ -198,8 +253,8 @@ public:
     std::string className() const override { return appId(); }
     std::string role() const override { return m_xs->role ? m_xs->role : ""; }
     pid_t pid() const override { return m_xs->pid; }
-    int width() const override { return m_xs->width; }
-    int height() const override { return m_xs->height; }
+    int width() const override { return fromX(m_xs->width, server.xScale); }
+    int height() const override { return fromX(m_xs->height, server.xScale); }
 
     ~XwlClient() override { stopPaceTimer(); }
 
@@ -213,7 +268,9 @@ public:
 
     void configure(int lx, int ly, int w, int h) override {
         if (m_resizing && m_inFlight) {
-            m_pending = m_forceSend || !(lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH);
+            double sc = server.xScale;
+            m_pending = m_forceSend || !(toX(lx, sc) == m_lastX && toX(ly, sc) == m_lastY &&
+                                         toX(w, sc) == m_lastW && toX(h, sc) == m_lastH);
             m_pendX = lx;
             m_pendY = ly;
             m_pendW = w;
@@ -221,6 +278,15 @@ public:
             return;
         }
         send(lx, ly, w, h);
+    }
+    void scaleChanged() override {
+        // the same layout geometry is a different X11 one now
+        if (window) {
+            m_forceSend = true;
+            wlr_box cb = window->contentBox();
+            send(cb.x, cb.y, cb.width, cb.height);
+        }
+        updateShownSize();
     }
     void setResizing(bool on) override {
         if (m_resizing == on)
@@ -232,12 +298,17 @@ public:
             flushPending();
         }
     }
-    void send(int lx, int ly, int w, int h) {
+    // lx, ly, w, h: layout coordinates; m_last*: what X11 got (its pixels)
+    void send(int lx_, int ly_, int w_, int h_) {
         m_pending = false;
+        double sc = server.xScale;
+        int lx = toX(lx_, sc), ly = toX(ly_, sc), w = toX(w_, sc), h = toX(h_, sc);
         if (!m_forceSend && lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH)
             return;
         m_forceSend = false;
         bool resized = w != m_lastW || h != m_lastH;
+        if (resized)
+            m_lastResizeMs = server.nowMsec();
         XTRACE(m_xs, "configure %d,%d %dx%d", lx, ly, w, h);
         m_lastX = lx;
         m_lastY = ly;
@@ -272,6 +343,23 @@ public:
         wl_event_source_timer_update(m_paceTimer, 0);
         flushPending();
     }
+    // The size the surface is shown at: its buffer (X11 pixels) in layout
+    // pixels. While it has not drawn the size we just gave it (a resize by
+    // the user), its last picture is stretched over the window instead of
+    // showing the frame's background around it.
+    void updateShownSize() override {
+        if (!m_surfaceNode || !m_xs->surface)
+            return;
+        double sc = server.xScale;
+        int bw = m_xs->surface->current.width, bh = m_xs->surface->current.height;
+        int w = fromX(bw, sc), h = fromX(bh, sc);
+        if (window && window->active() == this && !window->shaded && (bw != m_lastW || bh != m_lastH) &&
+            (server.isMovingOrResizing(window) || server.nowMsec() - m_lastResizeMs < 1000)) {
+            w = window->w;
+            h = window->h;
+        }
+        showXwlSurfaceAt(m_surfaceNode, w, h);
+    }
     void stopPaceTimer() {
         if (m_paceTimer)
             wl_event_source_remove(m_paceTimer);
@@ -292,29 +380,32 @@ public:
     SizeHints sizeHints() const override {
         SizeHints h;
         if (const xcb_size_hints_t *sh = m_xs->size_hints) {
+            // in X11 pixels: to layout pixels
+            double sc = server.xScale;
             if (sh->flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE) {
-                h.minW = std::max(1, int(sh->min_width));
-                h.minH = std::max(1, int(sh->min_height));
+                h.minW = std::max(1, fromX(sh->min_width, sc));
+                h.minH = std::max(1, fromX(sh->min_height, sc));
             }
             if (sh->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) {
-                h.maxW = sh->max_width > 0 ? sh->max_width : 0;
-                h.maxH = sh->max_height > 0 ? sh->max_height : 0;
+                h.maxW = sh->max_width > 0 ? std::max(1, fromX(sh->max_width, sc)) : 0;
+                h.maxH = sh->max_height > 0 ? std::max(1, fromX(sh->max_height, sc)) : 0;
             }
             if (sh->flags & XCB_ICCCM_SIZE_HINT_P_RESIZE_INC) {
-                h.incW = std::max(1, int(sh->width_inc));
-                h.incH = std::max(1, int(sh->height_inc));
+                // an increment below one layout pixel cannot be honoured
+                h.incW = std::max(1, fromX(sh->width_inc, sc));
+                h.incH = std::max(1, fromX(sh->height_inc, sc));
             }
             if (sh->flags & XCB_ICCCM_SIZE_HINT_BASE_SIZE) {
-                h.baseW = std::max(0, int(sh->base_width));
-                h.baseH = std::max(0, int(sh->base_height));
+                h.baseW = std::max(0, fromX(sh->base_width, sc));
+                h.baseH = std::max(0, fromX(sh->base_height, sc));
             } else if (sh->flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE) {
                 h.baseW = h.minW;
                 h.baseH = h.minH;
             }
             if (sh->flags & (XCB_ICCCM_SIZE_HINT_US_POSITION | XCB_ICCCM_SIZE_HINT_P_POSITION)) {
                 h.hasPosition = true;
-                h.x = m_xs->x;
-                h.y = m_xs->y;
+                h.x = fromX(m_xs->x, sc);
+                h.y = fromX(m_xs->y, sc);
             }
         }
         return h;
@@ -345,8 +436,11 @@ public:
 
 private:
     void onMap() {
-        if (!m_surfaceNode)
+        if (!m_surfaceNode) {
             m_surfaceNode = wlr_scene_surface_create(tree, m_xs->surface);
+            // after the scene's commit handler, which sets the buffer size
+            m_shownSize.connect(&m_xs->surface->events.commit, [this](void *) { updateShownSize(); });
+        }
         m_lastX = m_xs->x;
         m_lastY = m_xs->y;
         m_lastW = m_xs->width;
@@ -366,6 +460,7 @@ private:
     }
     void onUnmap() {
         handleUnmap();
+        m_shownSize.disconnect();
         if (m_surfaceNode) {
             wlr_scene_node_destroy(&m_surfaceNode->buffer->node);
             m_surfaceNode = nullptr;
@@ -373,6 +468,7 @@ private:
     }
     void disconnectAll() {
         stopPaceTimer();
+        m_shownSize.disconnect();
         m_associate.disconnect();
         m_dissociate.disconnect();
         m_map.disconnect();
@@ -403,6 +499,8 @@ private:
     bool m_resizing = false, m_inFlight = false, m_pending = false, m_forceSend = false;
     int m_pendX = 0, m_pendY = 0, m_pendW = 0, m_pendH = 0;
     wl_event_source *m_paceTimer = nullptr;
+    uint32_t m_lastResizeMs = 0;
+    Listener m_shownSize;
     Listener m_associate, m_dissociate, m_map, m_unmap, m_commit, m_reqConfigure, m_reqMove,
         m_reqResize, m_reqMaximize, m_reqFullscreen, m_reqMinimize, m_reqActivate, m_reqClose,
         m_reqSticky, m_reqShaded, m_reqAbove, m_reqBelow, m_setTitle, m_setClass,
