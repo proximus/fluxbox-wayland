@@ -98,6 +98,8 @@ executable('fluxbox-remote-wayland', 'src/remote/fluxbox-remote.cc', install: tr
 install_data('data/fluxbox-wayland.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
 install_data('data/startfluxbox-wayland', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 install_subdir('data/styles', install_dir: get_option('datadir') / 'fluxbox-wayland')
+# xdg-desktop-portal reads it from its own data dir (/usr/share), not /usr/local
+install_data('data/fluxbox-portals.conf', install_dir: get_option('datadir') / 'xdg-desktop-portal')
 
 if get_option('tests')
   subdir('tests')

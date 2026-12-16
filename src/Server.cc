@@ -1335,6 +1335,9 @@ static void runAndWait(const std::string &cmd, int timeout_ms) {
 // Like other compositors, export our variables there at start and remove
 // the Wayland ones at exit. Only for real sessions on a seat: a nested or
 // headless compositor (tests) must not change the user's environment.
+static const char *kPortalUnits = " xdg-desktop-portal.service xdg-desktop-portal-gtk.service"
+                                  " xdg-desktop-portal-gnome.service xdg-desktop-portal-wlr.service";
+
 void Server::updateActivationEnvironment(bool starting) {
     if (!session)
         return;
@@ -1351,22 +1354,23 @@ void Server::updateActivationEnvironment(bool starting) {
         if (opts.noXwayland || !xwayland)
             cmd += "; systemctl --user unset-environment DISPLAY";
         // Services of the user manager outlive sessions (it keeps running
-        // while any login, e.g. ssh, exists). A desktop portal started in an
-        // earlier X11 session keeps its X11 environment, its GTK backend then
-        // fails and GTK apps (gnome-terminal, ...) hang on start. Restart the
-        // portals that are running and clear failed ones so they are started
-        // again with our environment.
-        const char *portals = " xdg-desktop-portal.service xdg-desktop-portal-gtk.service"
-                              " xdg-desktop-portal-gnome.service xdg-desktop-portal-wlr.service";
-        cmd += std::string("; systemctl --user reset-failed") + portals + " gnome-terminal-server.service";
-        cmd += std::string("; systemctl --user --no-block try-restart") + portals;
+        // while any login, e.g. ssh, exists), so a desktop portal can still
+        // have the environment of an earlier (X11) session, or be a half
+        // started instance that lost its display when the compositor
+        // restarted: D-Bus then waits 120 s for it and every GTK app
+        // (gnome-terminal, ...) hangs. Stop the portals and clear failed
+        // units; D-Bus starts them again on demand, with our environment.
+        cmd += std::string("; systemctl --user reset-failed") + kPortalUnits + " gnome-terminal-server.service";
+        cmd += std::string("; systemctl --user --no-block stop") + kPortalUnits;
     } else {
-        cmd = "systemctl --user unset-environment WAYLAND_DISPLAY FLUXBOX_SOCKET";
+        // the portals are clients of this compositor: end them with it
+        cmd = std::string("systemctl --user unset-environment WAYLAND_DISPLAY FLUXBOX_SOCKET"
+                          "; systemctl --user --no-block stop") + kPortalUnits;
     }
     runAndWait(cmd + " 2>/dev/null", 3000);
     wlr_log(WLR_INFO, "%s the D-Bus/systemd activation environment%s",
             starting ? "exported WAYLAND_DISPLAY, DISPLAY, XDG_* to" : "removed WAYLAND_DISPLAY from",
-            starting ? " and restarted running desktop portals" : "");
+            starting ? " and stopped stale desktop portals" : " and stopped the desktop portals");
 }
 
 void Server::spawn(const std::string &cmd) {

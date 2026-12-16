@@ -282,6 +282,14 @@ void Window::clientCommitted(Client *c) {
         // keep the window covering the output, centre a smaller client
         return;
     }
+    // X11 windows cannot change their size on their own: they ask with a
+    // ConfigureRequest (handled in XwlClient). The size wlroots reports for
+    // them lags behind our configures while they are resized, so adopting it
+    // here would configure the stale size again, then the next stale one,
+    // forever while the client keeps drawing (Steam pulsed after resizing).
+    // Only Wayland clients choose their own size.
+    if (c->kind() == Client::Kind::Xwayland)
+        return;
     int nx = x, ny = y;
     if (resizeEdges & WLR_EDGE_LEFT)
         nx = resizeAnchorX - (frame->left + cw + frame->right);
@@ -297,8 +305,6 @@ void Window::clientCommitted(Client *c) {
     for (Client *o : clients)
         if (o != c)
             o->configure(cb.x, cb.y, w, h);
-    if (c->kind() == Client::Kind::Xwayland)
-        c->configure(cb.x, cb.y, w, h);
     if (server.foreignToplevels)
         server.foreignToplevels->update(this);
 }

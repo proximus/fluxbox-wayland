@@ -1,0 +1,37 @@
+#!/bin/sh
+# x11resize.sh - resizing a continuously redrawing X11 window (like Steam)
+# must settle: no configure ping-pong after the mouse button is released.
+# Needs a working XWayland (skipped otherwise).
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+B=${BUILD:-build}
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=/tmp/fbwl-headless.log
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+
+FBWL_TRACE_X11=1 $H start >/dev/null; sleep 0.5
+. /tmp/fbwl-headless.env
+DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
+export WAYLAND_DISPLAY DISPLAY
+if ! timeout 10 xwininfo -root >/dev/null 2>&1; then
+    echo "skip XWayland not usable here"
+    $H stop; exit 0
+fi
+./$B/tests/x11-animate 25 & AP=$!
+sleep 2
+$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; sleep 0.5
+G=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
+X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
+# fast drag on the right grip, like a quick resize by hand
+I drag $((X + W - 6)) $((Y + HH - 3)) $((X + W - 6 + 300)) $((Y + HH - 3 + 200)); sleep 0.5
+m=$(wc -l < $LOG)
+sleep 2.5
+n=$(tail -n +$((m + 1)) $LOG | grep -c "x11 0x.*animate: configure")
+check "after the drag: no more configures while the client keeps drawing (got $n in 2.5 s)" \
+      "$([ "$n" -le 1 ] && echo settled || echo "ping-pong: $n")" settled
+G2=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
+check "the window got bigger" "$([ "${G2##*,}" != "${G##*,}" ] && echo yes || echo "no: $G -> $G2")" yes
+kill $AP 2>/dev/null
+$H stop
+exit $fail

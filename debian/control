@@ -37,12 +37,14 @@ Recommends:
  fonts-dejavu-core,
  foot,
  librsvg2-common,
+ xdg-desktop-portal-gtk,
 Suggests:
  fluxbox,
  fuzzel,
  grim,
  swaybg,
  wlr-randr,
+ xdg-desktop-portal-wlr,
 Description: fluxbox window manager as a Wayland compositor (unofficial)
  fluxbox-wayland is a Wayland compositor built on wlroots that reads an
  existing fluxbox configuration (~/.fluxbox/init, keys, menu, windowmenu,

@@ -20,3 +20,4 @@ executable('fbwl-input', 'fbwl-input.c', input_protos,
 
 # X11 client behaving like Chromium/CEF for tests/x11focus.sh
 executable('x11-focusloop', 'x11-focusloop.c', dependencies: [xcb, xcb_icccm])
+executable('x11-animate', 'x11-animate.c', dependencies: [xcb])
