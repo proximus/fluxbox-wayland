@@ -67,6 +67,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     m_frame.connect(&o->events.frame, [this](void *) {
         if (!sceneOutput)
             return;
+        server.applyPendingResize();
         wlr_scene_output_commit(sceneOutput, nullptr);
         timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);

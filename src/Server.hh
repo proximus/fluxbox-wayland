@@ -220,6 +220,7 @@ public:
     void beginResize(Window *w, uint32_t edges);
     void beginTabbing(Window *w, Client *c);
     void endGrab(bool cancel = false);
+    void applyPendingResize(); // called before outputs render a frame
     bool grabActive() const { return m_grab.mode != Grab::None; }
     // true while the user moves or resizes `w` interactively
     bool isMovingOrResizing(const Window *w) const {
@@ -270,6 +271,9 @@ private:
         int frameButton = -1;   // index of pressed titlebar button
         bool moved = false;
         bool passToClient = false;
+        // resize geometry waiting for the next output frame
+        bool resizePending = false;
+        int pendX = 0, pendY = 0, pendW = 0, pendH = 0;
         std::vector<int> pressedButtons;
     } m_grab;
 
@@ -283,6 +287,7 @@ private:
     std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
     Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
+    bool m_menusStale = false;             // config reloaded while a menu was open
     std::vector<Window *> m_cycleList;
     std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop
     std::vector<std::unique_ptr<Command>> m_oneShotCommands;

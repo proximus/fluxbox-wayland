@@ -11,6 +11,7 @@
 #include "Window.hh"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace fbwl {
 
@@ -24,43 +25,78 @@ bool isImage(const std::string &f) {
     return false;
 }
 
-std::unique_ptr<Menu> stylesMenu(Server &s, const std::string &title, const std::string &dir) {
-    auto m = std::make_unique<Menu>(s, title);
-    std::string d = expandPath(dir);
-    m->populate = [d](Menu &menu) {
-        for (const auto &f : listDirectory(d)) {
-            std::string path = d + "/" + f;
-            std::string name = f;
-            if (name.size() > 4 && name.compare(name.size() - 4, 4, ".cfg") == 0)
-                continue;
-            auto &it = menu.addAction(name, [path](Server &s, CmdContext &) { s.setStyle(path); });
-            it.selected = [&s = menu.server, path] { return s.theme.stylePath() == path; };
-        }
-        if (menu.items.empty())
-            menu.addNop("(no styles)");
-    };
-    return m;
+// fluxbox lists the files of [stylesdir], [stylesmenu] and [wallpapers]
+// directly in the menu they are in; a missing directory adds nothing
+bool listable(const std::string &dir, const std::string &f) {
+    return !f.empty() && f[0] != '.' && f.back() != '~' && fileExists(dir + "/" + f) &&
+           !isDirectory(dir + "/" + f);
 }
 
-std::unique_ptr<Menu> wallpapersMenu(Server &s, const std::string &title, const std::string &dir,
-                                     const std::string &cmd) {
-    auto m = std::make_unique<Menu>(s, title);
+void addStyles(Menu &m, const std::string &dir) {
     std::string d = expandPath(dir);
+    if (!isDirectory(d))
+        return;
+    for (const auto &f : listDirectory(d)) {
+        std::string path = d + "/" + f;
+        // a style is a file, or a directory with theme.cfg / style.cfg
+        if (!listable(d, f) && !fileExists(path + "/theme.cfg") && !fileExists(path + "/style.cfg"))
+            continue;
+        auto &it = m.addAction(f, [path](Server &s, CmdContext &) { s.setStyle(path); });
+        it.selected = [&s = m.server, path] { return s.theme.stylePath() == path; };
+    }
+}
+
+void addWallpapers(Menu &m, const std::string &dir, const std::string &cmd) {
+    std::string d = expandPath(dir);
+    if (!isDirectory(d))
+        return;
     std::string command = cmd.empty() ? "fbsetbg" : cmd;
-    m->populate = [d, command](Menu &menu) {
-        for (const auto &f : listDirectory(d)) {
-            std::string path = d + "/" + f;
-            if (isDirectory(path) || !isImage(f))
-                continue;
-            menu.addAction(f, [command, path](Server &s, CmdContext &) {
-                std::string full = command + " '" + path + "'";
-                if (!s.background || !s.background->handleCommand(full))
-                    s.spawn(full);
-            });
-        }
-        if (menu.items.empty())
-            menu.addNop("(no wallpapers)");
-    };
+    for (const auto &f : listDirectory(d)) {
+        if (!listable(d, f) || !isImage(f))
+            continue;
+        std::string path = d + "/" + f;
+        m.addAction(f, [command, path](Server &s, CmdContext &) {
+            std::string full = command + " '" + path + "'";
+            if (!s.background || !s.background->handleCommand(full))
+                s.spawn(full);
+        });
+    }
+}
+
+// fluxbox' Configuration menu (ConfigMenu.cc), with the options this
+// compositor implements. Like fluxbox every change is saved to the init file
+// and then applied (reconfigure reads the file again).
+void setAndApply(Server &s, const std::string &res, const std::string &value) {
+    s.config.setScr(res, value);
+    s.saveRC();
+    s.reconfigure();
+}
+
+void addToggle(Menu &m, const std::string &label, const std::string &res, bool def) {
+    auto &it = m.addAction(label, [res, def](Server &s, CmdContext &) {
+        setAndApply(s, res, s.config.scrBool(res, def) ? "false" : "true");
+    });
+    it.selected = [&s = m.server, res, def] { return s.config.scrBool(res, def); };
+    it.closeOnActivate = false;
+}
+
+void addChoice(Menu &m, const std::string &label, const std::string &res, const std::string &value,
+               const std::string &def) {
+    auto &it = m.addAction(label, [res, value](Server &s, CmdContext &) { setAndApply(s, res, value); });
+    it.selected = [&s = m.server, res, value, def] { return iequals(s.config.scr(res, def), value); };
+    it.closeOnActivate = false;
+}
+
+std::unique_ptr<Menu> alphaMenu(Server &s, const std::string &title, const std::string &res) {
+    auto m = std::make_unique<Menu>(s, title);
+    for (int pct : {100, 90, 80, 70, 60, 50}) {
+        int a = pct * 255 / 100;
+        auto &it = m->addAction(std::to_string(pct) + "%", [res, a](Server &s, CmdContext &) {
+            setAndApply(s, res, std::to_string(a));
+        });
+        it.selected = [&s, res, a] { return std::abs(s.config.scrInt(res, 255) - a) < 3; };
+        it.closeOnActivate = false;
+    }
     return m;
 }
 
@@ -69,49 +105,45 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     m->populate = [](Menu &menu) {
         Server &s = menu.server;
         auto focus = std::make_unique<Menu>(s, "Focus Model");
-        for (auto [label, value] : {std::pair{"Click To Focus", "ClickFocus"},
-                                    std::pair{"Mouse Focus", "MouseFocus"},
-                                    std::pair{"Strict Mouse Focus", "StrictMouseFocus"}}) {
-            std::string v = value;
-            auto &it = focus->addAction(label, [v](Server &s, CmdContext &) {
-                s.config.setScr("focusModel", v);
-                s.reconfigure();
-            });
-            it.selected = [&s, v] { return iequals(s.config.scr("focusModel", "ClickFocus"), v); };
-            it.closeOnActivate = false;
-        }
+        addChoice(*focus, "Click To Focus", "focusModel", "ClickFocus", "ClickFocus");
+        addChoice(*focus, "Mouse Focus", "focusModel", "MouseFocus", "ClickFocus");
+        addChoice(*focus, "Strict Mouse Focus", "focusModel", "StrictMouseFocus", "ClickFocus");
+        focus->addSeparator();
+        addToggle(*focus, "Focus New Windows", "focusNewWindows", true);
+        addToggle(*focus, "Auto Raise", "autoRaise", true);
+        addToggle(*focus, "Click Raises", "clickRaises", true);
         menu.addSubmenu("Focus Model", std::move(focus));
 
+        auto max = std::make_unique<Menu>(s, "Maximize Options");
+        addToggle(*max, "Full Maximization", "fullMaximization", false);
+        addToggle(*max, "Ignore Resize Increment", "maxIgnoreIncrement", true);
+        addToggle(*max, "Disable Moving", "maxDisableMove", false);
+        addToggle(*max, "Disable Resizing", "maxDisableResize", false);
+        menu.addSubmenu("Maximize Options", std::move(max));
+
+        auto alpha = std::make_unique<Menu>(s, "Transparency");
+        alpha->addSubmenu("Focused Window Alpha", alphaMenu(s, "Focused Window Alpha", "window.focus.alpha"));
+        alpha->addSubmenu("Unfocused Window Alpha", alphaMenu(s, "Unfocused Window Alpha", "window.unfocus.alpha"));
+        alpha->addSubmenu("Menu Alpha", alphaMenu(s, "Menu Alpha", "menu.alpha"));
+        menu.addSubmenu("Transparency", std::move(alpha));
+
         auto placement = std::make_unique<Menu>(s, "Window Placement");
-        for (const char *v : {"RowSmartPlacement", "ColSmartPlacement", "RowMinOverlapPlacement",
-                              "ColMinOverlapPlacement", "CascadePlacement", "UnderMousePlacement"}) {
-            std::string val = v;
-            auto &it = placement->addAction(val, [val](Server &s, CmdContext &) {
-                s.config.setScr("windowPlacement", val);
-                s.saveRC();
-            });
-            it.selected = [&s, val] { return iequals(s.config.scr("windowPlacement", "RowSmartPlacement"), val); };
-            it.closeOnActivate = false;
-        }
+        for (auto [label, value] : {std::pair{"Row Smart Placement", "RowSmartPlacement"},
+                                    std::pair{"Col Smart Placement", "ColSmartPlacement"},
+                                    std::pair{"Row Min Overlap Placement", "RowMinOverlapPlacement"},
+                                    std::pair{"Col Min Overlap Placement", "ColMinOverlapPlacement"},
+                                    std::pair{"Cascade Placement", "CascadePlacement"},
+                                    std::pair{"Under Mouse Placement", "UnderMousePlacement"}})
+            addChoice(*placement, label, "windowPlacement", value, "RowSmartPlacement");
         menu.addSubmenu("Window Placement", std::move(placement));
 
-        auto toggle = [&](const std::string &label, const std::string &res, bool def) {
-            auto &it = menu.addAction(label, [res, def](Server &s, CmdContext &) {
-                s.config.setScr(res, s.config.scrBool(res, def) ? "false" : "true");
-                s.reconfigure();
-            });
-            it.selected = [&s, res, def] { return s.config.scrBool(res, def); };
-            it.closeOnActivate = false;
-        };
-        toggle("Auto Raise", "autoRaise", false);
-        toggle("Click Raises", "clickRaises", true);
-        toggle("Focus New Windows", "focusNewWindows", true);
-        toggle("Opaque Window Moving", "opaqueMove", true);
-        toggle("Workspace Warping", "workspacewarping", true);
-        toggle("Full Maximization", "fullMaximization", false);
-        toggle("Toolbar Visible", "toolbar.visible", true);
-        toggle("Toolbar Auto Hide", "toolbar.autoHide", false);
-        toggle("Toolbar Maximize Over", "toolbar.maxOver", false);
+        addToggle(menu, "Workspace Warping", "workspacewarping", true);
+
+        auto toolbar = std::make_unique<Menu>(s, "Toolbar");
+        addToggle(*toolbar, "Visible", "toolbar.visible", true);
+        addToggle(*toolbar, "Auto hide", "toolbar.autoHide", false);
+        addToggle(*toolbar, "Maximize Over", "toolbar.maxOver", false);
+        menu.addSubmenu("Toolbar", std::move(toolbar));
     };
     return m;
 }
@@ -154,8 +186,10 @@ std::unique_ptr<Menu> windowMenuAlpha(Server &s) {
     for (int pct : {100, 90, 80, 70, 60, 50}) {
         int a = pct * 255 / 100;
         m->addAction(std::to_string(pct) + "%", [a](Server &, CmdContext &ctx) {
-            if (ctx.win)
+            if (ctx.win) {
                 ctx.win->setAlpha(a, a);
+                ctx.win->customAlpha = true;
+            }
         });
     }
     return m;
@@ -192,20 +226,13 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
             m.addCommand(label.empty() ? "Reload config" : label, "Reconfigure", e.icon);
         } else if (t == "style") {
             m.addCommand(label, "SetStyle " + e.command, e.icon);
-        } else if (t == "stylesdir" || t == "stylesmenu") {
-            // [stylesdir] (dir)  or  [stylesmenu] (label) {dir}
-            std::string dir = e.command.empty() ? label : e.command;
-            std::string title = e.command.empty() ? "Styles" : label;
-            if (t == "stylesdir" && e.command.empty()) {
-                // inline the styles into this menu
-                auto tmp = stylesMenu(s, title, dir);
-                m.addSubmenu(title, std::move(tmp), e.icon);
-            } else {
-                m.addSubmenu(title, stylesMenu(s, title, dir), e.icon);
-            }
+        } else if (t == "stylesdir" || t == "stylesmenu" || t == "themesdir" || t == "themesmenu") {
+            // [stylesdir] (dir)  or  [stylesmenu] {dir}, like fluxbox
+            bool menu_form = t == "stylesmenu" || t == "themesmenu";
+            addStyles(m, menu_form ? e.command : label);
         } else if (t == "wallpapers" || t == "wallpapermenu" || t == "rootcommands") {
-            std::string dir = label.empty() ? "~/.fluxbox/backgrounds" : label;
-            m.addSubmenu(baseName(expandPath(dir)), wallpapersMenu(s, baseName(expandPath(dir)), dir, e.command), e.icon);
+            // [wallpapers] (dir) {command}
+            addWallpapers(m, label, e.command);
         } else if (t == "workspaces") {
             m.addSubmenu(label.empty() ? "Workspaces" : label, buildWorkspaceMenu(s), e.icon);
         } else if (t == "config") {

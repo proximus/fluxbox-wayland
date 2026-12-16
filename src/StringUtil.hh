@@ -26,6 +26,13 @@ std::string expandPath(std::string_view path);
 std::optional<std::string> takeDelimited(std::string_view s, size_t &pos,
                                          char open, char close);
 
+// Like fluxbox' menu parser (FbTk::getStringBetween without nesting): the
+// first `close` not preceded by a backslash ends the text, "\)" is a
+// literal ")" and other backslashes are kept. "(sympy (Python3\))" gives
+// "sympy (Python3)".
+std::optional<std::string> takeDelimitedFlat(std::string_view s, size_t &pos,
+                                             char open, char close);
+
 // Skip whitespace starting at pos.
 void skipWs(std::string_view s, size_t &pos);
 

@@ -130,6 +130,27 @@ void skipWs(std::string_view s, size_t &pos) {
         ++pos;
 }
 
+std::optional<std::string> takeDelimitedFlat(std::string_view s, size_t &pos,
+                                             char open, char close) {
+    if (pos >= s.size() || s[pos] != open)
+        return std::nullopt;
+    std::string out;
+    for (size_t i = pos + 1; i < s.size(); ++i) {
+        char c = s[i];
+        if (c == '\\' && i + 1 < s.size() && s[i + 1] == close) {
+            out += close;
+            ++i;
+            continue;
+        }
+        if (c == close) {
+            pos = i + 1;
+            return out;
+        }
+        out += c;
+    }
+    return std::nullopt;
+}
+
 std::optional<std::string> takeDelimited(std::string_view s, size_t &pos,
                                          char open, char close) {
     if (pos >= s.size() || s[pos] != open)

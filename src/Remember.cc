@@ -148,6 +148,7 @@ void Remember::apply(Client *c, Window *w) {
             int u = parts.size() > 1 ? toInt(parts[1]).value_or(f) : f;
             w->focusAlpha = f;
             w->unfocusAlpha = u;
+            w->customAlpha = true;
         }
     }
     if (const AppProperty *p = a.find("focushidden"))

@@ -380,6 +380,8 @@ void Server::initProtocols() {
     });
     kdeDecoMgr = wlr_server_decoration_manager_create(display);
     wlr_server_decoration_manager_set_default_mode(kdeDecoMgr, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+    m_newKdeDecoration.connect(&kdeDecoMgr->events.new_decoration,
+                               [](void *d) { watchKdeDecoration(static_cast<wlr_server_decoration *>(d)); });
 
     wlr_export_dmabuf_manager_v1_create(display);
     wlr_screencopy_manager_v1_create(display);
@@ -553,7 +555,12 @@ void Server::loadConfig() {
     remember = std::make_unique<Remember>(*this);
     remember->load(config.appsFile());
 
-    rebuildMenus();
+    // a Configuration menu toggle reconfigures: keep that menu open (as
+    // fluxbox does) and rebuild the menus once it is closed
+    if (openMenu())
+        m_menusStale = true;
+    else
+        rebuildMenus();
 
     if (!toolbar)
         toolbar = std::make_unique<Toolbar>(*this);
@@ -577,6 +584,8 @@ void Server::runStartup() {
     if (!root.empty()) {
         if (!background->handleCommand(root, false))
             spawn(root);
+        else if (background->foundNoPictures())
+            background->restoreLast(); // e.g. a random folder without pictures
     } else {
         background->restoreLast();
     }
@@ -654,7 +663,16 @@ void Server::quit(int code) {
     wl_display_terminate(display);
 }
 
-void Server::restart(const std::string &cmd) {
+void Server::restart(const std::string &cmd_in) {
+    // menus written for X11 say "Restart startfluxbox" (Debian/Ubuntu's
+    // Window Managers menu): that means fluxbox, here this compositor. The
+    // X11 starter itself cannot run without an X server and would end the
+    // session.
+    std::string cmd = cmd_in;
+    size_t b = cmd.find_first_not_of(" \t");
+    std::string prog = b == std::string::npos ? "" : baseName(cmd.substr(b, cmd.find_first_of(" \t", b) - b));
+    if (prog == "startfluxbox" || prog == "fluxbox")
+        cmd.clear();
     m_restart = true;
     m_restartCmd = cmd;
     setenv("FBWL_RESTART_CMD", cmd.c_str(), 1);
@@ -1286,6 +1304,17 @@ void Server::hideMenus() {
     keyboardGrab = nullptr;
     if (m_grab.mode == Grab::Menu)
         m_grab.mode = Grab::None;
+    if (m_menusStale) {
+        // not now: we may be inside an item of a menu that is rebuilt
+        m_menusStale = false;
+        wl_event_loop_add_idle(loop, [](void *d) {
+            auto *s = static_cast<Server *>(d);
+            if (!s->openMenu())
+                s->rebuildMenus();
+            else
+                s->m_menusStale = true;
+        }, this);
+    }
 }
 
 void Server::showWindowMenu(Window *w, int x, int y, bool kbd) {

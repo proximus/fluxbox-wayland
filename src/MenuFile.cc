@@ -35,20 +35,20 @@ bool parseLine(const std::string &raw, Line &out) {
         if (pos >= s.size())
             break;
         if (s[pos] == '(' && !out.has_label) {
-            if (auto v = takeDelimited(s, pos, '(', ')')) {
+            if (auto v = takeDelimitedFlat(s, pos, '(', ')')) {
                 out.label = *v;
                 out.has_label = true;
                 continue;
             }
         } else if (s[pos] == '{' && out.command.empty()) {
-            if (auto v = takeDelimited(s, pos, '{', '}')) {
+            if (auto v = takeDelimitedFlat(s, pos, '{', '}')) {
                 out.command = *v;
                 if (out.command.empty())
                     out.command = std::string(); // "{}" explicit empty
                 continue;
             }
         } else if (s[pos] == '<' && out.icon.empty()) {
-            if (auto v = takeDelimited(s, pos, '<', '>')) {
+            if (auto v = takeDelimitedFlat(s, pos, '<', '>')) {
                 out.icon = expandPath(*v);
                 continue;
             }

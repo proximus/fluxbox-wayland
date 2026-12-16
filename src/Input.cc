@@ -585,7 +585,17 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
             fy = bottom - (w->frame->top + nh + w->frame->bottom);
         w->resizeAnchorX = right;
         w->resizeAnchorY = bottom;
-        w->moveResize(fx, fy, nw, nh);
+        // apply it once per output frame: a gaming mouse moves at 1000 Hz
+        // and more, every resize redraws the decorations and the client
+        m_grab.pendX = fx;
+        m_grab.pendY = fy;
+        m_grab.pendW = nw;
+        m_grab.pendH = nh;
+        if (!m_grab.resizePending) {
+            m_grab.resizePending = true;
+            for (Output *o : outputs)
+                wlr_output_schedule_frame(o->wlr);
+        }
         return;
     }
     case Grab::Tabbing:
@@ -698,7 +708,7 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     if (focusModel != FocusModel::Click && h.win && h.win != focused && from_device && !locked &&
         h.win->isVisible() && !h.win->focusHidden) {
         focusWindow(h.win, false);
-        if (config.scrBool("autoRaise", false)) {
+        if (config.scrBool("autoRaise", true)) {
             m_autoRaiseTarget = h.win;
             if (!m_autoRaiseTimer)
                 m_autoRaiseTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
@@ -1201,7 +1211,17 @@ void Server::beginTabbing(Window *w, Client *c) {
     setCursorImage("dnd-move");
 }
 
+void Server::applyPendingResize() {
+    if (m_grab.mode != Grab::Resize || !m_grab.resizePending)
+        return;
+    m_grab.resizePending = false;
+    Window *w = m_grab.win;
+    if (w && std::find(windows.begin(), windows.end(), w) != windows.end())
+        w->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
+}
+
 void Server::endGrab(bool cancel) {
+    applyPendingResize();
     Window *w = m_grab.win;
     if (getenv("FBWL_TRACE_X11") && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize))
         wlr_log(WLR_INFO, "grab: end%s", cancel ? " (cancelled)" : "");

@@ -620,10 +620,12 @@ const std::map<std::string, Factory> &factories() {
         return onWindow([a](Server &, Window *w, CmdContext &) { w->setDeco(parseDeco(a, w->deco)); });
     };
     f["setalpha"] = [](const std::string &a) -> Fn {
-        return onWindow([a](Server &, Window *w, CmdContext &) {
+        return onWindow([a](Server &s, Window *w, CmdContext &) {
             auto parts = splitWs(a);
             if (parts.empty()) {
-                w->setAlpha(255, 255);
+                // like fluxbox: back to the configured default
+                w->customAlpha = false;
+                w->setAlpha(s.config.scrInt("window.focus.alpha", 255), s.config.scrInt("window.unfocus.alpha", 255));
                 return;
             }
             auto [fa, frel] = relInt(parts[0]);
@@ -636,6 +638,7 @@ const std::map<std::string, Factory> &factories() {
                 nu = w->unfocusAlpha + fa;
             }
             w->setAlpha(nf, nu);
+            w->customAlpha = true;
         });
     };
     f["settitle"] = [](const std::string &a) -> Fn {

@@ -32,7 +32,9 @@ and look:
   `OnTitlebar`/`OnWindow`/... mouse bindings with `Mouse`/`Click`/`Move`/`Double`.
 * Commands: about 130 fluxbox commands incl. `MacroCmd`, `ToggleCmd`, `If`,
   `ForEach`, `Delay`, client patterns.
-* `fbsetbg`/`feh --bg-*` in `rootCommand` and menus set the wallpaper.
+* `fbsetbg`/`feh --bg-*` in `rootCommand` and menus set the wallpaper. When
+  `rootCommand` picks a random picture from a folder that has none (only
+  subfolders), the wallpaper chosen last from the menu is used.
 * X11 applications run through XWayland; Wayland protocols for panels,
   launchers, lock screens, screenshots, screen sharing, `wlr-randr`/`kanshi`
   and taskbars (layer-shell, session-lock, screencopy, output-management,
@@ -83,7 +85,7 @@ used). The compositor exports `WAYLAND_DISPLAY`, `DISPLAY` and
 
 `fluxbox-remote-wayland "Command"` works like fluxbox-remote (needs
 `session.screen0.allowRemoteActions: true`; `_windows`, `_workspace`,
-`_outputs` queries always work).
+`_outputs`, `_menutree` queries always work).
 
 `startfluxbox-wayland` writes the log of the session to
 `~/.local/state/fluxbox-wayland/fluxbox-wayland.log` (the previous session's
@@ -192,11 +194,26 @@ larger, and can be changed: `StartResizing NearestCornerOrEdge 100 40`.
 (`NearestEdge` never resizes from a corner.) The pointer shows what a drag
 will do.
 
+Applications that draw their own titlebar and say so (GTK 3 apps with a
+header bar and Firefox, through the KDE server-decoration protocol) are
+not decorated, like X11 apps that ask for no decorations; their titlebar
+has the window buttons. Firefox uses the fluxbox titlebar when "Title Bar"
+is ticked in its Customize Toolbar. Other applications are always
+decorated by fluxbox.
+
+The Configuration menu (`[config]`) has fluxbox' Focus Model, Maximize
+Options and Transparency submenus, Workspace Warping, Window Placement and
+Toolbar; like fluxbox a change is saved to `init` right away. Options that
+make no difference on Wayland (opaque moving/resizing, the slit, tab
+options) are not listed.
+
 `Restart` re-executes the compositor, but unlike on X11 the open windows do
 not survive it: Wayland applications lose their connection to the
 compositor. `Reconfigure` (or editing the menu, keys or style and choosing
 Reconfigure) reloads everything without closing windows; the menu file is
-not reloaded automatically when it changes.
+not reloaded automatically when it changes. `Restart startfluxbox` (the
+"Window Managers" entry of Debian's and Ubuntu's menu) restarts
+fluxbox-wayland; the X11 starter cannot run in a Wayland session.
 
 ## Debugging
 
@@ -204,6 +221,8 @@ not reloaded automatically when it changes.
 * `export FBWL_TRACE_X11=1` in `~/.fluxbox/startup-wayland.env` logs every
   request of X11 applications (configure, move, resize, activate, focus) and
   every reply, for applications that fight the window manager.
+* `fluxbox-remote-wayland _menutree` prints the root menu as it was built
+  from the menu file (and its includes), one item per line.
 
 ## Testing
 

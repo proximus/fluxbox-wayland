@@ -55,6 +55,8 @@ public:
     // Position of the content tree relative to the window content area
     // (compensates for xdg geometry offsets / client side shadows).
     virtual void contentOffset(int &dx, int &dy) const { dx = dy = 0; }
+    // show only the window part (not a client drawn shadow) inside our frame
+    virtual void clipToGeometry(bool on) {}
 
     virtual void setActivated(bool on) = 0;
     virtual void setMaximized(bool horz, bool vert) {}
@@ -104,5 +106,6 @@ Client *createXdgClient(Server &s, wlr_xdg_toplevel *t);
 Client *createXwaylandClient(Server &s, wlr_xwayland_surface *xs);
 void createXdgPopup(Server &s, wlr_xdg_popup *p, wlr_scene_tree *parent_tree);
 void setXdgDecoration(Client *c, wlr_xdg_toplevel_decoration_v1 *d);
+void watchKdeDecoration(wlr_server_decoration *d);
 
 } // namespace fbwl

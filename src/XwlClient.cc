@@ -96,7 +96,10 @@ public:
             m_xs->surface->data = this;
             m_map.connect(&m_xs->surface->events.map, [this](void *) { onMap(); });
             m_unmap.connect(&m_xs->surface->events.unmap, [this](void *) { onUnmap(); });
-            m_commit.connect(&m_xs->surface->events.commit, [this](void *) { handleCommit(); });
+            m_commit.connect(&m_xs->surface->events.commit, [this](void *) {
+                handleCommit();
+                resizeCommitted();
+            });
         });
         m_dissociate.connect(&xs->events.dissociate, [this](void *) {
             m_map.disconnect();
@@ -126,7 +129,7 @@ public:
             // the user moves or resizes the window: answer with the current
             // geometry, otherwise the app and the drag fight each other
             if (window->fullscreen || window->isMaximized() || server.isMovingOrResizing(window)) {
-                m_lastW = -1; // force resend
+                m_forceSend = true; // answer even if nothing changed
                 configure(cb.x, cb.y, cb.width, cb.height);
                 return;
             }
@@ -198,9 +201,43 @@ public:
     int width() const override { return m_xs->width; }
     int height() const override { return m_xs->height; }
 
+    ~XwlClient() override { stopPaceTimer(); }
+
+    // While the user resizes the window, a new size is sent only when the
+    // client has drawn the previous one (or after kResizePaceMs): X11 has no
+    // configure/ack like xdg-shell, and a client re-laying out a 4K window for
+    // every pointer motion (Steam with a 1000 Hz mouse got 600 sizes per
+    // second) lags far behind. The newest size always wins, the last one is
+    // sent when the resize ends.
+    static constexpr int kResizePaceMs = 50;
+
     void configure(int lx, int ly, int w, int h) override {
-        if (lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH)
+        if (m_resizing && m_inFlight) {
+            m_pending = m_forceSend || !(lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH);
+            m_pendX = lx;
+            m_pendY = ly;
+            m_pendW = w;
+            m_pendH = h;
             return;
+        }
+        send(lx, ly, w, h);
+    }
+    void setResizing(bool on) override {
+        if (m_resizing == on)
+            return;
+        m_resizing = on;
+        if (!on) {
+            m_inFlight = false;
+            stopPaceTimer();
+            flushPending();
+        }
+    }
+    void send(int lx, int ly, int w, int h) {
+        m_pending = false;
+        if (!m_forceSend && lx == m_lastX && ly == m_lastY && w == m_lastW && h == m_lastH)
+            return;
+        m_forceSend = false;
+        bool resized = w != m_lastW || h != m_lastH;
         XTRACE(m_xs, "configure %d,%d %dx%d", lx, ly, w, h);
         m_lastX = lx;
         m_lastY = ly;
@@ -209,6 +246,37 @@ public:
         wlr_xwayland_surface_configure(m_xs, static_cast<int16_t>(lx), static_cast<int16_t>(ly),
                                        static_cast<uint16_t>(std::max(1, w)),
                                        static_cast<uint16_t>(std::max(1, h)));
+        if (m_resizing && resized) {
+            m_inFlight = true;
+            if (!m_paceTimer)
+                m_paceTimer = wl_event_loop_add_timer(server.loop, [](void *d) -> int {
+                    auto *self = static_cast<XwlClient *>(d);
+                    self->m_inFlight = false;
+                    self->flushPending();
+                    return 0;
+                }, this);
+            wl_event_source_timer_update(m_paceTimer, kResizePaceMs);
+        }
+    }
+    void flushPending() {
+        if (m_pending)
+            send(m_pendX, m_pendY, m_pendW, m_pendH);
+    }
+    // the client drew the size we sent last: it may have the next one
+    void resizeCommitted() {
+        if (!m_inFlight || !m_xs->surface)
+            return;
+        if (m_xs->surface->current.width != m_lastW || m_xs->surface->current.height != m_lastH)
+            return;
+        m_inFlight = false;
+        wl_event_source_timer_update(m_paceTimer, 0);
+        flushPending();
+    }
+    void stopPaceTimer() {
+        if (m_paceTimer)
+            wl_event_source_remove(m_paceTimer);
+        m_paceTimer = nullptr;
+        m_inFlight = false;
     }
     void setActivated(bool on) override {
         XTRACE(m_xs, "activate %d", on);
@@ -304,6 +372,7 @@ private:
         }
     }
     void disconnectAll() {
+        stopPaceTimer();
         m_associate.disconnect();
         m_dissociate.disconnect();
         m_map.disconnect();
@@ -331,6 +400,9 @@ private:
     wlr_xwayland_surface *m_xs;
     wlr_scene_surface *m_surfaceNode = nullptr;
     int m_lastX = 0, m_lastY = 0, m_lastW = -1, m_lastH = -1;
+    bool m_resizing = false, m_inFlight = false, m_pending = false, m_forceSend = false;
+    int m_pendX = 0, m_pendY = 0, m_pendW = 0, m_pendH = 0;
+    wl_event_source *m_paceTimer = nullptr;
     Listener m_associate, m_dissociate, m_map, m_unmap, m_commit, m_reqConfigure, m_reqMove,
         m_reqResize, m_reqMaximize, m_reqFullscreen, m_reqMinimize, m_reqActivate, m_reqClose,
         m_reqSticky, m_reqShaded, m_reqAbove, m_reqBelow, m_setTitle, m_setClass,

@@ -5,6 +5,7 @@
 //   fbwl-input click N           press + release
 //   fbwl-input dclick N          double click
 //   fbwl-input drag X1 Y1 X2 Y2 [N]   press at 1, move in steps to 2, release
+//   fbwl-input fastdrag X1 Y1 X2 Y2 STEPS   left drag in STEPS motions 1 ms apart (1000 Hz mouse)
 //   fbwl-input scroll DY         wheel clicks (negative = up)
 //   fbwl-input key COMBO         e.g. "Mod1+Tab", "Control+Mod1+Right", "Return", "a"
 //   fbwl-input keydown COMBO / keyup COMBO
@@ -267,6 +268,23 @@ int main(int argc, char **argv) {
             for (int s = 1; s <= 10; ++s)
                 move_to(x1 + (x2 - x1) * s / 10, y1 + (y2 - y1) * s / 10);
             button(b, 0);
+        } else if (!strcmp(c, "fastdrag") && i + 5 < argc) {
+            int x1 = atoi(argv[i + 1]), y1 = atoi(argv[i + 2]), x2 = atoi(argv[i + 3]), y2 = atoi(argv[i + 4]);
+            int n = atoi(argv[i + 5]);
+            i += 5;
+            if (n < 1)
+                n = 1;
+            move_to(x1, y1);
+            button(1, 1);
+            for (int s = 1; s <= n; ++s) {
+                zwlr_virtual_pointer_v1_motion_absolute(ptr, now_ms(), x1 + (x2 - x1) * s / n,
+                                                        y1 + (y2 - y1) * s / n, extent_w, extent_h);
+                zwlr_virtual_pointer_v1_frame(ptr);
+                wl_display_flush(dpy);
+                usleep(1000);
+            }
+            sync_wait(30);
+            button(1, 0);
         } else if (!strcmp(c, "scroll") && i + 1 < argc) {
             scroll(atoi(argv[++i]));
         } else if (!strcmp(c, "key") && i + 1 < argc) {

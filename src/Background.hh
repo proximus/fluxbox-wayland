@@ -25,12 +25,13 @@ public:
     // (not done for session.screen0.rootCommand at startup).
     bool handleCommand(const std::string &cmd, bool remember = true);
     void setWallpaper(const std::string &path, FillMode mode, bool remember = true);
-    void setRandom(const std::string &dir, FillMode mode);
+    bool setRandom(const std::string &dir, FillMode mode); // false: no images in dir
     void restoreLast();      // ~/.fluxbox/lastwallpaper
     void render();           // all outputs
     void render(Output *o);
     void clearWallpaper();
     bool hasWallpaper() const { return !m_path.empty(); }
+    bool foundNoPictures() const { return m_noPictures; } // last command: empty random folder
 
 private:
     void saveLast(const std::string &mode_flag, bool random, const std::string &arg);
@@ -39,6 +40,7 @@ private:
     FillMode m_mode = FillMode::Fill;
     bool m_randomPerOutput = false;
     std::string m_randomDir;
+    bool m_noPictures = false;
 };
 
 } // namespace fbwl

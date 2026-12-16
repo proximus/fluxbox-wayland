@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Ipc.hh"
 #include "Client.hh"
+#include "Menu.hh"
 #include "Output.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <fcntl.h>
+#include <functional>
 #include <sstream>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -166,6 +168,38 @@ std::string Ipc::handle(const std::string &line) {
             o << names[static_cast<int>(b.type)] << "\t" << w->x + bw + b.x << "," << w->y + bw + bev << ","
               << w->frame->buttonSize << "x" << w->frame->buttonSize << "\n";
         return o.str();
+    }
+    if (cmd == "_menutree") {
+        // the root menu as built from the menu file: one item per line,
+        // indented by depth; menus filled when opened show "(dynamic)"
+        std::ostringstream os;
+        std::function<void(const Menu &, int)> dump = [&](const Menu &m, int depth) {
+            if (m.populate) {
+                if (m.visible()) {
+                    os << std::string(depth * 2, ' ') << "(dynamic)\n";
+                    return;
+                }
+                // fill it like opening it would
+                Menu &mm = const_cast<Menu &>(m);
+                mm.items.clear();
+                mm.populate(mm);
+            }
+            for (const auto &it : m.items) {
+                os << std::string(depth * 2, ' ');
+                switch (it->kind) {
+                case MenuItem::Kind::Separator: os << "--\n"; break;
+                case MenuItem::Kind::Submenu:
+                    os << it->label << "/\n";
+                    if (it->submenu)
+                        dump(*it->submenu, depth + 1);
+                    break;
+                default: os << it->label << "\n"; break;
+                }
+            }
+        };
+        if (s.rootMenu)
+            dump(*s.rootMenu, 0);
+        return os.str();
     }
     if (cmd == "_menu") {
         Menu *m = s.openMenu();

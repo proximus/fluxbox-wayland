@@ -70,6 +70,7 @@ std::string randomImage(const std::string &dir) {
 } // namespace
 
 bool Background::handleCommand(const std::string &cmd, bool remember) {
+    m_noPictures = false;
     auto w = shellWords(cmd);
     if (w.empty())
         return false;
@@ -102,8 +103,7 @@ bool Background::handleCommand(const std::string &cmd, bool remember) {
         if (arg.empty())
             return true;
         if (random || isDirectory(arg)) {
-            setRandom(arg, mode);
-            if (remember)
+            if (setRandom(arg, mode) && remember)
                 saveLast(mode == FillMode::Aspect ? "$aspect" : mode == FillMode::Center ? "$center"
                          : mode == FillMode::Tile ? "$tile" : "$full", true, arg);
         } else {
@@ -170,6 +170,7 @@ bool Background::handleCommand(const std::string &cmd, bool remember) {
 }
 
 void Background::setWallpaper(const std::string &path, FillMode mode, bool remember) {
+    wlr_log(WLR_INFO, "background: %s", path.c_str());
     m_path = path;
     m_mode = mode;
     m_randomPerOutput = false;
@@ -181,12 +182,21 @@ void Background::setWallpaper(const std::string &path, FillMode mode, bool remem
     }
 }
 
-void Background::setRandom(const std::string &dir, FillMode mode) {
+bool Background::setRandom(const std::string &dir, FillMode mode) {
+    // like fbsetbg -r: pictures directly in dir (a folder with only
+    // subfolders gives nothing, the caller falls back to the last wallpaper)
+    if (randomImage(dir).empty()) {
+        wlr_log(WLR_INFO, "background: no pictures in %s", dir.c_str());
+        m_noPictures = true;
+        return false;
+    }
+    wlr_log(WLR_INFO, "background: random from %s", dir.c_str());
     m_randomDir = dir;
     m_mode = mode;
     m_randomPerOutput = true;
     m_path = dir;
     render();
+    return true;
 }
 
 void Background::clearWallpaper() {
@@ -232,10 +242,12 @@ void Background::restoreLast() {
                 mode = FillMode::Aspect;
             if (arg.empty() || !fileExists(arg))
                 continue;
-            if (random || isDirectory(arg))
-                setRandom(arg, mode);
-            else
+            if (random || isDirectory(arg)) {
+                if (!setRandom(arg, mode))
+                    continue;
+            } else {
                 setWallpaper(arg, mode, false);
+            }
             return;
         }
     }

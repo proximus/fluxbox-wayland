@@ -108,10 +108,6 @@ public:
     }
     int width() const override { return m_top->base->geometry.width; }
     int height() const override { return m_top->base->geometry.height; }
-    void contentOffset(int &dx, int &dy) const override {
-        dx = -m_top->base->geometry.x;
-        dy = -m_top->base->geometry.y;
-    }
     void configure(int, int, int w, int h) override {
         if (!m_top->base->initialized)
             return;
@@ -161,7 +157,35 @@ public:
         return m_top->parent || (c.min_width > 0 && c.min_width == c.max_width &&
                                  c.min_height > 0 && c.min_height == c.max_height);
     }
-    bool wantsDecorations() const override { return !m_clientSide; }
+    bool wantsDecorations() const override { return !m_clientSide && !m_kdeClientSide; }
+
+    void clipToGeometry(bool on) override {
+        // wlr_scene_xdg_surface_create put the surface tree first in our tree
+        if (!tree || wl_list_empty(&tree->children))
+            return;
+        const wlr_box &g = m_top->base->geometry;
+        on = on && g.width > 0 && g.height > 0;
+        // called for every commit: only touch the scene when it changes
+        if (on == m_clipped && (!on || (g.x == m_clip.x && g.y == m_clip.y && g.width == m_clip.width &&
+                                        g.height == m_clip.height)))
+            return;
+        m_clipped = on;
+        m_clip = g;
+        wlr_scene_node *surfaces = wl_container_of(tree->children.next, surfaces, link);
+        wlr_scene_subsurface_tree_set_clip(surfaces, on ? &m_clip : nullptr);
+    }
+
+    // KDE server-decoration protocol (GTK3, Firefox): an app with its own
+    // titlebar (a header bar, Firefox' tabs in the titlebar) draws it
+    // whatever we answer, so it is left undecorated like an X11 app that
+    // asks for no decorations; apps that ask for server side get the frame
+    void setKdeClientSide(bool on) {
+        if (on == m_kdeClientSide)
+            return;
+        m_kdeClientSide = on;
+        if (window)
+            window->setDeco(on ? DECO_NONE : window->deco == DECO_NONE ? DECO_NORMAL : window->deco);
+    }
 
     void setDecoration(wlr_xdg_toplevel_decoration_v1 *d) {
         m_deco = d;
@@ -191,7 +215,9 @@ private:
 
     wlr_xdg_toplevel *m_top;
     wlr_xdg_toplevel_decoration_v1 *m_deco = nullptr;
-    bool m_clientSide = false;
+    bool m_clientSide = false, m_kdeClientSide = false;
+    bool m_clipped = false;
+    wlr_box m_clip{};
     Listener m_map, m_unmap, m_commit, m_destroy, m_title, m_appid, m_reqMove, m_reqResize, m_reqMax,
         m_reqFull, m_reqMin, m_reqMenu, m_setParent, m_decoDestroy, m_decoMode;
 };
@@ -238,9 +264,41 @@ private:
     Listener m_commit, m_reposition, m_destroy;
 };
 
+// follows one KDE server decoration object and tells its toplevel
+class KdeDecoration {
+public:
+    explicit KdeDecoration(wlr_server_decoration *d) : m_deco(d) {
+        m_mode.connect(&d->events.mode, [this](void *) { apply(); });
+        m_destroy.connect(&d->events.destroy, [this](void *) { delete this; });
+        apply();
+    }
+    void apply() {
+        wlr_xdg_toplevel *t = wlr_xdg_toplevel_try_from_wlr_surface(m_deco->surface);
+        if (auto *c = t ? static_cast<XdgClient *>(t->base->surface->data) : nullptr)
+            c->setKdeClientSide(m_deco->mode == WLR_SERVER_DECORATION_MANAGER_MODE_CLIENT);
+    }
+
+private:
+    wlr_server_decoration *m_deco;
+    Listener m_mode, m_destroy;
+};
+
 } // namespace
 
-Client *createXdgClient(Server &s, wlr_xdg_toplevel *t) { return new XdgClient(s, t); }
+void watchKdeDecoration(wlr_server_decoration *d) { new KdeDecoration(d); }
+
+Client *createXdgClient(Server &s, wlr_xdg_toplevel *t) {
+    auto *c = new XdgClient(s, t);
+    // the app may have asked for its decoration mode before the toplevel existed
+    if (s.kdeDecoMgr) {
+        wlr_server_decoration *d;
+        wl_list_for_each(d, &s.kdeDecoMgr->decorations, link) {
+            if (d->surface == t->base->surface)
+                c->setKdeClientSide(d->mode == WLR_SERVER_DECORATION_MANAGER_MODE_CLIENT);
+        }
+    }
+    return c;
+}
 
 void createXdgPopup(Server &s, wlr_xdg_popup *p, wlr_scene_tree *parent_tree) {
     if (parent_tree)

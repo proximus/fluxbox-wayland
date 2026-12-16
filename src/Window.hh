@@ -94,6 +94,7 @@ public:
     unsigned deco = DECO_NORMAL;
     unsigned savedDeco = 0;
     int focusAlpha = 255, unfocusAlpha = 255;
+    bool customAlpha = false; // set by the apps file or SetAlpha: keep it on reconfigure
     wlr_box savedGeom{};   // geometry before maximize/fullscreen
     bool hasSavedGeom = false;
     int savedX = 0, savedY = 0; // for vertical/horizontal restore

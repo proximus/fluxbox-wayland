@@ -21,3 +21,14 @@ executable('fbwl-input', 'fbwl-input.c', input_protos,
 # X11 client behaving like Chromium/CEF for tests/x11focus.sh
 executable('x11-focusloop', 'x11-focusloop.c', dependencies: [xcb, xcb_icccm])
 executable('x11-animate', 'x11-animate.c', dependencies: [xcb])
+
+# xdg client with a margin around its window geometry for tests/csd.sh
+xdg_client_protos = [
+  custom_target('xdg_shell_client_h', input: wl_protocol_dir / 'stable/xdg-shell/xdg-shell.xml',
+    output: 'xdg-shell-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
+  custom_target('xdg_shell_client_c', input: wl_protocol_dir / 'stable/xdg-shell/xdg-shell.xml',
+    output: 'xdg-shell-client-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+]
+executable('csd-client', 'csd-client.c', xdg_client_protos, dependencies: [wayland_c])

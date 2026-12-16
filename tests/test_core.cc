@@ -181,6 +181,18 @@ static void testMenu() {
     CHECK(m.items[3].tag == "submenu" && m.items[3].children.size() == 1 &&
           m.items[3].children[0].tag == "wallpapers" && m.items[3].children[0].command == "feh --bg-scale");
     CHECK(m.items[5].tag == "exit");
+
+    // Debian's generated menu escapes ")" inside labels; fluxbox does not nest
+    MenuFile d = parseMenuText("[begin] (x)\n"
+                               "[exec] (sympy (Python3\\)) { x-terminal-emulator -T \"sympy (Python3)\" -e isympy} <>\n"
+                               "[exec] (a\\b) {echo \\(x\\)} </i.png>\n"
+                               "[end]\n");
+    CHECK_EQ(d.items.size(), size_t(2));
+    CHECK_EQ(d.items[0].label, std::string("sympy (Python3)"));
+    CHECK_EQ(d.items[0].command, std::string(" x-terminal-emulator -T \"sympy (Python3)\" -e isympy"));
+    CHECK_EQ(d.items[1].label, std::string("a\\b"));
+    CHECK_EQ(d.items[1].command, std::string("echo \\(x\\)"));
+    CHECK_EQ(d.items[1].icon, std::string("/i.png"));
 }
 
 static void testApps() {

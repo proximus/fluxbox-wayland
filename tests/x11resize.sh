@@ -30,6 +30,21 @@ sleep 2.5
 n=$(tail -n +$((m + 1)) $LOG | grep -c "x11 0x.*animate: configure")
 check "after the drag: no more configures while the client keeps drawing (got $n in 2.5 s)" \
       "$([ "$n" -le 1 ] && echo settled || echo "ping-pong: $n")" settled
+# a 1000 Hz mouse: the motion is applied once per output frame and the
+# client gets a new size only when it has drawn the previous one
+G1=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
+X=${G1%%,*}; R=${G1#*,}; Y=${R%%,*}; S=${G1##*,}; W=${S%x*}; HH=${S#*x}
+m=$(wc -l < $LOG)
+I fastdrag $((X + W - 6)) $((Y + HH - 3)) $((X + W - 6 - 250)) $((Y + HH - 3 - 150)) 400
+n=$(tail -n +$((m + 1)) $LOG | grep -c "x11 0x.*animate: configure")
+check "fast drag: configures are paced (got $n for 400 motions)" \
+      "$([ "$n" -ge 2 ] && [ "$n" -le 100 ] && echo paced || echo "not paced: $n")" paced
+sleep 0.5
+G3=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
+check "fast drag: the final size is applied" "$([ "${G3##*,}" != "${G1##*,}" ] && echo yes || echo "no: $G1 -> $G3")" yes
+CS=$(tail -n +$((m + 1)) $LOG | grep "x11 0x.*animate: configure" | tail -1 | awk '{print $NF}')
+C3=$($H remote _windows | awk -F'\t' '/app=animate/ {print $11}' | sed 's/client=//')
+check "fast drag: the client got the final size" "$CS" "$C3"
 G2=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
 check "the window got bigger" "$([ "${G2##*,}" != "${G##*,}" ] && echo yes || echo "no: $G -> $G2")" yes
 kill $AP 2>/dev/null

@@ -1,0 +1,119 @@
+#!/bin/sh
+# menu.sh - menu file tags that list directories work like in fluxbox:
+# [stylesdir], [stylesmenu] and [wallpapers] list the files right in the
+# menu they are in, a directory that does not exist adds nothing (Ubuntu's
+# stock menu has [stylesdir] (~/.fluxbox/styles) which usually is missing).
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+
+CFG=/tmp/fbwl-menutest
+rm -rf $CFG; mkdir -p $CFG/styles/Alpha $CFG/styles2 $CFG/wp/a $CFG/wp2
+printf 'x\n' > $CFG/styles/Beta
+printf 'x\n' > $CFG/styles/Alpha/theme.cfg
+mkdir -p $CFG/styles/NotAStyle
+printf 'x\n' > $CFG/styles/backup~
+printf 'x\n' > $CFG/styles2/Gamma
+printf 'x\n' > $CFG/wp/one.jpg
+printf 'x\n' > $CFG/wp/notes.txt
+printf 'x\n' > $CFG/wp/a/inner.png
+printf 'x\n' > $CFG/wp2/two.png
+cat > $CFG/menu <<MENU
+[begin] (Test)
+  [exec] (Term) {foot}
+  [submenu] (Styles) {}
+    [stylesdir] ($CFG/styles)
+    [stylesdir] ($CFG/no-such-dir)
+    [stylesmenu] {$CFG/styles2}
+  [end]
+  [submenu] (Wallpaper) {}
+    [wallpapers] ($CFG/wp) {fbsetbg}
+    [wallpapers] ($CFG/wp2)
+  [end]
+  [config] (Configuration)
+  [exit] (Exit)
+[end]
+MENU
+printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
+sleep 0.5
+T=$($H remote _menutree)
+want='Term
+Styles/
+  Alpha
+  Beta
+  Gamma
+Wallpaper/
+  one.jpg
+  two.png
+Configuration/
+  Focus Model/
+    Click To Focus
+    Mouse Focus
+    Strict Mouse Focus
+    --
+    Focus New Windows
+    Auto Raise
+    Click Raises
+  Maximize Options/
+    Full Maximization
+    Ignore Resize Increment
+    Disable Moving
+    Disable Resizing
+  Transparency/
+    Focused Window Alpha/
+      100%
+      90%
+      80%
+      70%
+      60%
+      50%
+    Unfocused Window Alpha/
+      100%
+      90%
+      80%
+      70%
+      60%
+      50%
+    Menu Alpha/
+      100%
+      90%
+      80%
+      70%
+      60%
+      50%
+  Window Placement/
+    Row Smart Placement
+    Col Smart Placement
+    Row Min Overlap Placement
+    Col Min Overlap Placement
+    Cascade Placement
+    Under Mouse Placement
+  Workspace Warping
+  Toolbar/
+    Visible
+    Auto hide
+    Maximize Over
+Exit'
+check "styles and wallpapers are listed in place, missing dirs add nothing" "$T" "$want"
+[ "$T" = "$want" ] || printf '%s\n' "$T"
+check "no menu errors" "$(grep -c '\] menu:' /tmp/fbwl-headless.log)" 0
+
+# a Configuration toggle is saved to the init file (and survives the
+# reconfigure that applies it), like in fluxbox
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+$H remote RootMenu >/dev/null; sleep 0.3
+I key c; I key Right; I key w; I key w; I key Return; sleep 0.8
+check "Workspace Warping toggled off and saved" \
+      "$(sed -n 's/^session.screen0.workspacewarping:[[:space:]]*//p' $CFG/init)" false
+I key Return; sleep 0.8
+check "and on again" "$(sed -n 's/^session.screen0.workspacewarping:[[:space:]]*//p' $CFG/init)" true
+check "the menu file is still in the init file" "$(grep -c '^session.menuFile:' $CFG/init)" 1
+I key Escape; sleep 0.3
+# menus closed: a changed menu file is read on the next reconfigure
+sed -i 's/\[exec\] (Term) {foot}/[exec] (Term) {foot}\n  [exec] (Added) {true}/' $CFG/menu
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "Reconfigure reads the changed menu" "$($H remote _menutree | sed -n 2p)" Added
+$H stop
+exit $fail

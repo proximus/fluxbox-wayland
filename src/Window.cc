@@ -230,12 +230,14 @@ void Window::applySizeHints(int &nw, int &nh, bool ignore_inc) const {
 
 void Window::configureClients() {
     wlr_box cb = contentBox();
+    bool framed = frame->left || frame->top || frame->right || frame->bottom;
     for (Client *c : clients) {
         c->configure(cb.x, cb.y, w, h);
         int dx, dy;
         c->contentOffset(dx, dy);
         if (c->tree)
             wlr_scene_node_set_position(&c->tree->node, dx, dy);
+        c->clipToGeometry(framed);
     }
 }
 
@@ -276,6 +278,7 @@ void Window::clientCommitted(Client *c) {
     c->contentOffset(dx, dy);
     if (c->tree)
         wlr_scene_node_set_position(&c->tree->node, dx, dy);
+    c->clipToGeometry(frame->left || frame->top || frame->right || frame->bottom);
     if (cw <= 0 || ch <= 0 || (cw == w && ch == h))
         return;
     if (fullscreen) {
@@ -577,6 +580,8 @@ void Window::kill() {
 void Window::redraw() { frame->render(); }
 
 void Window::updateFrame() {
+    if (!customAlpha) // the Transparency settings may have changed
+        setAlpha(server.config.scrInt("window.focus.alpha", 255), server.config.scrInt("window.unfocus.alpha", 255));
     frame->setButtonLayout(parseButtons(server.config.scr("titlebar.left", "Stick")),
                            parseButtons(server.config.scr("titlebar.right", "Shade Minimize Maximize Close")));
     applyGeometry();

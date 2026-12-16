@@ -42,6 +42,15 @@ for t in /proc/$P/task/*; do
     # SIGHUP(1) SIGINT(2) SIGUSR1(10) SIGUSR2(12) SIGTERM(15) -> 0x4a03
     [ $(( 0x$blk & 0x4a03 )) -eq $(( 0x4a03 )) ] || echo "thread $(cat $t/comm) does not block the handled signals"
 done
+# Debian/Ubuntu's menu has "[restart] (FluxBox) {/usr/bin/startfluxbox}":
+# it must restart us, not exec the X11 starter (that ended the session)
+$H remote "Restart /usr/bin/startfluxbox"; sleep 1.5
+if kill -0 "$P" 2>/dev/null && $H remote _ping >/dev/null 2>&1 && \
+   [ "$(tr '\0' ' ' < /proc/$P/cmdline | grep -c fluxbox-wayland)" -eq 1 ]; then
+    echo "ok   Restart startfluxbox restarts fluxbox-wayland"
+else
+    echo "FAIL Restart startfluxbox did not restart fluxbox-wayland"
+fi
 $H run "foot -T three"; sleep 1.5   # windows were closed by the HUP restart
 I key Mod1+F4; sleep 0.5
 $H remote _windows | wc -l
