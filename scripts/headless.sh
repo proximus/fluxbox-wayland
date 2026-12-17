@@ -27,7 +27,9 @@ start)
     TESTCFG=/tmp/fbwl-test-config
     rm -rf "$TESTCFG" && mkdir -p "$TESTCFG"
     [ -d "$HOME/.fluxbox" ] && cp -r "$HOME/.fluxbox/." "$TESTCFG/"
-    WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=${OUTPUTS:-1} WLR_RENDERER=${RENDERER:-pixman} \
+    # RENDERER=config: no WLR_RENDERER, session.renderer from init-wayland decides
+    if [ "${RENDERER:-pixman}" = config ]; then unset WLR_RENDERER; else export WLR_RENDERER=${RENDERER:-pixman}; fi
+    WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=${OUTPUTS:-1} \
     WLR_LIBINPUT_NO_DEVICES=1 FBWL_ALLOW_REMOTE=1 \
     WLR_XWAYLAND=${FBWL_ROOT:+$FBWL_ROOT/usr/bin/}Xwayland \
         setsid ./${BUILD:-build}/fluxbox-wayland -d -rc "$TESTCFG/init" ${FBWL_ARGS} >"$LOG" 2>&1 </dev/null &

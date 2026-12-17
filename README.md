@@ -107,7 +107,8 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 | Setting | Default | |
 |---|---|---|
 | `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
-| `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Scale in the menu (see Scaling) |
+| `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Display → Scale (see Scaling) |
+| `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
 
 Example:
 
@@ -130,7 +131,7 @@ runtime.
 
 ## Scaling
 
-Configuration → Scale (100 % to 300 %, or `session.screen0.scale` in
+Configuration → Display → Scale (100 % to 300 %, or `session.screen0.scale` in
 `init-wayland`) makes everything bigger, like a 4K monitor at 150 %. It
 works like KDE and Hyprland:
 
@@ -228,9 +229,10 @@ The Configuration menu (`[config]`) has fluxbox' Focus Model, Maximize
 Options and Transparency submenus, Workspace Warping, Window Placement and
 Toolbar; like fluxbox a change is saved to `init` right away. Options that
 make no difference on Wayland (opaque moving/resizing, the slit, tab
-options) are not listed. It also has Scale (Wayland only, saved in
-`init-wayland`); `[scale] (label)` puts that submenu anywhere else in
-your menu, e.g. in a Screen submenu (X11 fluxbox skips the tag).
+options) are not listed. Its Display submenu has the Wayland only
+settings Scale and Renderer, saved in `init-wayland`; `[scale] (label)`
+puts the Scale submenu anywhere else in your menu (X11 fluxbox skips the
+tag).
 
 Resizing with the mouse: Wayland applications resize live and the frame
 follows what they have drawn, so no empty frame shows around them. X11

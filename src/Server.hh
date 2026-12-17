@@ -191,6 +191,9 @@ public:
     void outputLayoutChanged();
     void updateRenderScale();
     double configuredScale() const; // FBWL_SCALE or session.screen0.scale
+    std::string rendererName;       // the running renderer: gles2, vulkan or pixman
+    std::string configuredRendererSetting() const; // session.renderer: auto, gles2, vulkan, pixman
+    std::string rcPath() const;     // the init file in use
     void setScale(double s);        // all outputs, applied right away
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
 
@@ -254,6 +257,7 @@ private:
     // init helpers
     bool initBackend();
     bool createRenderer();
+    bool tryRenderer(const char *name); // nullptr: wlroots' automatic choice
     void updateActivationEnvironment(bool starting);
     void initProtocols();
     void initXwayland();

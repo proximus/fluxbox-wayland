@@ -121,6 +121,46 @@ std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title) {
     return m;
 }
 
+// Wayland only: the renderer, saved in init-wayland as session.renderer.
+// It cannot be changed in a running session: it applies at the next login
+// (or Restart, which closes the windows).
+std::unique_ptr<Menu> rendererMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Renderer");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        std::string running = s.rendererName == "pixman" ? "Software" : s.rendererName == "vulkan" ? "Vulkan" : "GLES2";
+        menu.addNop("Running: " + running);
+        if (const char *env = getenv("WLR_RENDERER"); env && *env)
+            menu.addNop(std::string("WLR_RENDERER=") + env + " decides");
+        menu.addSeparator();
+        for (auto [label, value] : {std::pair{"Automatic (GLES2)", "auto"}, std::pair{"Vulkan (experimental)", "vulkan"},
+                                    std::pair{"Software", "pixman"}}) {
+            std::string v = value;
+            auto &it = menu.addAction(label, [v](Server &s, CmdContext &) {
+                if (!s.config.setWayland("session.renderer", v))
+                    wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+            });
+            it.selected = [&s, v] {
+                std::string c = s.configuredRendererSetting();
+                return c == v || (v == "auto" && c == "gles2");
+            };
+            it.closeOnActivate = false;
+        }
+        menu.addSeparator();
+        menu.addNop("Applies at the next login");
+    };
+    return m;
+}
+
+// Configuration > Display: the monitors and graphics (Wayland only, saved in
+// init-wayland). Later also refresh rate, HDR and VRR.
+std::unique_ptr<Menu> displayMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Display");
+    m->addSubmenu("Scale", scaleMenu(s, "Scale"));
+    m->addSubmenu("Renderer", rendererMenu(s));
+    return m;
+}
+
 std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title.empty() ? "Configuration" : title);
     m->populate = [](Menu &menu) {
@@ -148,7 +188,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         alpha->addSubmenu("Menu Alpha", alphaMenu(s, "Menu Alpha", "menu.alpha"));
         menu.addSubmenu("Transparency", std::move(alpha));
 
-        menu.addSubmenu("Scale", scaleMenu(s, "Scale"));
+        menu.addSubmenu("Display", displayMenu(s));
 
         auto placement = std::make_unique<Menu>(s, "Window Placement");
         for (auto [label, value] : {std::pair{"Row Smart Placement", "RowSmartPlacement"},

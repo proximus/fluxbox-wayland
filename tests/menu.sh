@@ -86,14 +86,24 @@ Configuration/
       70%
       60%
       50%
-  Scale/
-    100%
-    125%
-    150%
-    175%
-    200%
-    250%
-    300%
+  Display/
+    Scale/
+      100%
+      125%
+      150%
+      175%
+      200%
+      250%
+      300%
+    Renderer/
+      Running: Software
+      WLR_RENDERER=pixman decides
+      --
+      Automatic (GLES2)
+      Vulkan (experimental)
+      Software
+      --
+      Applies at the next login
   Window Placement/
     Row Smart Placement
     Col Smart Placement

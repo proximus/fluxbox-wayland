@@ -45,7 +45,7 @@ check "Xft.dpi is 96 x 2" "$(xrdb -query 2>/dev/null | sed -n 's/^Xft.dpi:[[:spa
 
 # Configuration > Scale > 150%: live, saved to init-wayland
 $H remote RootMenu >/dev/null; sleep 0.3
-I key c; I key Right; I key s; I key Right; I key Down; I key Down; I key Return; sleep 1
+I key c; I key Right; I key d; I key Right; I key s; I key Right; I key Down; I key Down; I key Return; sleep 1
 check "the output has scale 1.5 now" "$($H remote _outputs | grep -o 'scale=[0-9.]*')" scale=1.5
 check "saved in init-wayland" "$(sed -n 's/^session.screen0.scale:[[:space:]]*//p' $CFG/init-wayland)" 1.5
 check "the rest of init-wayland is kept" "$(head -1 $CFG/init-wayland)" "! test"

@@ -214,47 +214,88 @@ Server::~Server() {
 // missing GPU driver, VM without 3D acceleration) and the user did not ask
 // for a specific renderer, fall back to software rendering instead of
 // refusing to start.
-bool Server::createRenderer() {
-    const char *requested = getenv("WLR_RENDERER");
+// session.renderer in init-wayland: auto (default), gles2, vulkan or pixman.
+// The renderer is created before the configuration is loaded, so read just
+// this setting here.
+std::string Server::configuredRendererSetting() const {
+    Config c;
+    c.load(rcPath());
+    std::string v = toLower(trim(c.str("session.renderer", "auto")));
+    return v == "gles2" || v == "vulkan" || v == "pixman" ? v : "auto";
+}
+
+std::string Server::rcPath() const {
+    std::string dir = opts.configDir.empty() ? expandPath("~/.fluxbox") : expandPath(opts.configDir);
+    return opts.rcFile.empty() ? dir + "/init" : expandPath(opts.rcFile);
+}
+
+bool Server::tryRenderer(const char *name) {
+    // wlr_renderer_autocreate reads WLR_RENDERER; set it only for the call
+    // so programs started from the session are not affected
+    if (name)
+        setenv("WLR_RENDERER", name, 1);
     renderer = wlr_renderer_autocreate(backend);
+    if (name)
+        unsetenv("WLR_RENDERER");
     if (renderer)
         allocator = wlr_allocator_autocreate(backend, renderer);
-    if (renderer && allocator) {
-        wlr_log(WLR_INFO, "using %s rendering",
-                wlr_renderer_is_pixman(renderer) ? "software (pixman)" : "hardware accelerated");
+    if (renderer && allocator)
         return true;
-    }
-    if (requested && *requested) {
-        wlr_log(WLR_ERROR, "the renderer requested with WLR_RENDERER=%s could not be %s; "
-                           "unset WLR_RENDERER to let fluxbox-wayland choose",
-                requested, renderer ? "used (no buffer allocator)" : "created");
+    if (allocator)
+        wlr_allocator_destroy(allocator);
+    if (renderer)
+        wlr_renderer_destroy(renderer);
+    allocator = nullptr;
+    renderer = nullptr;
+    return false;
+}
+
+// The renderer: WLR_RENDERER if set (it must work), else session.renderer
+// from init-wayland (if it does not work: the automatic choice), else
+// wlroots' automatic choice (GLES2 on any GPU driver with DRM/KMS support).
+// If no hardware renderer or buffer allocator works (broken or missing GPU
+// driver, VM without 3D acceleration) fall back to software rendering
+// instead of refusing to start.
+bool Server::createRenderer() {
+    std::string env = getenv("WLR_RENDERER") ? getenv("WLR_RENDERER") : "";
+    if (!env.empty()) {
+        // the environment wins, and must work (a test or a user's choice)
+        std::string requested = env;
+        unsetenv("WLR_RENDERER");
+        if (tryRenderer(requested.c_str())) {
+            rendererName = wlr_renderer_is_pixman(renderer) ? "pixman" : requested;
+            setenv("WLR_RENDERER", requested.c_str(), 1);
+            wlr_log(WLR_INFO, "using the %s renderer (WLR_RENDERER)", rendererName.c_str());
+            return true;
+        }
+        setenv("WLR_RENDERER", requested.c_str(), 1);
+        wlr_log(WLR_ERROR, "the renderer requested with WLR_RENDERER=%s could not be created; "
+                           "unset WLR_RENDERER to let fluxbox-wayland choose", requested.c_str());
         return false;
     }
-    wlr_log(WLR_ERROR, "hardware rendering is not available (%s), falling back to software "
-                       "rendering; check the GPU driver installation",
-            renderer ? "no buffer allocator for this renderer" : "renderer creation failed");
-    if (allocator) {
-        wlr_allocator_destroy(allocator);
-        allocator = nullptr;
+    std::string setting = configuredRendererSetting();
+    if (setting != "auto") {
+        if (tryRenderer(setting.c_str())) {
+            rendererName = setting;
+            wlr_log(WLR_INFO, "using the %s renderer (session.renderer)", rendererName.c_str());
+            return true;
+        }
+        wlr_log(WLR_ERROR, "the renderer %s from session.renderer could not be created, using the "
+                           "automatic choice", setting.c_str());
     }
-    if (renderer) {
-        wlr_renderer_destroy(renderer);
-        renderer = nullptr;
+    if (tryRenderer(nullptr)) {
+        // wlroots tries GLES2 first, then Vulkan, then pixman
+        rendererName = wlr_renderer_is_pixman(renderer) ? "pixman" : "gles2";
+        wlr_log(WLR_INFO, "using %s rendering", rendererName == "pixman" ? "software (pixman)" : "hardware accelerated");
+        return true;
     }
-    // wlr_renderer_autocreate reads WLR_RENDERER; unset it again so programs
-    // started from the session (e.g. a nested compositor) are not affected.
-    setenv("WLR_RENDERER", "pixman", 1);
-    renderer = wlr_renderer_autocreate(backend);
-    unsetenv("WLR_RENDERER");
-    if (!renderer) {
+    wlr_log(WLR_ERROR, "hardware rendering is not available, falling back to software "
+                       "rendering; check the GPU driver installation");
+    if (!tryRenderer("pixman")) {
         wlr_log(WLR_ERROR, "failed to create the software renderer");
         return false;
     }
-    allocator = wlr_allocator_autocreate(backend, renderer);
-    if (!allocator) {
-        wlr_log(WLR_ERROR, "failed to create a buffer allocator for the software renderer");
-        return false;
-    }
+    rendererName = "pixman";
     wlr_log(WLR_INFO, "using software (pixman) rendering");
     return true;
 }
@@ -588,8 +629,7 @@ void Server::onNewOutput(wlr_output *o) {
 std::string Server::fluxboxDir() const { return config.fluxboxDir(); }
 
 void Server::loadConfig() {
-    std::string dir = opts.configDir.empty() ? expandPath("~/.fluxbox") : expandPath(opts.configDir);
-    std::string rc = opts.rcFile.empty() ? dir + "/init" : expandPath(opts.rcFile);
+    std::string rc = rcPath();
     if (!config.load(rc))
         wlr_log(WLR_INFO, "no init file at %s, using defaults", rc.c_str());
 
