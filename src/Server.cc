@@ -138,6 +138,8 @@ Server::~Server() {
         wl_event_source_remove(m_clockTimer);
     if (m_hiddenFrameTimer)
         wl_event_source_remove(m_hiddenFrameTimer);
+    if (m_trial.timer)
+        wl_event_source_remove(m_trial.timer);
     if (m_autoRaiseTimer)
         wl_event_source_remove(m_autoRaiseTimer);
     for (auto *src : m_signalSources)
@@ -161,6 +163,7 @@ Server::~Server() {
     workspaceMenu.reset();
     clientMenu.reset();
     customMenu.reset();
+    modeTrialMenu.reset();
     m_oneShotCommands.clear();
     keys.reset();
     toolbar.reset();
@@ -721,6 +724,94 @@ void Server::setScale(double s) {
     outputLayoutChanged();
 }
 
+Output *Server::outputByName(const std::string &name) const {
+    for (Output *o : outputs)
+        if (iequals(o->name(), name))
+            return o;
+    return nullptr;
+}
+
+bool Server::tryOutputMode(Output *o, const ModeInfo &m) {
+    if (!o)
+        return false;
+    if (m_trial.output)
+        endModeTrial(false); // one at a time: the earlier one is reverted
+    ModeInfo prev = o->currentMode();
+    if (!o->applyMode(m)) {
+        wlr_log(WLR_ERROR, "%s: the monitor cannot use %s", o->name().c_str(), describeMode(m).c_str());
+        return false;
+    }
+    outputLayoutChanged();
+    m_trial.output = o;
+    m_trial.previous = prev;
+    m_trial.mode = o->currentMode();
+    m_trial.secondsLeft = 15;
+    if (!m_trial.timer)
+        m_trial.timer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+            auto *s = static_cast<Server *>(d);
+            if (!s->m_trial.output)
+                return 0;
+            if (--s->m_trial.secondsLeft <= 0) {
+                s->endModeTrial(false);
+                return 0;
+            }
+            s->updateModeTrialMenu();
+            wl_event_source_timer_update(s->m_trial.timer, 1000);
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_trial.timer, 1000);
+    // the question, in the middle of that monitor
+    if (!modeTrialMenu)
+        modeTrialMenu = std::make_unique<Menu>(*this, "Keep this display mode?");
+    Menu &menu = *modeTrialMenu;
+    menu.clear();
+    menu.addAction("Keep", [](Server &s, CmdContext &) { s.endModeTrial(true); });
+    menu.addAction("Revert", [](Server &s, CmdContext &) { s.endModeTrial(false); });
+    updateModeTrialMenu();
+    showMenu(&menu, o->box.x + o->box.width / 2 - 120, o->box.y + o->box.height / 2 - 40);
+    return true;
+}
+
+void Server::updateModeTrialMenu() {
+    if (!modeTrialMenu || modeTrialMenu->items.size() < 2)
+        return;
+    modeTrialMenu->items[0]->label = "Keep " + describeMode(m_trial.mode);
+    modeTrialMenu->items[1]->label = "Revert (" + std::to_string(m_trial.secondsLeft) + " s)";
+    if (modeTrialMenu->visible())
+        modeTrialMenu->render();
+}
+
+void Server::endModeTrial(bool keep) {
+    Output *o = m_trial.output;
+    if (!o)
+        return;
+    m_trial.output = nullptr;
+    if (m_trial.timer)
+        wl_event_source_timer_update(m_trial.timer, 0);
+    // not destroyed: we may be in an action of one of its items
+    if (modeTrialMenu && modeTrialMenu->visible())
+        hideMenus();
+    if (keep) {
+        std::string key = "session.screen0.output." + o->name() + ".mode";
+        if (!config.setWayland(key, formatModeSetting(m_trial.mode)))
+            wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+        return;
+    }
+    if (!o->applyMode(m_trial.previous))
+        wlr_log(WLR_ERROR, "%s: could not go back to %s", o->name().c_str(), describeMode(m_trial.previous).c_str());
+    outputLayoutChanged();
+}
+
+void Server::outputGone(Output *o) {
+    if (m_trial.output == o) {
+        m_trial.output = nullptr;
+        if (m_trial.timer)
+            wl_event_source_timer_update(m_trial.timer, 0);
+        if (modeTrialMenu && modeTrialMenu->visible())
+            hideMenus();
+    }
+}
+
 void Server::loadXresources() {
     // like an X session: the user's resources, then the DPI for the scale
     // (96 per layout pixel; at scale 1 a DPI from ~/.Xresources stays)
@@ -858,7 +949,8 @@ void Server::removeWindow(Window *w) {
         m_autoRaiseTarget = nullptr;
     if (m_lastClick.win == w)
         m_lastClick.win = nullptr;
-    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
+                    modeTrialMenu.get()})
         if (m && m->visible() && m->targetWindow == w)
             hideMenus();
     if (foreignToplevels)
@@ -1416,7 +1508,8 @@ void Server::updateRenderScale() {
 // --- menus -------------------------------------------------------------------------------
 
 Menu *Server::openMenu() const {
-    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
+                    modeTrialMenu.get()})
         if (m && m->visible())
             return m;
     return nullptr;
@@ -1444,7 +1537,8 @@ void Server::showMenu(Menu *m, int x, int y, bool kbd) {
 }
 
 void Server::hideMenus() {
-    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get()})
+    for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
+                    modeTrialMenu.get()})
         if (m && m->visible())
             m->hide();
     keyboardGrab = nullptr;

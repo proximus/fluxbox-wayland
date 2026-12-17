@@ -45,7 +45,8 @@ printf '! mine\nsession.renderer: pixman\n' > $CFG/init-wayland
 $H stop; start pixman
 I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 $H remote RootMenu >/dev/null; sleep 0.3
-I key c; I key Right; I key d; I key Right; I key r; I key Right; I key a; I key Return; sleep 0.5
+# Display: Resolution, Refresh rate, Scale, Renderer
+I key c; I key Right; I key d; I key Right; I key End; I key Right; I key a; I key Return; sleep 0.5
 check "Automatic saved" "$(sed -n 's/^session.renderer:[[:space:]]*//p' $CFG/init-wayland)" auto
 check "the rest of init-wayland is kept" "$(head -1 $CFG/init-wayland)" "! mine"
 I key Escape

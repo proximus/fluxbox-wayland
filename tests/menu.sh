@@ -87,6 +87,10 @@ Configuration/
       60%
       50%
   Display/
+    Resolution/
+      (no modes)
+    Refresh rate/
+      (no modes)
     Scale/
       100%
       125%

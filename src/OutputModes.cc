@@ -4,7 +4,9 @@
 #include "StringUtil.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace fbwl {
 
@@ -58,6 +60,70 @@ std::vector<size_t> modeCandidates(const std::vector<ModeInfo> &modes, ModePolic
     });
     out.insert(out.end(), other.begin(), other.end());
     return out;
+}
+
+bool parseModeSetting(const std::string &s_in, ModeSetting &out) {
+    std::string s = toLower(trim(s_in));
+    int w = 0, h = 0;
+    double hz = 0;
+    char x = 0;
+    int n = 0;
+    if (sscanf(s.c_str(), "%d%c%d%n", &w, &x, &h, &n) < 3 || x != 'x' || w <= 0 || h <= 0)
+        return false;
+    std::string rest = trim(s.substr(n));
+    if (!rest.empty()) {
+        if (rest[0] != '@')
+            return false;
+        rest = trim(rest.substr(1));
+        if (rest.size() > 2 && rest.compare(rest.size() - 2, 2, "hz") == 0)
+            rest = trim(rest.substr(0, rest.size() - 2));
+        char *end = nullptr;
+        hz = strtod(rest.c_str(), &end);
+        if (end == rest.c_str() || *end != '\0' || hz <= 0 || hz > 2000)
+            return false;
+    }
+    out = {w, h, static_cast<int>(hz * 1000 + 0.5)};
+    return true;
+}
+
+std::string formatModeSetting(const ModeInfo &m) {
+    if (m.refresh <= 0) // unknown (nested/headless outputs)
+        return std::to_string(m.width) + "x" + std::to_string(m.height);
+    char buf[64];
+    snprintf(buf, sizeof buf, "%dx%d@%.2f", m.width, m.height, m.refresh / 1000.0);
+    std::string r = buf;
+    while (r.back() == '0')
+        r.pop_back();
+    if (r.back() == '.')
+        r.pop_back();
+    return r;
+}
+
+int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want) {
+    int best = -1;
+    for (size_t i = 0; i < modes.size(); ++i) {
+        const ModeInfo &m = modes[i];
+        if (m.width != want.width || m.height != want.height)
+            continue;
+        if (want.refresh == 0) {
+            if (best < 0 || m.refresh > modes[best].refresh)
+                best = static_cast<int>(i);
+        } else if (std::abs(m.refresh - want.refresh) <= 500 &&
+                   (best < 0 || std::abs(m.refresh - want.refresh) < std::abs(modes[best].refresh - want.refresh))) {
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+std::string refreshLabel(int mhz) {
+    double hz = mhz / 1000.0;
+    char buf[32];
+    if (std::abs(hz - std::lround(hz)) < 0.05)
+        snprintf(buf, sizeof buf, "%ld Hz", std::lround(hz));
+    else
+        snprintf(buf, sizeof buf, "%.2f Hz", hz);
+    return buf;
 }
 
 std::string describeMode(const ModeInfo &m) {

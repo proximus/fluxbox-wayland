@@ -5,6 +5,7 @@
 #include "Config.hh"
 #include "KeysParser.hh"
 #include "Listener.hh"
+#include "OutputModes.hh"
 #include "Theme.hh"
 #include "wlr.hh"
 
@@ -196,6 +197,15 @@ public:
     std::string rcPath() const;     // the init file in use
     void setScale(double s);        // all outputs, applied right away
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
+    // Try a display mode: applied at once, kept when the user says so in
+    // the menu that comes up, else the previous mode is back after 15 s
+    // (a mode the monitor cannot show must not leave a black screen).
+    // Kept modes are saved as session.screen0.output.<name>.mode.
+    bool tryOutputMode(Output *o, const ModeInfo &m);
+    void endModeTrial(bool keep);
+    void outputGone(Output *o);
+    Output *outputByName(const std::string &name) const;
+    std::unique_ptr<Menu> modeTrialMenu;
 
     // --- menus -------------------------------------------------------------------
     void showMenu(Menu *m, int x, int y, bool from_keyboard = false);
@@ -309,6 +319,13 @@ private:
     bool m_cycling = false;                // MRU focus cycling in progress
     bool m_menusStale = false;             // config reloaded while a menu was open
     wl_event_source *m_hiddenFrameTimer = nullptr;
+    struct ModeTrial {
+        Output *output = nullptr;
+        ModeInfo previous, mode;
+        int secondsLeft = 0;
+        wl_event_source *timer = nullptr;
+    } m_trial;
+    void updateModeTrialMenu();
     wlr_scene_tree *m_outline = nullptr;
     wlr_scene_rect *m_outlineRects[4] = {};
     bool m_hiddenFramePending = false;

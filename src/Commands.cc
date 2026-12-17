@@ -357,6 +357,29 @@ const std::map<std::string, Factory> &factories() {
         return [](Server &s, CmdContext &) { s.reconfigure(); };
     };
     f["reloadstyle"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.reloadStyle(); }; };
+    // SetOutputMode [<output>] <WxH[@Hz]>: try a display mode (fluxbox-wayland;
+    // like the menu: kept only when confirmed, else back after 15 s)
+    f["setoutputmode"] = [](const std::string &a) -> Fn {
+        return [a](Server &s, CmdContext &) {
+            auto w = splitWs(a);
+            if (w.empty())
+                return;
+            Output *o = w.size() > 1 ? s.outputByName(w[0]) : (s.outputs.empty() ? nullptr : s.outputs.front());
+            ModeSetting ms;
+            if (!o || !parseModeSetting(w.back(), ms)) {
+                wlr_log(WLR_ERROR, "SetOutputMode %s: unknown output or mode", a.c_str());
+                return;
+            }
+            ModeInfo want{ms.width, ms.height, ms.refresh, false};
+            if (ms.refresh == 0) { // the highest rate of that size
+                std::vector<ModeInfo> infos = o->modeInfos();
+                int idx = findMode(infos, ms);
+                if (idx >= 0)
+                    want = infos[idx];
+            }
+            s.tryOutputMode(o, want);
+        };
+    };
     f["setstyle"] = [](const std::string &a) -> Fn {
         return [a](Server &s, CmdContext &) { s.setStyle(expandPath(a)); };
     };

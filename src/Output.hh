@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Listener.hh"
+#include "OutputModes.hh"
 #include "wlr.hh"
 
 #include <memory>
+#include <vector>
 
 namespace fbwl {
 
@@ -28,6 +30,10 @@ public:
     wlr_scene_rect *lockBlank = nullptr;
 
     void updateBox();
+    // the monitor's modes (list: the wlroots modes in the same order)
+    std::vector<ModeInfo> modeInfos(std::vector<wlr_output_mode *> *list = nullptr) const;
+    ModeInfo currentMode() const;
+    bool applyMode(const ModeInfo &m); // tested, then committed
     std::string name() const { return wlr->name ? wlr->name : ""; }
 
 private:

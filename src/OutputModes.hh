@@ -30,4 +30,18 @@ std::vector<size_t> modeCandidates(const std::vector<ModeInfo> &modes, ModePolic
 
 std::string describeMode(const ModeInfo &m); // "3840x2160 @ 240.000 Hz"
 
+// session.screen0.output.<name>.mode: "3840x2160@240" (the refresh rate in
+// Hz, decimals allowed, may be left out: "3840x2160" is its highest rate).
+struct ModeSetting {
+    int width = 0, height = 0;
+    int refresh = 0; // mHz, 0: the highest
+};
+bool parseModeSetting(const std::string &s, ModeSetting &out);
+std::string formatModeSetting(const ModeInfo &m); // "3840x2160@239.99", "1024x768" without a rate
+// the mode a setting means (refresh within 0.5 Hz), or -1
+int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want);
+
+// "240 Hz", "59.94 Hz": whole numbers when they are within 0.05 Hz
+std::string refreshLabel(int mhz);
+
 } // namespace fbwl

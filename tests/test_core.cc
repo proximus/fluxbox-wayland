@@ -334,6 +334,29 @@ static void testOutputModes() {
     std::vector<ModeInfo> np = {{1920, 1080, 144000, false}, {2560, 1440, 60000, false}, {2560, 1440, 165000, false}};
     CHECK_EQ(describeMode(np[modeCandidates(np, ModePolicy::Highest)[0]]), std::string("2560x1440 @ 165.000 Hz"));
     CHECK(modeCandidates({}, ModePolicy::Highest).empty());
+
+    // session.screen0.output.<name>.mode
+    ModeSetting ms;
+    CHECK(parseModeSetting("3840x2160@240", ms) && ms.width == 3840 && ms.height == 2160 && ms.refresh == 240000);
+    CHECK(parseModeSetting(" 3840x2160 @ 239.99 Hz ", ms) && ms.refresh == 239990);
+    CHECK(parseModeSetting("2560x1440", ms) && ms.refresh == 0);
+    CHECK(!parseModeSetting("3840*2160", ms));
+    CHECK(!parseModeSetting("3840x2160@fast", ms));
+    CHECK(!parseModeSetting("x2160@60", ms));
+    std::vector<ModeInfo> dm = {{3840, 2160, 60000, true}, {3840, 2160, 239990, false},
+                                {3840, 2160, 120000, false}, {2560, 1440, 59951, false}};
+    ModeSetting w240{3840, 2160, 240000}, w120{3840, 2160, 120000}, whi{3840, 2160, 0}, w59{2560, 1440, 59940},
+        wno{1920, 1080, 60000};
+    CHECK_EQ(findMode(dm, w240), 1);   // 239.99 Hz is "240"
+    CHECK_EQ(findMode(dm, w120), 2);
+    CHECK_EQ(findMode(dm, whi), 1);    // no rate: the highest
+    CHECK_EQ(findMode(dm, w59), 3);    // within 0.5 Hz
+    CHECK_EQ(findMode(dm, wno), -1);
+    CHECK_EQ(formatModeSetting(dm[1]), std::string("3840x2160@239.99"));
+    CHECK_EQ(formatModeSetting(dm[0]), std::string("3840x2160@60"));
+    CHECK_EQ(formatModeSetting({1024, 768, 0, false}), std::string("1024x768"));
+    CHECK_EQ(refreshLabel(239990), std::string("240 Hz"));
+    CHECK_EQ(refreshLabel(59940), std::string("59.94 Hz"));
     CHECK(parseModePolicy("Preferred") == ModePolicy::Preferred && parseModePolicy("") == ModePolicy::Highest);
 }
 

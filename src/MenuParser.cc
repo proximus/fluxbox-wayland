@@ -6,6 +6,7 @@
 #include "ClientPattern.hh"
 #include "Menu.hh"
 #include "MenuFile.hh"
+#include "Output.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
@@ -152,12 +153,102 @@ std::unique_ptr<Menu> rendererMenu(Server &s) {
     return m;
 }
 
+// The resolutions of a monitor, and the refresh rates of its current one.
+// A choice is tried (Server::tryOutputMode): kept and saved only when
+// confirmed, else back after 15 s.
+std::unique_ptr<Menu> resolutionMenu(Server &s, const std::string &output) {
+    auto m = std::make_unique<Menu>(s, "Resolution");
+    m->populate = [output](Menu &menu) {
+        Server &s = menu.server;
+        Output *o = s.outputByName(output);
+        std::vector<ModeInfo> modes = o ? o->modeInfos() : std::vector<ModeInfo>{};
+        std::vector<std::pair<int, int>> sizes;
+        for (const ModeInfo &mi : modes)
+            if (std::find(sizes.begin(), sizes.end(), std::pair{mi.width, mi.height}) == sizes.end())
+                sizes.emplace_back(mi.width, mi.height);
+        std::sort(sizes.begin(), sizes.end(), [](auto a, auto b) {
+            return long(a.first) * a.second != long(b.first) * b.second ? long(a.first) * a.second > long(b.first) * b.second
+                                                                        : a.first > b.first;
+        });
+        for (auto [w, h] : sizes) {
+            bool preferred = false;
+            for (const ModeInfo &mi : modes)
+                preferred |= mi.width == w && mi.height == h && mi.preferred;
+            std::string label = std::to_string(w) + "x" + std::to_string(h) + (preferred ? " (native)" : "");
+            int ww = w, hh = h;
+            auto &it = menu.addAction(label, [output, ww, hh](Server &s, CmdContext &) {
+                Output *o = s.outputByName(output);
+                if (!o)
+                    return;
+                std::vector<ModeInfo> infos = o->modeInfos();
+                int idx = findMode(infos, {ww, hh, 0}); // its highest refresh rate
+                if (idx >= 0)
+                    s.tryOutputMode(o, infos[idx]);
+            });
+            it.selected = [&s, output, ww, hh] {
+                Output *o = s.outputByName(output);
+                return o && o->currentMode().width == ww && o->currentMode().height == hh;
+            };
+        }
+        if (menu.items.empty())
+            menu.addNop("(no modes)");
+    };
+    return m;
+}
+
+std::unique_ptr<Menu> refreshMenu(Server &s, const std::string &output) {
+    auto m = std::make_unique<Menu>(s, "Refresh rate");
+    m->populate = [output](Menu &menu) {
+        Server &s = menu.server;
+        Output *o = s.outputByName(output);
+        if (!o) {
+            menu.addNop("(no modes)");
+            return;
+        }
+        ModeInfo cur = o->currentMode();
+        std::vector<ModeInfo> modes;
+        for (const ModeInfo &mi : o->modeInfos())
+            if (mi.width == cur.width && mi.height == cur.height)
+                modes.push_back(mi);
+        std::sort(modes.begin(), modes.end(), [](const ModeInfo &a, const ModeInfo &b) { return a.refresh > b.refresh; });
+        for (const ModeInfo &mi : modes) {
+            ModeInfo want = mi;
+            auto &it = menu.addAction(refreshLabel(mi.refresh), [output, want](Server &s, CmdContext &) {
+                s.tryOutputMode(s.outputByName(output), want);
+            });
+            it.selected = [&s, output, want] {
+                Output *o = s.outputByName(output);
+                return o && std::abs(o->currentMode().refresh - want.refresh) <= 1 &&
+                       o->currentMode().width == want.width && o->currentMode().height == want.height;
+            };
+        }
+        if (menu.items.empty())
+            menu.addNop("(no modes)");
+    };
+    return m;
+}
+
 // Configuration > Display: the monitors and graphics (Wayland only, saved in
-// init-wayland). Later also refresh rate, HDR and VRR.
+// init-wayland). With several monitors their modes are in a submenu each.
 std::unique_ptr<Menu> displayMenu(Server &s) {
     auto m = std::make_unique<Menu>(s, "Display");
-    m->addSubmenu("Scale", scaleMenu(s, "Scale"));
-    m->addSubmenu("Renderer", rendererMenu(s));
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        if (s.outputs.size() == 1) {
+            std::string name = s.outputs.front()->name();
+            menu.addSubmenu("Resolution", resolutionMenu(s, name));
+            menu.addSubmenu("Refresh rate", refreshMenu(s, name));
+        } else {
+            for (Output *o : s.outputs) {
+                auto sub = std::make_unique<Menu>(s, o->name());
+                sub->addSubmenu("Resolution", resolutionMenu(s, o->name()));
+                sub->addSubmenu("Refresh rate", refreshMenu(s, o->name()));
+                menu.addSubmenu(o->name(), std::move(sub));
+            }
+        }
+        menu.addSubmenu("Scale", scaleMenu(s, "Scale"));
+        menu.addSubmenu("Renderer", rendererMenu(s));
+    };
     return m;
 }
 

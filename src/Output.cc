@@ -38,14 +38,33 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     ModePolicy policy = parseModePolicy(policy_env ? policy_env : "highest");
     bool committed = false;
     if (list.empty()) {
-        // nested and headless outputs have no modes
+        // nested and headless outputs have no modes: any size, also the
+        // one from session.screen0.output.<name>.mode
+        ModeSetting want;
+        std::string setting = s.config.scr("output." + std::string(o->name) + ".mode");
+        if (!setting.empty() && parseModeSetting(setting, want))
+            wlr_output_state_set_custom_mode(&st, want.width, want.height, want.refresh ? want.refresh : 60000);
         committed = wlr_output_commit_state(o, &st);
     } else {
         std::string preferred;
         for (const ModeInfo &mi : infos)
             if (mi.preferred)
                 preferred = describeMode(mi);
-        for (size_t idx : modeCandidates(infos, policy)) {
+        // session.screen0.output.<name>.mode from init-wayland comes first
+        std::vector<size_t> cands = modeCandidates(infos, policy);
+        ModeSetting want;
+        std::string setting = s.config.scr("output." + std::string(o->name) + ".mode");
+        if (!setting.empty()) {
+            int idx = parseModeSetting(setting, want) ? findMode(infos, want) : -1;
+            if (idx >= 0) {
+                cands.erase(std::remove(cands.begin(), cands.end(), size_t(idx)), cands.end());
+                cands.insert(cands.begin(), size_t(idx));
+            } else {
+                wlr_log(WLR_ERROR, "%s: session.screen0.output.%s.mode: %s is not a mode of this monitor",
+                        o->name, o->name, setting.c_str());
+            }
+        }
+        for (size_t idx : cands) {
             wlr_output_state_set_mode(&st, list[idx]);
             if (!wlr_output_test_state(o, &st)) {
                 wlr_log(WLR_INFO, "%s: mode %s not usable, trying the next one", o->name,
@@ -81,6 +100,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         server.outputLayoutChanged();
     });
     m_destroy.connect(&o->events.destroy, [this](void *) {
+        server.outputGone(this);
         server.outputs.remove(this);
         delete this;
     });
@@ -94,6 +114,42 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     sceneOutput = wlr_scene_output_create(s.scene, o);
     wlr_scene_output_layout_add_output(s.sceneLayout, lo, sceneOutput);
     updateBox();
+}
+
+std::vector<ModeInfo> Output::modeInfos(std::vector<wlr_output_mode *> *list) const {
+    std::vector<ModeInfo> infos;
+    wlr_output_mode *m;
+    wl_list_for_each(m, &wlr->modes, link) {
+        infos.push_back({m->width, m->height, m->refresh, m->preferred});
+        if (list)
+            list->push_back(m);
+    }
+    return infos;
+}
+
+ModeInfo Output::currentMode() const { return {wlr->width, wlr->height, wlr->refresh, false}; }
+
+bool Output::applyMode(const ModeInfo &want) {
+    std::vector<wlr_output_mode *> list;
+    std::vector<ModeInfo> infos = modeInfos(&list);
+    wlr_output_state st;
+    wlr_output_state_init(&st);
+    if (list.empty()) {
+        // nested and headless outputs: any size
+        wlr_output_state_set_custom_mode(&st, want.width, want.height, want.refresh);
+    } else {
+        int idx = findMode(infos, {want.width, want.height, want.refresh});
+        if (idx < 0) {
+            wlr_output_state_finish(&st);
+            return false;
+        }
+        wlr_output_state_set_mode(&st, list[idx]);
+    }
+    bool ok = wlr_output_test_state(wlr, &st) && wlr_output_commit_state(wlr, &st);
+    wlr_output_state_finish(&st);
+    if (ok)
+        wlr_log(WLR_INFO, "%s: mode %s", wlr->name, describeMode(currentMode()).c_str());
+    return ok;
 }
 
 Output::~Output() {

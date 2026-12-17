@@ -108,6 +108,7 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 |---|---|---|
 | `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
 | `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Display → Scale (see Scaling) |
+| `session.screen0.output.<name>.mode` | | the mode of a monitor, `WIDTHxHEIGHT@HZ` (see Monitors); also Configuration → Display → Resolution / Refresh rate |
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
 
 Example:
@@ -128,6 +129,21 @@ lower rate is tried. The log says which mode was chosen. Set
 `FBWL_OUTPUT_MODE=preferred` (e.g. in `~/.fluxbox/startup-wayland.env`) to use
 the monitor's preferred mode instead; `wlr-randr` or `kanshi` change modes at
 runtime.
+
+Configuration → Display → Resolution and Refresh rate list the monitor's
+modes (with several monitors, a submenu per monitor). A new mode is applied
+at once and a menu asks to keep it: unless "Keep" is chosen within 15
+seconds the previous mode comes back, so a mode the monitor cannot show does
+not leave a black screen. A kept mode is saved in `init-wayland`, e.g.
+
+```
+session.screen0.output.DP-1.mode: 3840x2160@240
+```
+
+and used at the next start (the refresh rate may be left out: the highest
+one of that resolution). `SetOutputMode [<output>] <WxH[@Hz]>` does the same
+from the keys file, e.g. `Control Mod1 F12 :SetOutputMode DP-1 3840x2160@120`.
+Names of the monitors: `fluxbox-remote-wayland _outputs`.
 
 ## Scaling
 
