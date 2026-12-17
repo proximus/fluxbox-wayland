@@ -317,6 +317,7 @@ private:
     } m_lastClick;
 
     std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
+    uint32_t m_keyInBinding = 0;           // the key press being handled by a binding now
     Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
     bool m_menusStale = false;             // config reloaded while a menu was open

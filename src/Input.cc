@@ -437,6 +437,14 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
     uint32_t sym = n > 0 ? xkb_keysym_to_lower(syms[0]) : 0;
     unsigned mods = wlr_keyboard_get_modifiers(k->kb);
 
+    // while a binding (or grab) handles this press, a focus change it makes
+    // must not report this key as held to the new focus (setKeyboardFocus)
+    struct PressGuard {
+        uint32_t &slot;
+        PressGuard(uint32_t &s, uint32_t k) : slot(s) { slot = k; }
+        ~PressGuard() { slot = 0; }
+    } guard(m_keyInBinding, pressed ? xkeycode : 0);
+
     if (keyboardGrab) {
         uint32_t tsym = nt > 0 ? tsyms[0] : sym;
         if (pressed) {

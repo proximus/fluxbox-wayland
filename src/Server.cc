@@ -977,9 +977,20 @@ void Server::setKeyboardFocus(wlr_surface *surface) {
     }
     if (seat->keyboard_state.focused_surface == surface)
         return;
-    if (wlr_keyboard *kb = wlr_seat_get_keyboard(seat))
-        wlr_seat_keyboard_notify_enter(seat, surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
-    else
+    if (wlr_keyboard *kb = wlr_seat_get_keyboard(seat)) {
+        // Tell the new focus which keys are held, but not those whose press
+        // a binding took: their release is swallowed too (onKey), so the
+        // client would see them held forever. Alt+Tab to Steam left Tab
+        // "held"; X11 repeated it and Steam kept moving its focus through
+        // the page (it scrolled down and up by itself until Tab was pressed).
+        std::vector<uint32_t> held;
+        for (size_t i = 0; i < kb->num_keycodes; ++i) {
+            uint32_t x = kb->keycodes[i] + 8; // X keycodes, as in onKey
+            if (x != m_keyInBinding && std::find(m_consumedKeys.begin(), m_consumedKeys.end(), x) == m_consumedKeys.end())
+                held.push_back(kb->keycodes[i]);
+        }
+        wlr_seat_keyboard_notify_enter(seat, surface, held.data(), held.size(), &kb->modifiers);
+    } else
         wlr_seat_keyboard_notify_enter(seat, surface, nullptr, 0, nullptr);
 
     // pointer constraints follow keyboard focus
