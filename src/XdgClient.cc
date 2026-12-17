@@ -159,26 +159,79 @@ public:
     }
     bool wantsDecorations() const override { return !m_clientSide && !m_kdeClientSide; }
 
+    // Inside our frame show only the window part of the main surface, not
+    // a shadow the client draws around it. Not with wlroots' subsurface
+    // clip: a subsurface it hides completely (Firefox keeps one at
+    // -200,-200) never gets the explicit sync release of its buffers in
+    // wlroots 0.19, and Firefox froze waiting for them (on NVIDIA). Only the
+    // main surface is cropped; called after every commit (wlroots resets
+    // the buffer's source box and size on commits).
     void clipToGeometry(bool on) override {
+        wlr_scene_buffer *b = mainBuffer();
+        if (!b)
+            return;
+        b->point_accepts_input = cropPointAcceptsInput;
+        wlr_surface *s = m_top->base->surface;
+        const wlr_box &g = m_top->base->geometry;
+        int sw = s->current.width, sh = s->current.height;
+        bool margin = g.x > 0 || g.y > 0 || sw > g.x + g.width || sh > g.y + g.height;
+        wlr_box full = {0, 0, sw, sh}, c;
+        on = on && margin && g.width > 0 && g.height > 0 && sw > 0 && sh > 0 &&
+             s->current.transform == WL_OUTPUT_TRANSFORM_NORMAL && wlr_box_intersection(&c, &g, &full);
+        wlr_fbox src;
+        wlr_surface_get_buffer_source_box(s, &src);
+        if (!on) {
+            if (m_clipped) { // back to what wlroots shows
+                wlr_scene_node_set_position(&b->node, 0, 0);
+                wlr_scene_buffer_set_source_box(b, &src);
+                wlr_scene_buffer_set_dest_size(b, sw, sh);
+                wlr_scene_buffer_set_opaque_region(b, &s->opaque_region);
+                m_clipped = false;
+            }
+            return;
+        }
+        m_clipped = true;
+        double fx = src.width / sw, fy = src.height / sh;
+        wlr_fbox crop = {src.x + c.x * fx, src.y + c.y * fy, c.width * fx, c.height * fy};
+        wlr_scene_buffer_set_source_box(b, &crop);
+        wlr_scene_buffer_set_dest_size(b, c.width, c.height);
+        wlr_scene_node_set_position(&b->node, c.x, c.y);
+        pixman_region32_t opaque;
+        pixman_region32_init(&opaque);
+        pixman_region32_copy(&opaque, &s->opaque_region);
+        pixman_region32_translate(&opaque, -c.x, -c.y);
+        pixman_region32_intersect_rect(&opaque, &opaque, 0, 0, c.width, c.height);
+        wlr_scene_buffer_set_opaque_region(b, &opaque);
+        pixman_region32_fini(&opaque);
+    }
+
+    // the scene buffer showing the toplevel's own surface
+    wlr_scene_buffer *mainBuffer() const {
         // wlr_scene_xdg_surface_create put the surface tree first in our tree
         if (!tree || wl_list_empty(&tree->children))
-            return;
-        const wlr_box &g = m_top->base->geometry;
-        // only when the client draws outside its window (a shadow): a clip
-        // that hides a subsurface completely makes wlroots 0.19 skip the
-        // explicit sync release of its buffers, and a client waiting for
-        // them freezes (Firefox' helper surface at -200,-200, on NVIDIA)
-        const wlr_surface *s = m_top->base->surface;
-        bool margin = g.x > 0 || g.y > 0 || s->current.width > g.x + g.width || s->current.height > g.y + g.height;
-        on = on && margin && g.width > 0 && g.height > 0;
-        // called for every commit: only touch the scene when it changes
-        if (on == m_clipped && (!on || (g.x == m_clip.x && g.y == m_clip.y && g.width == m_clip.width &&
-                                        g.height == m_clip.height)))
-            return;
-        m_clipped = on;
-        m_clip = g;
+            return nullptr;
         wlr_scene_node *surfaces = wl_container_of(tree->children.next, surfaces, link);
-        wlr_scene_subsurface_tree_set_clip(surfaces, on ? &m_clip : nullptr);
+        if (surfaces->type != WLR_SCENE_NODE_TREE)
+            return nullptr;
+        wlr_scene_node *n;
+        wl_list_for_each(n, &wlr_scene_tree_from_node(surfaces)->children, link) {
+            if (n->type != WLR_SCENE_NODE_BUFFER)
+                continue;
+            wlr_scene_buffer *b = wlr_scene_buffer_from_node(n);
+            wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b);
+            if (ss && ss->surface == m_top->base->surface)
+                return b;
+        }
+        return nullptr;
+    }
+    // input on a cropped main surface: the node starts at the crop
+    static bool cropPointAcceptsInput(wlr_scene_buffer *b, double *sx, double *sy) {
+        wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b);
+        if (!ss)
+            return false;
+        *sx += b->node.x;
+        *sy += b->node.y;
+        return wlr_surface_point_accepts_input(ss->surface, *sx, *sy);
     }
 
     // KDE server-decoration protocol (GTK3, Firefox): an app with its own
@@ -223,7 +276,6 @@ private:
     wlr_xdg_toplevel_decoration_v1 *m_deco = nullptr;
     bool m_clientSide = false, m_kdeClientSide = false;
     bool m_clipped = false;
-    wlr_box m_clip{};
     Listener m_map, m_unmap, m_commit, m_destroy, m_title, m_appid, m_reqMove, m_reqResize, m_reqMax,
         m_reqFull, m_reqMin, m_reqMenu, m_setParent, m_decoDestroy, m_decoMode;
 };
