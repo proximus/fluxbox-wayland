@@ -8,6 +8,7 @@
 #include "Menu.hh"
 #include "ResizeDirection.hh"
 #include "Output.hh"
+#include "ScreenIdle.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
@@ -357,6 +358,13 @@ const std::map<std::string, Factory> &factories() {
         return [](Server &s, CmdContext &) { s.reconfigure(); };
     };
     f["reloadstyle"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.reloadStyle(); }; };
+    // ScreenOff: the monitors off until the next input (fluxbox-wayland)
+    f["screenoff"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) {
+            if (s.screenIdle)
+                s.screenIdle->offNow();
+        };
+    };
     // SetOutputMode [<output>] <WxH[@Hz]>: try a display mode (fluxbox-wayland;
     // like the menu: kept only when confirmed, else back after 15 s)
     f["setoutputmode"] = [](const std::string &a) -> Fn {

@@ -11,6 +11,7 @@
 #include "Menu.hh"
 #include "ResizeDirection.hh"
 #include "Output.hh"
+#include "ScreenIdle.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
@@ -344,6 +345,8 @@ void Server::onNewInput(wlr_input_device *dev) {
         k->key.connect(&wk->events.key, [this, k](void *d) {
             auto *ev = static_cast<wlr_keyboard_key_event *>(d);
             wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+            if (screenIdle)
+                screenIdle->activity();
             if (!onKey(k, ev)) {
                 wlr_seat_set_keyboard(seat, k->kb);
                 wlr_seat_keyboard_notify_key(seat, ev->time_msec, ev->keycode, ev->state);
@@ -473,6 +476,8 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
 
 void Server::onCursorMotion(wlr_pointer_motion_event *ev) {
     wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    if (screenIdle)
+        screenIdle->activity();
     wlr_relative_pointer_manager_v1_send_relative_motion(relativePointer, seat, uint64_t(ev->time_msec) * 1000,
                                                          ev->delta_x, ev->delta_y, ev->unaccel_dx, ev->unaccel_dy);
     // locked pointer constraint: do not move the cursor
@@ -487,6 +492,8 @@ void Server::onCursorMotion(wlr_pointer_motion_event *ev) {
 
 void Server::onCursorMotionAbsolute(wlr_pointer_motion_absolute_event *ev) {
     wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    if (screenIdle)
+        screenIdle->activity();
     wlr_cursor_warp_absolute(cursor, &ev->pointer->base, ev->x, ev->y);
     processCursorMotion(ev->time_msec);
 }
@@ -737,6 +744,8 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
 
 void Server::onCursorButton(wlr_pointer_button_event *ev) {
     wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    if (screenIdle)
+        screenIdle->activity();
     bool pressed = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
     int button = xButton(ev->button);
     double cx = cursor->x, cy = cursor->y;
@@ -1066,6 +1075,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
 
 void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
     wlr_idle_notifier_v1_notify_activity(idleNotifier, seat);
+    if (screenIdle)
+        screenIdle->activity();
     double cx = cursor->x, cy = cursor->y;
     if (locked) {
         wlr_seat_pointer_notify_axis(seat, ev->time_msec, ev->orientation, ev->delta, ev->delta_discrete,

@@ -12,6 +12,7 @@
 #include "LayerShell.hh"
 #include "Menu.hh"
 #include "Output.hh"
+#include "ScreenIdle.hh"
 #include "OutputManagement.hh"
 #include "Remember.hh"
 #include "StringUtil.hh"
@@ -134,6 +135,7 @@ Server::~Server() {
     updateActivationEnvironment(false);
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
+    screenIdle.reset(); // its timer and listeners on idle-inhibit
     if (m_clockTimer)
         wl_event_source_remove(m_clockTimer);
     if (m_hiddenFrameTimer)
@@ -529,6 +531,7 @@ void Server::initProtocols() {
 
     idleNotifier = wlr_idle_notifier_v1_create(display);
     idleInhibit = wlr_idle_inhibit_v1_create(display);
+    screenIdle = std::make_unique<ScreenIdle>(*this);
     pointerConstraints = wlr_pointer_constraints_v1_create(display);
     relativePointer = wlr_relative_pointer_manager_v1_create(display);
     pointerGestures = wlr_pointer_gestures_v1_create(display);
@@ -660,6 +663,8 @@ void Server::loadConfig() {
         m_menusStale = true;
     else
         rebuildMenus();
+    if (screenIdle)
+        screenIdle->reconfigure(); // screenOff, screenOffFullscreen
 
     if (!toolbar)
         toolbar = std::make_unique<Toolbar>(*this);
@@ -803,6 +808,8 @@ void Server::endModeTrial(bool keep) {
 }
 
 void Server::outputGone(Output *o) {
+    if (screenIdle)
+        screenIdle->outputGone(o);
     if (m_trial.output == o) {
         m_trial.output = nullptr;
         if (m_trial.timer)

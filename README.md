@@ -109,6 +109,8 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 | `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
 | `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Display → Scale (see Scaling) |
 | `session.screen0.output.<name>.mode` | | the mode of a monitor, `WIDTHxHEIGHT@HZ` (see Monitors); also Configuration → Display → Resolution / Refresh rate |
+| `session.screen0.screenOff` | `10` | minutes without keyboard or mouse input until the monitors go off (decimals allowed, `0` or `never`: never); also Configuration → Display → Screen off (see OLED monitors) |
+| `session.screen0.screenOffFullscreen` | `120` | minutes a visible fullscreen window (a game) keeps them on without input; `0`: does not, `always` |
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
 
 Example:
@@ -144,6 +146,35 @@ and used at the next start (the refresh rate may be left out: the highest
 one of that resolution). `SetOutputMode [<output>] <WxH[@Hz]>` does the same
 from the keys file, e.g. `Control Mod1 F12 :SetOutputMode DP-1 3840x2160@120`.
 Names of the monitors: `fluxbox-remote-wayland _outputs`.
+
+## OLED monitors (burn-in)
+
+OLED panels age where bright, static content stays on screen for hours:
+the toolbar, titlebars, the wallpaper. On X11 the X server switched the
+monitor off after a while (DPMS); fluxbox-wayland does it itself:
+
+* After `session.screen0.screenOff` minutes (default 10) without keyboard
+  or mouse input the monitors go off; any key, pointer movement or click
+  switches them on again (only the monitors it switched off, not ones
+  turned off with `wlr-randr`). Windows stay where they were.
+* A visible video player that asks to keep the screen on (idle-inhibit:
+  mpv, Firefox, ...) keeps it on; minimized or on another workspace it
+  does not.
+* Games cannot ask for that (X11 programs), so a visible fullscreen window
+  keeps the screen on for up to `session.screen0.screenOffFullscreen`
+  minutes (default 120) without input: spectating or a cutscene does not
+  go dark, a forgotten paused game does after two hours.
+* `ScreenOff` (also Configuration → Display → Screen off → Off now)
+  switches off at once, e.g. `Mod4 l :ScreenOff` in the keys file; input
+  in the next 3 seconds (letting go of the key or the mouse, a small
+  movement) does not switch on again.
+* Clients using ext-idle-notify (swayidle) are told while something keeps
+  the screen on.
+
+Also worth it on an OLED: let the toolbar hide itself (Configuration →
+Toolbar → Auto hide, `session.screen0.toolbar.autoHide: true`), a dark
+style, and the monitor's own protection (pixel shift, panel refresh in
+standby).
 
 ## Scaling
 

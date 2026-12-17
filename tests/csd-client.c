@@ -2,7 +2,10 @@
 // (like the shadow of GTK/Firefox with client side decorations) and sets
 // its window geometry inside it: red margin, green window.
 //
-//   csd-client SECONDS [MARGIN [helper]]
+//   csd-client SECONDS [MARGIN [helper|inhibit]]
+//
+// With "inhibit" it asks the compositor not to switch the screen off while
+// it is visible (idle-inhibit, like a video player).
 //
 // With "helper" it also has a small subsurface at -200,-200, outside its
 // window, that keeps asking for frame callbacks (like Firefox; its drawing
@@ -18,6 +21,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 
+#include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 static struct wl_compositor *compositor;
@@ -27,6 +31,7 @@ static struct wl_surface *surface;
 static struct xdg_surface *xsurface;
 static int margin = 20, want_w = 300, want_h = 200;
 static struct wl_subcompositor *subcompositor;
+static struct zwp_idle_inhibit_manager_v1 *inhibit_manager;
 static struct wl_surface *helper;
 static long helper_frames;
 
@@ -39,6 +44,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         wm_base = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
     else if (!strcmp(iface, wl_subcompositor_interface.name))
         subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
+    else if (!strcmp(iface, zwp_idle_inhibit_manager_v1_interface.name))
+        inhibit_manager = wl_registry_bind(r, name, &zwp_idle_inhibit_manager_v1_interface, 1);
 }
 static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
@@ -119,6 +126,7 @@ int main(int argc, char **argv) {
     if (argc > 2)
         margin = atoi(argv[2]);
     int with_helper = argc > 3 && !strcmp(argv[3], "helper");
+    int with_inhibit = argc > 3 && !strcmp(argv[3], "inhibit");
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy)
         return 1;
@@ -135,6 +143,11 @@ int main(int argc, char **argv) {
     xdg_toplevel_add_listener(top, &top_listener, NULL);
     xdg_toplevel_set_title(top, "csd");
     xdg_toplevel_set_app_id(top, "csd");
+    if (with_inhibit) {
+        if (!inhibit_manager)
+            return 1;
+        zwp_idle_inhibit_manager_v1_create_inhibitor(inhibit_manager, surface);
+    }
     if (with_helper && subcompositor) {
         helper = wl_compositor_create_surface(compositor);
         struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor, helper, surface);

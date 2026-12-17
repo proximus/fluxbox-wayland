@@ -30,6 +30,7 @@ class OutputManagement;
 class Remember;
 class Toolbar;
 class Unmanaged;
+class ScreenIdle;
 class Window;
 struct CmdContext;
 
@@ -127,6 +128,7 @@ public:
     std::unique_ptr<Ipc> ipc;
     std::unique_ptr<OutputManagement> outputMgmt;
     std::unique_ptr<ForeignToplevelManager> foreignToplevels;
+    std::unique_ptr<ScreenIdle> screenIdle; // switches the monitors off when idle
 
     std::list<Output *> outputs;
     std::vector<Window *> windows;   // creation order

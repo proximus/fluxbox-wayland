@@ -99,6 +99,23 @@ Configuration/
       200%
       250%
       300%
+    Screen off/
+      After 5 minutes
+      After 10 minutes
+      After 15 minutes
+      After 30 minutes
+      After 60 minutes
+      Never
+      --
+      A fullscreen window keeps it on:
+        No
+        Up to 1 hour
+        Up to 2 hours
+        Up to 3 hours
+        Up to 4 hours
+        Always
+      --
+      Off now
     Renderer/
       Running: Software
       WLR_RENDERER=pixman decides

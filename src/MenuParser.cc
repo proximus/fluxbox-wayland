@@ -7,6 +7,7 @@
 #include "Menu.hh"
 #include "MenuFile.hh"
 #include "Output.hh"
+#include "ScreenIdle.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
@@ -228,6 +229,44 @@ std::unique_ptr<Menu> refreshMenu(Server &s, const std::string &output) {
     return m;
 }
 
+// Display > Screen off: OLED burn-in protection (ScreenIdle). Saved in
+// init-wayland as session.screen0.screenOff / screenOffFullscreen.
+std::unique_ptr<Menu> screenOffMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Screen off");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto choice = [&](const std::string &label, const char *res, const std::string &value, int64_t ms) {
+            std::string key = std::string("session.screen0.") + res, v = value;
+            auto &it = menu.addAction(label, [key, v](Server &s, CmdContext &) {
+                if (!s.config.setWayland(key, v))
+                    wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+                if (s.screenIdle)
+                    s.screenIdle->reconfigure();
+            });
+            bool fs = std::string(res) == "screenOffFullscreen";
+            it.selected = [&s, ms, fs] {
+                if (!s.screenIdle)
+                    return false;
+                return (fs ? s.screenIdle->settings().fullscreenMs : s.screenIdle->settings().timeoutMs) == ms;
+            };
+            it.closeOnActivate = false;
+        };
+        for (int min : {5, 10, 15, 30, 60})
+            choice("After " + std::to_string(min) + " minutes", "screenOff", std::to_string(min), min * 60000LL);
+        choice("Never", "screenOff", "0", 0);
+        menu.addSeparator();
+        menu.addNop("A fullscreen window keeps it on:");
+        choice("  No", "screenOffFullscreen", "0", 0);
+        for (int h : {1, 2, 3, 4})
+            choice("  Up to " + std::to_string(h) + (h == 1 ? " hour" : " hours"), "screenOffFullscreen",
+                   std::to_string(h * 60), h * 3600000LL);
+        choice("  Always", "screenOffFullscreen", "always", -1);
+        menu.addSeparator();
+        menu.addCommand("Off now", "ScreenOff");
+    };
+    return m;
+}
+
 // Configuration > Display: the monitors and graphics (Wayland only, saved in
 // init-wayland). With several monitors their modes are in a submenu each.
 std::unique_ptr<Menu> displayMenu(Server &s) {
@@ -247,6 +286,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             }
         }
         menu.addSubmenu("Scale", scaleMenu(s, "Scale"));
+        menu.addSubmenu("Screen off", screenOffMenu(s));
         menu.addSubmenu("Renderer", rendererMenu(s));
     };
     return m;

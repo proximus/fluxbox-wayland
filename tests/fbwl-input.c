@@ -240,6 +240,7 @@ int main(int argc, char **argv) {
     void *p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     memcpy(p, km, len);
     munmap(p, len);
+    free(km); // the keymap string from xkbcommon
     zwp_virtual_keyboard_v1_keymap(kbd, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, (uint32_t)len);
     sync_wait(100);
 

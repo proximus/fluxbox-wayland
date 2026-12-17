@@ -7,6 +7,7 @@
 #include "KeyboardConfig.hh"
 #include "KeysParser.hh"
 #include "MenuFile.hh"
+#include "IdlePolicy.hh"
 #include "OutputModes.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
@@ -311,6 +312,55 @@ static void testStringUtil() {
     CHECK_EQ(expandPath("${FBWL_T}y"), std::string("valy"));
 }
 
+static void testIdlePolicy() {
+    CHECK_EQ(parseIdleMinutes("10", 1, false), int64_t(600000));
+    CHECK_EQ(parseIdleMinutes(" 0.5 ", 1, false), int64_t(30000));
+    CHECK_EQ(parseIdleMinutes("never", 1, false), int64_t(0));
+    CHECK_EQ(parseIdleMinutes("0", 1, false), int64_t(0));
+    CHECK_EQ(parseIdleMinutes("always", 7, true), int64_t(-1));
+    CHECK_EQ(parseIdleMinutes("always", 7, false), int64_t(7)); // not for the timeout
+    CHECK_EQ(parseIdleMinutes("-5", 7, false), int64_t(7));
+    CHECK_EQ(parseIdleMinutes("ten", 7, false), int64_t(7));
+    CHECK_EQ(parseIdleMinutes("", 7, false), int64_t(7));
+
+    IdleSettings c;  // 10 min, fullscreen up to 2 h
+    IdleState st;
+    st.idleMs = 0;
+    IdleDecision d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs == 600000);
+    st.idleMs = 599000;
+    d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs == 1000);
+    st.idleMs = 600000;
+    CHECK(idleDecision(c, st).offNow); // idle long enough: off
+    st.inhibited = true;               // a visible video player
+    d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs > 0);
+    IdleSettings shortc;
+    shortc.timeoutMs = 3000;           // polling never later than one timeout
+    CHECK_EQ(idleDecision(shortc, st).recheckMs, int64_t(3000));
+    st.inhibited = false;
+    st.fullscreen = true;              // a game: up to 2 h
+    st.idleMs = 3600000;
+    d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs > 0 && d.recheckMs <= 30000);
+    st.idleMs = 7199000;
+    d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs == 1000);
+    st.idleMs = 7200000;
+    CHECK(idleDecision(c, st).offNow); // a forgotten paused game: off after 2 h
+    c.fullscreenMs = 0;                // fullscreen does not keep it on
+    st.idleMs = 600000;
+    CHECK(idleDecision(c, st).offNow);
+    c.fullscreenMs = -1;               // always
+    st.idleMs = 100000000;
+    CHECK(!idleDecision(c, st).offNow);
+    c.timeoutMs = 0;                   // never
+    st.fullscreen = false;
+    d = idleDecision(c, st);
+    CHECK(!d.offNow && d.recheckMs == 0);
+}
+
 static void testOutputModes() {
     // Gigabyte AORUS FO32U2P on a GeForce RTX 3070 (DP 1.4 + DSC): the
     // monitor marks 3840x2160@60 as preferred although it does 240 Hz
@@ -449,6 +499,7 @@ int main() {
     testResizeDirection();
     testKeyboardConfig();
     testOutputModes();
+    testIdlePolicy();
     testResourceDB();
     testColor();
     testTexture();

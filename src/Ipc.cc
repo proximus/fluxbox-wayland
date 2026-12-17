@@ -139,7 +139,7 @@ std::string Ipc::handle(const std::string &line) {
             wlr_box u = s.usableArea(out);
             o << out->name() << "\t" << out->box.x << "," << out->box.y << "," << out->box.width << "x"
               << out->box.height << "\tscale=" << out->wlr->scale << "\tusable=" << u.x << "," << u.y << ","
-              << u.width << "x" << u.height << "\n";
+              << u.width << "x" << u.height << "\tpower=" << (out->wlr->enabled ? "on" : "off") << "\n";
         }
         return o.str();
     }
