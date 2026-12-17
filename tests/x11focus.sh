@@ -7,6 +7,7 @@ H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 
 $H start >/dev/null; sleep 0.5
 . /tmp/fbwl-headless.env
@@ -22,5 +23,22 @@ echo "     $out"
 n=$(echo "$out" | sed 's/focus-in events: \([0-9]*\).*/\1/')
 check "Chromium-like X11 client: no focus loop (focus-in events in 4 s)" "$([ "${n:-999}" -le 5 ] && echo few || echo "loop: $n")" few
 check "it got focus at all" "$([ "${n:-0}" -ge 1 ] && echo yes || echo no)" yes
+# implicit grab: the window a button was pressed on gets its release, also
+# when another window comes up under the pointer meanwhile (starting a game
+# with Steam's Play button; Steam never saw the release and kept scrolling)
+./$B/tests/x11-animate 7 below > /tmp/fbwl-below.out & BP=$!
+sleep 1.5
+$H remote "MacroCmd {MoveTo 200 150} {ResizeTo 400 300}" >/dev/null; sleep 0.5
+./$B/tests/x11-animate 5.5 above > /tmp/fbwl-above.out & AP2=$!
+sleep 1.5
+$H remote "MacroCmd {MoveTo 200 150} {ResizeTo 400 300}" >/dev/null
+$H remote "NextWindow (title=below)" >/dev/null; sleep 0.5   # "below" on top
+I move 400 300 \; down 1 \; wait 1500 & IP=$!
+sleep 0.8                                      # fbwl-input is up and pressed
+$H remote "NextWindow (title=above)" >/dev/null              # "above" comes up under the pointer
+wait $IP                                       # the virtual pointer goes: release
+wait $AP2 $BP
+check "the pressed window got the release" "$(cat /tmp/fbwl-below.out)" "below presses 1 releases 1"
+check "the window that came up got no half click" "$(cat /tmp/fbwl-above.out)" "above presses 0 releases 0"
 $H stop
 exit $fail

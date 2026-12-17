@@ -233,6 +233,14 @@ options) are not listed. It also has Scale (Wayland only, saved in
 `init-wayland`); `[scale] (label)` puts that submenu anywhere else in
 your menu, e.g. in a Screen submenu (X11 fluxbox skips the tag).
 
+Resizing with the mouse: Wayland applications resize live and the frame
+follows what they have drawn, so no empty frame shows around them. X11
+applications (Steam, games, xterm) are resized like in fluxbox: with
+`session.screen0.opaqueResize: false`, fluxbox' default, an outline shows
+the new size and the window gets it on release (XWayland shows a bigger X11
+window at once, empty until the application has drawn it); with `true` they
+are resized live.
+
 `Restart` re-executes the compositor, but unlike on X11 the open windows do
 not survive it: Wayland applications lose their connection to the
 compositor. `Reconfigure` (or editing the menu, keys or style and choosing

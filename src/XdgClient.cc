@@ -164,7 +164,13 @@ public:
         if (!tree || wl_list_empty(&tree->children))
             return;
         const wlr_box &g = m_top->base->geometry;
-        on = on && g.width > 0 && g.height > 0;
+        // only when the client draws outside its window (a shadow): a clip
+        // that hides a subsurface completely makes wlroots 0.19 skip the
+        // explicit sync release of its buffers, and a client waiting for
+        // them freezes (Firefox' helper surface at -200,-200, on NVIDIA)
+        const wlr_surface *s = m_top->base->surface;
+        bool margin = g.x > 0 || g.y > 0 || s->current.width > g.x + g.width || s->current.height > g.y + g.height;
+        on = on && margin && g.width > 0 && g.height > 0;
         // called for every commit: only touch the scene when it changes
         if (on == m_clipped && (!on || (g.x == m_clip.x && g.y == m_clip.y && g.width == m_clip.width &&
                                         g.height == m_clip.height)))

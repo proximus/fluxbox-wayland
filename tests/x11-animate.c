@@ -1,7 +1,9 @@
 // x11-animate.c - an X11 client that redraws continuously (like Steam's
 // animated UI) for tests of the configure handling while resizing.
 //
-//   x11-animate SECONDS
+//   x11-animate SECONDS [NAME]
+//
+// Prints "NAME presses P releases R" (mouse buttons it got) when done.
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include <stdio.h>
@@ -19,17 +21,21 @@ static double now(void) {
 
 int main(int argc, char **argv) {
     double seconds = argc > 1 ? atof(argv[1]) : 10;
+    const char *name = argc > 2 ? argv[2] : "animate";
+    long presses = 0, releases = 0;
     xcb_connection_t *c = xcb_connect(NULL, NULL);
     if (xcb_connection_has_error(c))
         return 1;
     xcb_screen_t *scr = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
     xcb_window_t win = xcb_generate_id(c);
-    uint32_t vals[] = {scr->black_pixel, XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_EXPOSURE};
+    uint32_t vals[] = {scr->black_pixel, XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_EXPOSURE |
+                                             XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE};
     xcb_create_window(c, XCB_COPY_FROM_PARENT, win, scr->root, 50, 50, 400, 300, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
                       scr->root_visual, XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, vals);
-    xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 7, "animate");
-    xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, 16,
-                        "animate\0animate\0");
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, strlen(name), name);
+    char cls[128];
+    int n = snprintf(cls, sizeof cls, "%s%c%s", name, 0, name);
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, n + 1, cls);
     xcb_gcontext_t gc = xcb_generate_id(c);
     xcb_create_gc(c, gc, win, XCB_GC_FOREGROUND, &scr->white_pixel);
     xcb_map_window(c, win);
@@ -39,6 +45,10 @@ int main(int argc, char **argv) {
     while (now() < end) {
         xcb_generic_event_t *ev;
         while ((ev = xcb_poll_for_event(c))) {
+            if ((ev->response_type & 0x7f) == XCB_BUTTON_PRESS)
+                ++presses;
+            if ((ev->response_type & 0x7f) == XCB_BUTTON_RELEASE)
+                ++releases;
             if ((ev->response_type & 0x7f) == XCB_CONFIGURE_NOTIFY) {
                 xcb_configure_notify_event_t *cn = (xcb_configure_notify_event_t *)ev;
                 w = cn->width;
@@ -57,6 +67,7 @@ int main(int argc, char **argv) {
         ++frame;
         usleep(8000);
     }
+    printf("%s presses %ld releases %ld\n", name, presses, releases);
     xcb_disconnect(c);
     return 0;
 }

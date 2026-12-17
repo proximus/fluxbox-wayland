@@ -7,6 +7,7 @@
 //   fbwl-input drag X1 Y1 X2 Y2 [N]   press at 1, move in steps to 2, release
 //   fbwl-input fastdrag X1 Y1 X2 Y2 STEPS   left drag in STEPS motions 1 ms apart (1000 Hz mouse)
 //   fbwl-input scroll DY         wheel clicks (negative = up)
+//   fbwl-input wait MS           pause (buttons stay pressed until "up" or exit)
 //   fbwl-input key COMBO         e.g. "Mod1+Tab", "Control+Mod1+Right", "Return", "a"
 //   fbwl-input keydown COMBO / keyup COMBO
 //   fbwl-input type TEXT         type plain ascii text
@@ -289,6 +290,9 @@ int main(int argc, char **argv) {
             }
             sync_wait(30);
             button(1, 0);
+        } else if (!strcmp(c, "wait") && i + 1 < argc) {
+            wl_display_roundtrip(dpy);
+            usleep(atoi(argv[++i]) * 1000);
         } else if (!strcmp(c, "scroll") && i + 1 < argc) {
             scroll(atoi(argv[++i]));
         } else if (!strcmp(c, "key") && i + 1 < argc) {

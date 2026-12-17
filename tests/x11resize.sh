@@ -1,6 +1,8 @@
 #!/bin/sh
-# x11resize.sh - resizing a continuously redrawing X11 window (like Steam)
-# must settle: no configure ping-pong after the mouse button is released.
+# x11resize.sh - resizing a continuously redrawing X11 window (like Steam):
+# with fluxbox' default outline resize it gets its size once on release;
+# with opaqueResize it is resized live, paced, and settles (no configure
+# ping-pong after the mouse button is released).
 # Needs a working XWayland (skipped otherwise).
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
@@ -10,7 +12,13 @@ LOG=/tmp/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 
-FBWL_TRACE_X11=1 $H start >/dev/null; sleep 0.5
+geom() { $H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//'; }
+
+# opaqueResize: false (fluxbox' default): an outline while dragging, the
+# X11 window gets the new size once, on release
+CFG=/tmp/fbwl-x11resize; rm -rf $CFG; mkdir -p $CFG
+printf 'session.screen0.opaqueResize: false\n' > $CFG/init
+FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
 . /tmp/fbwl-headless.env
 DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
 export WAYLAND_DISPLAY DISPLAY
@@ -18,6 +26,27 @@ if ! timeout 10 xwininfo -root >/dev/null 2>&1; then
     echo "skip XWayland not usable here"
     $H stop; exit 0
 fi
+./$B/tests/x11-animate 12 & AP=$!
+sleep 2
+$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; sleep 0.5
+G=$(geom); X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
+m=$(wc -l < $LOG)
+I move $((X + W - 6)) $((Y + HH - 3)) \; down 1 \; move $((X + W + 100)) $((Y + HH + 60)) \; \
+  move $((X + W + 200)) $((Y + HH + 120)) \; wait 1500 \; up 1 & IP=$!
+sleep 0.8
+check "outline: the window keeps its size while dragging" "$(geom)" "$G"
+check "outline: no configures while dragging" "$(tail -n +$((m + 1)) $LOG | grep -c "animate: configure")" 0
+wait $IP; sleep 0.5
+check "outline: on release the window has the new size" "$([ "$(geom)" != "$G" ] && echo yes || echo no)" yes
+check "outline: the X11 window got the size once" "$(tail -n +$((m + 1)) $LOG | grep -c "animate: configure")" 1
+kill $AP 2>/dev/null; $H stop
+
+# opaqueResize: true: live, paced
+printf 'session.screen0.opaqueResize: true\n' > $CFG/init
+FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
+. /tmp/fbwl-headless.env
+DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
+export WAYLAND_DISPLAY DISPLAY
 ./$B/tests/x11-animate 25 & AP=$!
 sleep 2
 $H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; sleep 0.5

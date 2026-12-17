@@ -649,9 +649,11 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
             }
         }
         if (m_grab.passToClient && m_pointerFocusSurface) {
-            // implicit grab: keep sending motion to the pressed surface
-            wlr_seat_pointer_notify_motion(seat, time, m_grab.winX + (cx - m_grab.startX),
-                                           m_grab.winY + (cy - m_grab.startY));
+            // implicit grab: keep sending motion to the pressed surface (in
+            // X11 pixels for X11 surfaces, which are shown at 1/xScale)
+            double f = wlr_xwayland_surface_try_from_wlr_surface(m_pointerFocusSurface) ? xScale : 1.0;
+            wlr_seat_pointer_notify_motion(seat, time, m_grab.pressSx + (cx - m_grab.startX) * f,
+                                           m_grab.pressSy + (cy - m_grab.startY) * f);
         }
         return;
     }
@@ -1053,8 +1055,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     m_grab.startY = cy;
     if (fh.part == FramePart::Client && !consumed_client && h.surface) {
         m_grab.passToClient = true;
-        m_grab.winX = static_cast<int>(h.sx); // surface-local press position
-        m_grab.winY = static_cast<int>(h.sy);
+        m_grab.pressSx = h.sx; // surface-local press position
+        m_grab.pressSy = h.sy;
         if (seat->pointer_state.focused_surface != h.surface)
             wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
         m_pointerFocusSurface = h.surface;
@@ -1194,6 +1196,12 @@ void Server::beginResize(Window *w, uint32_t edges) {
     m_grab.winY = w->y;
     m_grab.winW = w->w;
     m_grab.winH = w->h;
+    {
+        Client *ac = w->active();
+        m_grab.outline = ac && ac->kind() == Client::Kind::Xwayland && !config.scrBool("opaqueResize", false);
+        m_grab.pendW = 0;
+        m_grab.pendH = 0;
+    }
     w->resizeEdges = edges;
     w->resizeAnchorX = w->x + w->frameWidth();
     w->resizeAnchorY = w->y + w->frameHeight();
@@ -1234,15 +1242,58 @@ void Server::applyPendingResize() {
             cl->configure(w->x + w->frame->left, w->y + w->frame->top, m_grab.pendW, m_grab.pendH);
         return;
     }
-    // X11 clients cannot be followed (their size is ours): the frame moves
-    // now and the client's last picture is stretched until it has drawn
+    // X11 clients cannot be followed (their size is ours) and XWayland
+    // shows the new size at once, empty until the client has drawn it. Like
+    // fluxbox (opaqueResize: false, its default) show an outline and resize
+    // on release; with opaqueResize the frame moves now and the client's
+    // last picture is stretched until it has drawn.
+    if (m_grab.outline) {
+        wlr_box fb = {m_grab.pendX, m_grab.pendY, w->frame->left + m_grab.pendW + w->frame->right,
+                      w->frame->top + m_grab.pendH + w->frame->bottom};
+        showResizeOutline(&fb);
+        return;
+    }
     w->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
     for (Client *cl : w->clients)
         cl->updateShownSize();
 }
 
+void Server::showResizeOutline(const wlr_box *fb) {
+    if (!fb) {
+        if (m_outline)
+            wlr_scene_node_set_enabled(&m_outline->node, false);
+        return;
+    }
+    if (!m_outline) {
+        m_outline = wlr_scene_tree_create(menuTree);
+        const float white[4] = {0.95f, 0.95f, 0.95f, 0.95f};
+        for (auto &r : m_outlineRects)
+            r = wlr_scene_rect_create(m_outline, 1, 1, white);
+    }
+    const int t = 2;
+    wlr_scene_node_set_enabled(&m_outline->node, true);
+    wlr_scene_node_raise_to_top(&m_outline->node);
+    wlr_scene_node_set_position(&m_outline->node, fb->x, fb->y);
+    int W = std::max(fb->width, 2 * t), H = std::max(fb->height, 2 * t);
+    wlr_scene_rect_set_size(m_outlineRects[0], W, t);                      // top
+    wlr_scene_node_set_position(&m_outlineRects[0]->node, 0, 0);
+    wlr_scene_rect_set_size(m_outlineRects[1], W, t);                      // bottom
+    wlr_scene_node_set_position(&m_outlineRects[1]->node, 0, H - t);
+    wlr_scene_rect_set_size(m_outlineRects[2], t, H - 2 * t);              // left
+    wlr_scene_node_set_position(&m_outlineRects[2]->node, 0, t);
+    wlr_scene_rect_set_size(m_outlineRects[3], t, H - 2 * t);              // right
+    wlr_scene_node_set_position(&m_outlineRects[3]->node, W - t, t);
+}
+
 void Server::endGrab(bool cancel) {
     applyPendingResize();
+    if (m_grab.mode == Grab::Resize && m_grab.outline) {
+        showResizeOutline(nullptr);
+        Window *ow = m_grab.win;
+        bool ok = ow && std::find(windows.begin(), windows.end(), ow) != windows.end();
+        if (ok && !cancel && m_grab.pendW > 0 && m_grab.pendH > 0)
+            ow->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
+    }
     Window *w = m_grab.win;
     if (getenv("FBWL_TRACE_X11") && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize))
         wlr_log(WLR_INFO, "grab: end%s", cancel ? " (cancelled)" : "");

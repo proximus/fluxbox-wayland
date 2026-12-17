@@ -229,6 +229,7 @@ public:
     void beginTabbing(Window *w, Client *c);
     void endGrab(bool cancel = false);
     void applyPendingResize(); // called before outputs render a frame
+    void showResizeOutline(const wlr_box *frame); // nullptr hides it
     void cursorFrameDone(const timespec *now); // an X11 cursor surface we show as a buffer
     // frame callbacks for surfaces of visible windows that are not shown
     // (outside the window or the screen); area: only windows on it, or all
@@ -287,6 +288,8 @@ private:
         // resize geometry waiting for the next output frame
         bool resizePending = false;
         int pendX = 0, pendY = 0, pendW = 0, pendH = 0;
+        bool outline = false; // fluxbox' outline resize: applied on release
+        double pressSx = 0, pressSy = 0; // surface-local press position (Pending, passToClient)
         std::vector<int> pressedButtons;
     } m_grab;
 
@@ -302,6 +305,8 @@ private:
     bool m_cycling = false;                // MRU focus cycling in progress
     bool m_menusStale = false;             // config reloaded while a menu was open
     wl_event_source *m_hiddenFrameTimer = nullptr;
+    wlr_scene_tree *m_outline = nullptr;
+    wlr_scene_rect *m_outlineRects[4] = {};
     bool m_hiddenFramePending = false;
     std::vector<Window *> m_cycleList;
     std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop
