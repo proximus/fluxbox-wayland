@@ -217,13 +217,12 @@ larger, and can be changed: `StartResizing NearestCornerOrEdge 100 40`.
 (`NearestEdge` never resizes from a corner.) The pointer shows what a drag
 will do.
 
-Applications that draw their own titlebar and say so (GTK 3 apps with a
-header bar, through the KDE server-decoration protocol) are not decorated,
-like X11 apps that ask for no decorations; their titlebar has the window
-buttons. Firefox gets the fluxbox titlebar and tabs: the session sets
-`MOZ_GTK_TITLEBAR_DECORATION=system` (set it to `client` in
-`~/.fluxbox/startup-wayland.env` for Firefox' own titlebar). Other
-applications are always decorated by fluxbox.
+All applications get the fluxbox frame. Applications that draw their own
+titlebar (Firefox' tabs in the titlebar, GTK header bars) keep it inside
+the frame, like on X11 fluxbox with gtk3-nocsd; the shadow they draw
+around their window is cut off. (Started with server side decorations,
+`MOZ_GTK_TITLEBAR_DECORATION=system`, Firefox froze now and then on NVIDIA,
+so fluxbox-wayland does not set it.)
 
 The Configuration menu (`[config]`) has fluxbox' Focus Model, Maximize
 Options and Transparency submenus, Workspace Warping, Window Placement and

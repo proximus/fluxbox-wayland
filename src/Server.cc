@@ -366,10 +366,13 @@ bool Server::init(const Options &o) {
     setenv("XDG_CURRENT_DESKTOP", "fluxbox", 0);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     setenv("XDG_SESSION_DESKTOP", "fluxbox", 0);
-    // Firefox draws its own titlebar on Wayland by default; ask it to use
-    // the window manager's decorations (the fluxbox titlebar and tabs), as
-    // on X11. Set it yourself (e.g. to "client") to change that.
-    setenv("MOZ_GTK_TITLEBAR_DECORATION", "system", 0);
+    // Versions from 5363936 to 91fc891 exported this; it stays in the
+    // systemd user environment and GDM gives it to the next session.
+    // Firefox started with server side decorations froze at startup on
+    // NVIDIA (explicit sync), so drop that value (see also
+    // updateActivationEnvironment).
+    if (const char *moz = getenv("MOZ_GTK_TITLEBAR_DECORATION"); moz && strcmp(moz, "system") == 0)
+        unsetenv("MOZ_GTK_TITLEBAR_DECORATION");
 
     // fluxbox-remote socket
     ipc = std::make_unique<Ipc>(*this);
@@ -423,8 +426,6 @@ void Server::initProtocols() {
     });
     kdeDecoMgr = wlr_server_decoration_manager_create(display);
     wlr_server_decoration_manager_set_default_mode(kdeDecoMgr, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
-    m_newKdeDecoration.connect(&kdeDecoMgr->events.new_decoration,
-                               [](void *d) { watchKdeDecoration(static_cast<wlr_server_decoration *>(d)); });
 
     wlr_export_dmabuf_manager_v1_create(display);
     wlr_screencopy_manager_v1_create(display);
@@ -1476,12 +1477,21 @@ void Server::updateActivationEnvironment(bool starting) {
     if (!session)
         return;
     static const char *vars = "WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "
-                              "XDG_SESSION_DESKTOP FLUXBOX_SOCKET MOZ_GTK_TITLEBAR_DECORATION";
+                              "XDG_SESSION_DESKTOP FLUXBOX_SOCKET";
     std::string cmd;
     if (starting) {
         cmd = std::string("if command -v dbus-update-activation-environment >/dev/null; then "
                           "dbus-update-activation-environment --systemd ") + vars +
               "; else systemctl --user import-environment " + vars + "; fi";
+        // Earlier versions exported MOZ_GTK_TITLEBAR_DECORATION=system:
+        // remove it there too (other values are the user's, keep them).
+        if (getenv("MOZ_GTK_TITLEBAR_DECORATION"))
+            cmd += "; command -v dbus-update-activation-environment >/dev/null && "
+                   "dbus-update-activation-environment --systemd MOZ_GTK_TITLEBAR_DECORATION";
+        else
+            cmd += "; systemctl --user unset-environment MOZ_GTK_TITLEBAR_DECORATION; "
+                   "command -v dbus-update-activation-environment >/dev/null && "
+                   "dbus-update-activation-environment MOZ_GTK_TITLEBAR_DECORATION=";
         // a stale XAUTHORITY of an X11 session would confuse X11 clients
         if (!getenv("XAUTHORITY"))
             cmd += "; systemctl --user unset-environment XAUTHORITY";
