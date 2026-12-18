@@ -71,8 +71,11 @@ WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 30 0 inhibit & C3=$!
 sleep 1; $H remote ScreenOff >/dev/null; sleep 0.3
 check "off with an inhibitor client connected" "$(power)" off
 P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
-$H remote Exit >/dev/null; sleep 1.5
-check "Exit while off: the compositor ended" "$(kill -0 $P 2>/dev/null && echo running || echo ended)" ended
+$H remote Exit >/dev/null
+# a slow machine (a CI runner) may need a few seconds; a hang does not end
+for i in $(seq 1 100); do kill -0 $P 2>/dev/null || break; sleep 0.1; done
+echo "     exit took about $((i / 10)).$((i % 10)) s"
+check "Exit while off: the compositor ended (within 10 s)" "$(kill -0 $P 2>/dev/null && echo running || echo ended)" ended
 check "and shut down cleanly" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 kill $C1 $C3 2>/dev/null
 $H stop
