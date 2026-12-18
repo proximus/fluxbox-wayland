@@ -72,10 +72,13 @@ sleep 1; $H remote ScreenOff >/dev/null; sleep 0.3
 check "off with an inhibitor client connected" "$(power)" off
 P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
 $H remote Exit >/dev/null
-# a slow machine (a CI runner) may need a few seconds; a hang does not end
-for i in $(seq 1 100); do kill -0 $P 2>/dev/null || break; sleep 0.1; done
+# a slow machine (a CI runner) may need a few seconds; a hang does not end.
+# A process that ended but was not reaped yet (a zombie: PID 1 of a CI
+# container does not reap) has ended too.
+alive() { kill -0 $1 2>/dev/null && [ "$(ps -o stat= -p $1 2>/dev/null | cut -c1)" != Z ]; }
+for i in $(seq 1 100); do alive $P || break; sleep 0.1; done
 echo "     exit took about $((i / 10)).$((i % 10)) s"
-if kill -0 $P 2>/dev/null; then
+if alive $P; then
     # it hangs: show where (CI runners, not reproducible elsewhere so far)
     echo "     threads of the compositor:"
     for t in /proc/$P/task/*; do echo "       $(cat $t/comm 2>/dev/null) $(cat $t/wchan 2>/dev/null)"; done
@@ -86,7 +89,7 @@ if kill -0 $P 2>/dev/null; then
         timeout 60 gdb -q -p $P -batch -ex "thread apply all bt" 2>&1 | grep -E "^Thread|^#" | head -60 | sed 's/^/       /'
     fi
 fi
-check "Exit while off: the compositor ended (within 10 s)" "$(kill -0 $P 2>/dev/null && echo running || echo ended)" ended
+check "Exit while off: the compositor ended (within 10 s)" "$(alive $P && echo running || echo ended)" ended
 check "and shut down cleanly" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 kill $C1 $C3 2>/dev/null
 $H stop

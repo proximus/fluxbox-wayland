@@ -55,7 +55,12 @@ $H run "foot -T three"; sleep 1.5   # windows were closed by the HUP restart
 I key Mod1+F4; sleep 0.5
 $H remote _windows | wc -l
 I key Control+Mod1+Delete; sleep 1.5
-pgrep -f "/fluxbox-wayland -d" >/dev/null && echo "STILL RUNNING after Exit" || echo "exited cleanly"
+# (a zombie, not reaped yet by PID 1 of a CI container, has exited)
+running=0
+for p in $(pgrep -f "/fluxbox-wayland -d"); do
+    [ "$(ps -o stat= -p $p 2>/dev/null | cut -c1)" = Z ] || running=1
+done
+[ $running = 1 ] && echo "STILL RUNNING after Exit" || echo "exited cleanly"
 grep -E "Assertion|Aborted|Segmentation" /tmp/fbwl-headless.log && echo "SHUTDOWN CRASHED"
 grep -cE "AddressSanitizer|runtime error|LeakSanitizer" /tmp/fbwl-headless.log
 grep -E -A12 "AddressSanitizer|runtime error" /tmp/fbwl-headless.log | head -40

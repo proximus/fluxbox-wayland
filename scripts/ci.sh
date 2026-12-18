@@ -41,7 +41,8 @@ echo "== unit tests"
 for t in tests/*.sh; do
     out=$(timeout 300 sh "$t" 2>&1) || true
     ok=$(echo "$out" | grep -c '^ok' || true)
-    bad=$(echo "$out" | grep -c '^FAIL' || true)
+    # FAIL lines, and what lifecycle.sh reports in words
+    bad=$(echo "$out" | grep -cE '^FAIL|STILL RUNNING|COMPOSITOR DIED|SHUTDOWN CRASHED|INHERITED' || true)
     skip=$(echo "$out" | grep -c '^skip' || true)
     echo "== $t: $ok ok, $bad failed, $skip skipped"
     if [ "$bad" -gt 0 ]; then

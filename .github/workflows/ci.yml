@@ -11,7 +11,11 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    # --init: an init process as PID 1 that reaps ended processes (the
+    # tests start the compositor detached), like systemd on a machine
+    container:
+      image: ubuntu:26.04
+      options: --init
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
