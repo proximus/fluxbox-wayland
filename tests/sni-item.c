@@ -113,7 +113,8 @@ static const sd_bus_vtable item_vtable_noactivate[] = {
     SD_BUS_VTABLE_END,
 };
 
-// --- dbusmenu: First, ---, Toggle (checked), More > Inner, Hidden, Disabled
+// --- dbusmenu: ---, First, ---, Toggle (checked), More > Inner, ---, Hidden,
+// ---, Disabled, --- (shown: First, ---, Toggle, More > Inner, ---, Disabled)
 
 static int add_props(sd_bus_message *r, const char *label, const char *type, int toggle, int visible, int enabled,
                      int submenu) {
@@ -163,6 +164,7 @@ static int method_layout(sd_bus_message *m, void *userdata, sd_bus_error *err) {
     k = k < 0 ? k : sd_bus_message_append(r, "i", 0);
     k = k < 0 ? k : add_props(r, NULL, NULL, -1, 1, 1, 1);
     k = k < 0 ? k : sd_bus_message_open_container(r, 'a', "v");
+    k = k < 0 ? k : leaf(r, 11, NULL, "separator", -1, 1, 1);
     k = k < 0 ? k : leaf(r, 1, "_First", NULL, -1, 1, 1);
     k = k < 0 ? k : leaf(r, 2, NULL, "separator", -1, 1, 1);
     k = k < 0 ? k : leaf(r, 3, "Toggle", NULL, 1, 1, 1);
@@ -173,8 +175,11 @@ static int method_layout(sd_bus_message *m, void *userdata, sd_bus_error *err) {
     k = k < 0 ? k : leaf(r, 5, "Inner", NULL, -1, 1, 1);
     k = k < 0 ? k : sd_bus_message_close_container(r);
     k = k < 0 ? k : end_child(r);
+    k = k < 0 ? k : leaf(r, 8, NULL, "separator", -1, 1, 1);
     k = k < 0 ? k : leaf(r, 6, "Hidden", NULL, -1, 0, 1);
+    k = k < 0 ? k : leaf(r, 9, NULL, "separator", -1, 1, 1);
     k = k < 0 ? k : leaf(r, 7, "Disabled", NULL, -1, 1, 0);
+    k = k < 0 ? k : leaf(r, 10, NULL, "separator", -1, 1, 1);
     k = k < 0 ? k : sd_bus_message_close_container(r);
     k = k < 0 ? k : sd_bus_message_close_container(r);
     if (k >= 0)

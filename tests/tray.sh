@@ -40,13 +40,15 @@ check "the wheel: Scroll (down = -120, like KDE)" "$(grep -c '^Scroll -120 verti
 
 I move $CX $CY \; click 3; sleep 0.8
 check "right click: its menu" "$($H remote _menu)" open
+# (the item has separators at the top and end and two around a hidden entry)
 want='First
 --
 Toggle [x]
 More/
   Inner
+--
 Disabled (disabled)'
-check "the dbusmenu as a fluxbox menu (labels, separator, check mark, submenu, hidden, disabled)" \
+check "the dbusmenu as a fluxbox menu (labels, separators like GTK, check mark, submenu, hidden, disabled)" \
       "$($H remote _traymenu)" "$want"
 check "AboutToShow before" "$(grep -c '^AboutToShow 0' $CFG/item1.log)" 1
 I key m \; key Right \; key Return; sleep 0.5      # More > Inner

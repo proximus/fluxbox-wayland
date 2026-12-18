@@ -733,11 +733,17 @@ void Tray::showLayout(Item &it, sd_bus_message *m, int x, int y) {
     std::function<std::unique_ptr<Menu>(const MenuNode &, const std::string &)> build =
         [&](const MenuNode &node, const std::string &title) {
             auto menu = std::make_unique<Menu>(m_server, title);
+            auto lastIsSeparator = [&] {
+                return menu->items.empty() || menu->items.back()->kind == MenuItem::Kind::Separator;
+            };
             for (const MenuNode &c : node.children) {
                 if (!c.visible)
                     continue;
                 if (c.type == "separator") {
-                    menu->addSeparator();
+                    // like GTK and Qt: none at the top, never two in a row
+                    // (hidden entries between them)
+                    if (!lastIsSeparator())
+                        menu->addSeparator();
                     continue;
                 }
                 std::string label = menuLabel(c.label);
@@ -756,6 +762,8 @@ void Tray::showLayout(Item &it, sd_bus_message *m, int x, int y) {
                     mi.selected = [on] { return on; };
                 }
             }
+            while (!menu->items.empty() && menu->items.back()->kind == MenuItem::Kind::Separator)
+                menu->items.pop_back(); // none at the end
             if (menu->items.empty())
                 menu->addNop("(empty)");
             return menu;
