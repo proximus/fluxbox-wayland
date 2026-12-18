@@ -36,4 +36,20 @@ start
 check "a folder with pictures: random pick" "$(grep -c "background: random from $CFG/pics" $LOG)" 1
 check "no fallback then" "$(grep -c "background: $P\$" $LOG)" 0
 $H stop
+
+# the random pick stays while the background is drawn again (a style
+# reload, a mode or scale change, the monitor coming back after a console
+# switch); rootCommand runs at startup, a new session picks anew
+for i in 2 3 4 5 6 7 8 9; do cp "$P" $CFG/pics/p$i.png; done
+start
+picks() { grep -c "background: HEADLESS-1 shows $CFG/pics/" $LOG; }
+check "one pick at the start" "$(picks)" 1
+for i in 1 2 3 4 5; do $H remote ReloadStyle >/dev/null; sleep 0.2; done
+check "redrawing keeps the picture" "$(picks)" 1
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "and Reconfigure too" "$(picks)" 1
+$H stop
+start
+check "a new start: a new pick" "$(picks)" 1
+$H stop
 exit $fail

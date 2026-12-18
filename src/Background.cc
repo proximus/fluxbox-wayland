@@ -206,6 +206,7 @@ bool Background::setRandom(const std::string &dir, FillMode mode) {
     m_randomDir = dir;
     m_mode = mode;
     m_randomPerOutput = true;
+    m_randomPick.clear(); // a new pick for each monitor
     m_path = dir;
     render();
     return true;
@@ -275,8 +276,14 @@ void Background::render(Output *o) {
         return;
     const BackgroundTheme &bg = m_server.theme.background;
     std::string path = m_path;
-    if (m_randomPerOutput)
-        path = randomImage(m_randomDir);
+    if (m_randomPerOutput) {
+        std::string &pick = m_randomPick[o->name()];
+        if (pick.empty() || !fileExists(pick)) { // new monitor, or the file is gone
+            pick = randomImage(m_randomDir);
+            wlr_log(WLR_INFO, "background: %s shows %s", o->name().c_str(), pick.c_str());
+        }
+        path = pick;
+    }
     double scale = o->wlr->scale;
     if (!path.empty()) {
         int pw = static_cast<int>(o->box.width * scale), ph = static_cast<int>(o->box.height * scale);

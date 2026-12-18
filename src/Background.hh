@@ -9,6 +9,7 @@
 
 #include "Image.hh"
 
+#include <map>
 #include <string>
 
 namespace fbwl {
@@ -40,6 +41,10 @@ private:
     FillMode m_mode = FillMode::Fill;
     bool m_randomPerOutput = false;
     std::string m_randomDir;
+    // the picture picked for each monitor (by name), kept until the
+    // command runs again: redrawing (a mode or scale change, the monitor
+    // coming back after a console switch) shows the same one, like X11
+    std::map<std::string, std::string> m_randomPick;
     bool m_noPictures = false;
 };
 
