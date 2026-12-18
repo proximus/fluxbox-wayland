@@ -31,6 +31,7 @@ class Remember;
 class Toolbar;
 class Unmanaged;
 class ScreenIdle;
+class Tray;
 class Window;
 struct CmdContext;
 
@@ -129,6 +130,9 @@ public:
     std::unique_ptr<OutputManagement> outputMgmt;
     std::unique_ptr<ForeignToplevelManager> foreignToplevels;
     std::unique_ptr<ScreenIdle> screenIdle; // switches the monitors off when idle
+    std::unique_ptr<Tray> tray;             // the system tray (toolbar systemtray tool)
+    std::unique_ptr<Menu> trayMenu;         // the open menu of a tray item
+    void showTrayMenu(std::unique_ptr<Menu> m, int x, int y);
 
     std::list<Output *> outputs;
     std::vector<Window *> windows;   // creation order

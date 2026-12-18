@@ -7,6 +7,7 @@
 #include "KeyboardConfig.hh"
 #include "KeysParser.hh"
 #include "MenuFile.hh"
+#include "IconTheme.hh"
 #include "IdlePolicy.hh"
 #include "OutputModes.hh"
 #include "ResizeDirection.hh"
@@ -312,6 +313,58 @@ static void testStringUtil() {
     CHECK_EQ(expandPath("${FBWL_T}y"), std::string("valy"));
 }
 
+static void testIconTheme() {
+    // a small icon theme tree in /tmp: "mytheme" inherits "parent", then hicolor
+    std::string b = "/tmp/fbwl-icontest";
+    if (system(("rm -rf " + b + " && mkdir -p " + b + "/icons/mytheme/16x16/apps " + b + "/icons/mytheme/48x48/apps " +
+            b + "/icons/mytheme/scalable/apps " + b + "/icons/parent/22x22/status " + b +
+            "/icons/hicolor/32x32/apps " + b + "/app/hicolor/24x24/apps " + b + "/flat")
+                   .c_str()) != 0)
+        return;
+    auto write = [](const std::string &p, const std::string &text) {
+        FILE *f = fopen(p.c_str(), "w");
+        if (f) {
+            fputs(text.c_str(), f);
+            fclose(f);
+        }
+    };
+    write(b + "/icons/mytheme/index.theme",
+          "[Icon Theme]\nName=My\nInherits=parent\nDirectories=16x16/apps,48x48/apps,scalable/apps\n"
+          "[16x16/apps]\nSize=16\nType=Fixed\n[48x48/apps]\nSize=48\nType=Fixed\n"
+          "[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n");
+    write(b + "/icons/parent/index.theme", "[Icon Theme]\nDirectories=22x22/status\n[22x22/status]\nSize=22\n");
+    write(b + "/icons/hicolor/index.theme", "[Icon Theme]\nDirectories=32x32/apps\n[32x32/apps]\nSize=32\nType=Fixed\n");
+    write(b + "/app/hicolor/index.theme", "[Icon Theme]\nDirectories=24x24/apps\n[24x24/apps]\nSize=24\nType=Fixed\n");
+    for (const char *f : {"/icons/mytheme/scalable/apps/audio-volume-high-symbolic.svg",
+                          "/icons/mytheme/scalable/apps/network-wireless.svg",
+                          "/icons/mytheme/16x16/apps/net.png", "/icons/mytheme/48x48/apps/net.png",
+                          "/icons/mytheme/scalable/apps/vol.svg", "/icons/parent/22x22/status/bt.png",
+                          "/icons/hicolor/32x32/apps/term.png", "/app/hicolor/24x24/apps/own.png", "/flat/flat.png"})
+        write(b + f, "x");
+    std::vector<std::string> bases = {b + "/icons"};
+    CHECK_EQ(findIcon("net", 16, 1, "mytheme", {}, bases), b + "/icons/mytheme/16x16/apps/net.png");
+    CHECK_EQ(findIcon("net", 44, 1, "mytheme", {}, bases), b + "/icons/mytheme/48x48/apps/net.png"); // closest
+    CHECK_EQ(findIcon("vol", 24, 1, "mytheme", {}, bases), b + "/icons/mytheme/scalable/apps/vol.svg");
+    CHECK_EQ(findIcon("bt", 22, 1, "mytheme", {}, bases), b + "/icons/parent/22x22/status/bt.png");    // inherited
+    CHECK_EQ(findIcon("term", 24, 1, "mytheme", {}, bases), b + "/icons/hicolor/32x32/apps/term.png"); // hicolor
+    CHECK_EQ(findIcon("own", 24, 1, "mytheme", {b + "/app"}, bases), b + "/app/hicolor/24x24/apps/own.png");
+    CHECK_EQ(findIcon("flat", 24, 1, "mytheme", {b + "/flat"}, bases), b + "/flat/flat.png");          // IconThemePath
+    CHECK_EQ(findIcon("missing", 24, 1, "mytheme", {}, bases), std::string());
+    CHECK_EQ(findIcon(b + "/flat/flat.png", 24, 1, "", {}, bases), b + "/flat/flat.png");                // a path
+    CHECK_EQ(findIcon("net", 16, 1, "nosuchtheme", {}, bases), std::string());                          // hicolor only
+    // GTK's fallbacks: -symbolic, then the generic names
+    CHECK_EQ(findIconWithFallbacks("audio-volume-high", 24, 1, "mytheme", {}, bases),
+             b + "/icons/mytheme/scalable/apps/audio-volume-high-symbolic.svg");
+    CHECK_EQ(findIconWithFallbacks("network-wireless-signal-ok", 24, 1, "mytheme", {}, bases),
+             b + "/icons/mytheme/scalable/apps/network-wireless.svg");
+    CHECK_EQ(findIconWithFallbacks("network-wireless-symbolic", 24, 1, "mytheme", {}, bases),
+             b + "/icons/mytheme/scalable/apps/network-wireless.svg"); // no symbolic one: the normal
+    CHECK_EQ(findIconWithFallbacks("nothing-at-all", 24, 1, "mytheme", {}, bases), std::string());
+    CHECK(isSymbolicIcon("/x/audio-volume-high-symbolic.svg") && !isSymbolicIcon("/x/net.png"));
+    if (system(("rm -rf " + b).c_str()) != 0) {
+    }
+}
+
 static void testIdlePolicy() {
     CHECK_EQ(parseIdleMinutes("10", 1, false), int64_t(600000));
     CHECK_EQ(parseIdleMinutes(" 0.5 ", 1, false), int64_t(30000));
@@ -500,6 +553,7 @@ int main() {
     testKeyboardConfig();
     testOutputModes();
     testIdlePolicy();
+    testIconTheme();
     testResourceDB();
     testColor();
     testTexture();

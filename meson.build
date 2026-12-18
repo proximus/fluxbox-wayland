@@ -33,6 +33,8 @@ xcb_icccm = dependency('xcb-icccm')
 libinput  = dependency('libinput')
 libdrm    = dependency('libdrm').partial_dependency(compile_args: true, includes: true)
 threads   = dependency('threads')
+libsystemd = dependency('libsystemd') # sd-bus: the system tray (StatusNotifierItem)
+gio       = dependency('gio-2.0')    # the icon theme setting (GSettings)
 
 subdir('protocol')
 
@@ -61,6 +63,7 @@ srcs = files(
   'src/OutputManagement.cc',
   'src/ForeignToplevel.cc',
   'src/ScreenIdle.cc',
+  'src/Tray.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -82,6 +85,7 @@ core_srcs = files(
   'src/KeyboardConfig.cc',
   'src/ResizeDirection.cc',
   'src/IdlePolicy.cc',
+  'src/IconTheme.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]
@@ -91,7 +95,7 @@ core_dep = declare_dependency(link_with: core, dependencies: core_deps,
 
 executable('fluxbox-wayland', srcs,
   dependencies: [core_dep, wlroots, wayland_s, xkbcommon, pixman, cairo, pango,
-                 gdkpixbuf, xcb, xcb_icccm, libdrm, libinput, threads, protocol_dep],
+                 gdkpixbuf, xcb, xcb_icccm, libdrm, libinput, threads, libsystemd, gio, protocol_dep],
   install: true,
 )
 

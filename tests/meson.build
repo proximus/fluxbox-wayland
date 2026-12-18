@@ -41,3 +41,5 @@ foreach xml : ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml']
 endforeach
 executable('csd-client', 'csd-client.c', xdg_client_protos, dependencies: [wayland_c])
 executable('x11-pointer', 'x11-pointer.c', dependencies: [xcb])
+# a StatusNotifierItem with a dbusmenu for tests/tray.sh
+executable('sni-item', 'sni-item.c', dependencies: [libsystemd])

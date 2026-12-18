@@ -147,6 +147,29 @@ one of that resolution). `SetOutputMode [<output>] <WxH[@Hz]>` does the same
 from the keys file, e.g. `Control Mod1 F12 :SetOutputMode DP-1 3840x2160@120`.
 Names of the monitors: `fluxbox-remote-wayland _outputs`.
 
+## System tray
+
+The toolbar's `systemtray` tool (in fluxbox' default `toolbar.tools`) shows
+tray icons of applications using StatusNotifierItem, the D-Bus tray of KDE,
+AppIndicator/Ayatana, Qt, Electron and most current applications:
+fluxbox-wayland is the `org.kde.StatusNotifierWatcher` on the session bus
+(or a host of another program's watcher).
+
+* Left click activates the application (or shows its menu when it has no
+  other action, like AppIndicator programs), the middle click is its
+  secondary action, the right click shows its menu as a fluxbox menu, the
+  wheel goes to the application (volume controls); clicks and the wheel on
+  an icon are not `OnToolbar` bindings.
+* Icons come from the icon theme (GNOME's `icon-theme` setting, GTK's
+  `settings.ini`, or `session.iconTheme` in `init-wayland`) like in GTK:
+  `-symbolic` icons in the toolbar's text colour, generic names as
+  fallbacks; or as pixels from the application.
+* XEmbed tray icons of X11 programs are not shown: run tray programs in
+  their StatusNotifierItem mode, e.g. `nm-applet --indicator`
+  (blueman-applet, solaar, flameshot and AppIndicator programs use it on
+  their own).
+* `fluxbox-remote-wayland _tray` lists the items.
+
 ## OLED monitors (burn-in)
 
 OLED panels age where bright, static content stays on screen for hours:

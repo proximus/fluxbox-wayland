@@ -13,6 +13,7 @@
 #include "Menu.hh"
 #include "Output.hh"
 #include "ScreenIdle.hh"
+#include "Tray.hh"
 #include "OutputManagement.hh"
 #include "Remember.hh"
 #include "StringUtil.hh"
@@ -136,6 +137,7 @@ Server::~Server() {
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
     screenIdle.reset(); // its timer and listeners on idle-inhibit
+    tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
         wl_event_source_remove(m_clockTimer);
     if (m_hiddenFrameTimer)
@@ -166,6 +168,7 @@ Server::~Server() {
     clientMenu.reset();
     customMenu.reset();
     modeTrialMenu.reset();
+    trayMenu.reset();
     m_oneShotCommands.clear();
     keys.reset();
     toolbar.reset();
@@ -670,6 +673,9 @@ void Server::loadConfig() {
         toolbar = std::make_unique<Toolbar>(*this);
     else
         toolbar->reconfigure();
+    // the system tray, when the toolbar shows it (fluxbox' default tools do)
+    if (!tray && toLower(config.scr("toolbar.tools", "systemtray")).find("systemtray") != std::string::npos)
+        tray = std::make_unique<Tray>(*this);
 
     if (!background)
         background = std::make_unique<Background>(*this);
@@ -727,6 +733,13 @@ void Server::setScale(double s) {
         wlr_output_state_finish(&st);
     }
     outputLayoutChanged();
+}
+
+void Server::showTrayMenu(std::unique_ptr<Menu> m, int x, int y) {
+    // the reply to an asynchronous call: not inside an item of the old menu
+    hideMenus();
+    trayMenu = std::move(m);
+    showMenu(trayMenu.get(), x, y);
 }
 
 Output *Server::outputByName(const std::string &name) const {
@@ -957,7 +970,7 @@ void Server::removeWindow(Window *w) {
     if (m_lastClick.win == w)
         m_lastClick.win = nullptr;
     for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
-                    modeTrialMenu.get()})
+                    modeTrialMenu.get(), trayMenu.get()})
         if (m && m->visible() && m->targetWindow == w)
             hideMenus();
     if (foreignToplevels)
@@ -1527,7 +1540,7 @@ void Server::updateRenderScale() {
 
 Menu *Server::openMenu() const {
     for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
-                    modeTrialMenu.get()})
+                    modeTrialMenu.get(), trayMenu.get()})
         if (m && m->visible())
             return m;
     return nullptr;
@@ -1556,7 +1569,7 @@ void Server::showMenu(Menu *m, int x, int y, bool kbd) {
 
 void Server::hideMenus() {
     for (Menu *m : {rootMenu.get(), windowMenu.get(), workspaceMenu.get(), clientMenu.get(), customMenu.get(),
-                    modeTrialMenu.get()})
+                    modeTrialMenu.get(), trayMenu.get()})
         if (m && m->visible())
             m->hide();
     keyboardGrab = nullptr;

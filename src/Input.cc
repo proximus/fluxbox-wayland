@@ -12,6 +12,7 @@
 #include "ResizeDirection.hh"
 #include "Output.hh"
 #include "ScreenIdle.hh"
+#include "Tray.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
@@ -960,7 +961,9 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
                     ev->time_msec - m_lastClick.time < dbl;
         m_lastClick = {ev->time_msec, button, CTX_TOOLBAR, nullptr};
         unsigned matched = 0;
-        if (!runBinding(ctxs, iw, nullptr, 0, matched, is_double))
+        // a system tray icon gets its clicks before OnToolbar bindings
+        bool tray_icon = toolbar->trayItemAt(cx, cy) != nullptr;
+        if (tray_icon || !runBinding(ctxs, iw, nullptr, 0, matched, is_double))
             toolbar->button(cx, cy, button, true);
         m_grab = Grab{};
         m_grab.mode = Grab::Pending;
@@ -1110,6 +1113,17 @@ void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
         if (Menu *under = m->menuAt(cx, cy)) {
             for (int i = 0; i < std::abs(steps); ++i)
                 under->handleKey(steps < 0 ? XKB_KEY_Up : XKB_KEY_Down);
+            return;
+        }
+    }
+
+    // the wheel over a system tray icon goes to its application (volume,
+    // ...), not to OnToolbar bindings
+    if (tray && toolbarOnTop(*this, cx, cy)) {
+        if (Tray::Item *item = toolbar->trayItemAt(cx, cy)) {
+            // like KDE's tray: 120 per wheel step, positive up (or left)
+            if (steps != 0)
+                tray->scroll(*item, -steps * 120, ev->orientation != WL_POINTER_AXIS_VERTICAL_SCROLL);
             return;
         }
     }

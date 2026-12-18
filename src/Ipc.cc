@@ -3,7 +3,9 @@
 #include "Ipc.hh"
 #include "Client.hh"
 #include "Menu.hh"
+#include "Toolbar.hh"
 #include "Output.hh"
+#include "Tray.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Window.hh"
@@ -200,6 +202,39 @@ std::string Ipc::handle(const std::string &line) {
         if (s.rootMenu)
             dump(*s.rootMenu, 0);
         return os.str();
+    }
+    if (cmd == "_traymenu") {
+        // the open (or last) menu of a tray item, like _menutree
+        if (!s.trayMenu)
+            return std::string();
+        std::ostringstream os;
+        std::function<void(const Menu &, int)> dump = [&](const Menu &m, int depth) {
+            for (const auto &it : m.items) {
+                os << std::string(depth * 2, ' ');
+                switch (it->kind) {
+                case MenuItem::Kind::Separator: os << "--\n"; break;
+                case MenuItem::Kind::Submenu:
+                    os << it->label << "/\n";
+                    if (it->submenu)
+                        dump(*it->submenu, depth + 1);
+                    break;
+                default:
+                    os << it->label << (it->enabled ? "" : " (disabled)") << (it->selected && it->selected() ? " [x]" : "")
+                       << "\n";
+                    break;
+                }
+            }
+        };
+        dump(*s.trayMenu, 0);
+        return os.str();
+    }
+    if (cmd == "_trayicons") {
+        // _trayicons: the visible tray icons in the toolbar, key and x,y,WxH
+        return s.toolbar ? s.toolbar->describeTrayIcons() : std::string();
+    }
+    if (cmd == "_tray") {
+        // _tray: the system tray items: key, id, status, icon, menu
+        return s.tray ? s.tray->describe() : std::string();
     }
     if (cmd == "_menu") {
         Menu *m = s.openMenu();

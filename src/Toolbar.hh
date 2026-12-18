@@ -5,6 +5,7 @@
 #include "ClientPattern.hh"
 #include "SceneImage.hh"
 #include "Server.hh"
+#include "Tray.hh"
 
 #include <memory>
 #include <string>
@@ -39,6 +40,8 @@ public:
     void motion(double lx, double ly);
     void leave();
     Window *windowAt(double lx, double ly) const; // iconbar button under the pointer
+    Tray::Item *trayItemAt(double lx, double ly) const; // system tray icon under the pointer
+    std::string describeTrayIcons() const;               // for the _trayicons query
 
     NodeTag tag;
     wlr_scene_tree *tree = nullptr;

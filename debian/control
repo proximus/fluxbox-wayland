@@ -19,6 +19,8 @@ Build-Depends:
  libgdk-pixbuf-2.0-dev,
  libxcb1-dev,
  libxcb-icccm4-dev,
+ libsystemd-dev,
+ libglib2.0-dev,
  fonts-dejavu-core,
 Standards-Version: 4.7.0
 Homepage: https://github.com/proximus/fluxbox-wayland

@@ -8,6 +8,7 @@
 #include "Window.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 
 namespace fbwl {
@@ -194,7 +195,8 @@ void Toolbar::layoutTools() {
             tool.w = clock_w;
             break;
         case ToolType::SystemTray:
-            tool.w = 0;
+            // a square per visible item
+            tool.w = m_server.tray ? static_cast<int>(m_server.tray->visibleItems().size()) * inner_h : 0;
             break;
         default:
             tool.w = 0;
@@ -266,6 +268,33 @@ void Toolbar::render() {
                                                tool.w, inner_h, t.workspaceText.justify, t.workspaceText.color,
                                                bev + 2);
                 break;
+            case ToolType::SystemTray: {
+                if (!m_server.tray)
+                    break;
+                // icons slightly smaller than the toolbar, sharp at the scale
+                int pad = std::max(1, inner_h / 8);
+                double side = inner_h - 2 * pad;
+                int px = std::max(1, static_cast<int>(std::lround(side * scale)));
+                // symbolic icons in the toolbar's text colour (the clock's)
+                const double fg[3] = {t.clockText.color.rf(), t.clockText.color.gf(), t.clockText.color.bf()};
+                int i = 0;
+                for (Tray::Item *item : m_server.tray->visibleItems()) {
+                    if (cairo_surface_t *ic = m_server.tray->iconFor(*item, px, fg)) {
+                        double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
+                        double f = std::min(side / iw, side / ih);
+                        cairo_save(cr);
+                        cairo_translate(cr, tx + i * inner_h + pad + (side - iw * f) / 2,
+                                        ty + pad + (side - ih * f) / 2);
+                        cairo_scale(cr, f, f);
+                        cairo_set_source_surface(cr, ic, 0, 0);
+                        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+                        cairo_paint(cr);
+                        cairo_restore(cr);
+                    }
+                    ++i;
+                }
+                break;
+            }
             case ToolType::Clock: {
                 std::string text = clockText();
                 m_lastClock = text;
@@ -358,6 +387,39 @@ int Toolbar::toolAt(double lx) const {
     return -1;
 }
 
+Tray::Item *Toolbar::trayItemAt(double lx, double ly) const {
+    if (!m_server.tray || !contains(lx, ly))
+        return nullptr;
+    int ti = toolAt(lx);
+    if (ti < 0 || m_tools[ti].type != ToolType::SystemTray)
+        return nullptr;
+    int bw = m_server.theme.toolbar.borderWidth, bev = m_server.theme.toolbar.bevelWidth;
+    int inner_h = std::max(1, m_h - 2 * bev);
+    int i = static_cast<int>((lx - m_x - bw - m_tools[ti].x) / inner_h);
+    auto items = m_server.tray->visibleItems();
+    return i >= 0 && i < static_cast<int>(items.size()) ? items[i] : nullptr;
+}
+
+std::string Toolbar::describeTrayIcons() const {
+    std::string out;
+    if (!m_server.tray || !m_visible)
+        return out;
+    int bw = m_server.theme.toolbar.borderWidth, bev = m_server.theme.toolbar.bevelWidth;
+    int inner_h = std::max(1, m_h - 2 * bev);
+    for (const Tool &tool : m_tools) {
+        if (tool.type != ToolType::SystemTray || tool.w <= 0)
+            continue;
+        int i = 0;
+        for (Tray::Item *item : m_server.tray->visibleItems()) {
+            int x = m_x + bw + tool.x + i * inner_h, y = m_y + bw + bev;
+            out += item->key + "\t" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(inner_h) +
+                   "x" + std::to_string(inner_h) + "\n";
+            ++i;
+        }
+    }
+    return out;
+}
+
 Window *Toolbar::windowAt(double lx, double ly) const {
     if (!contains(lx, ly))
         return nullptr;
@@ -387,6 +449,13 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
                 render();
             }
         }
+        return true;
+    }
+    // a system tray icon: its application decides (on release, like a button)
+    if (ti >= 0 && m_tools[ti].type == ToolType::SystemTray) {
+        if (!pressed)
+            if (Tray::Item *item = trayItemAt(lx, ly))
+                m_server.tray->click(*item, btn, static_cast<int>(lx), static_cast<int>(ly));
         return true;
     }
     // release
