@@ -201,6 +201,7 @@ public:
     Output *outputByIndex(int idx) const; // 0 based, in layout order
     int outputIndex(const Output *o) const;
     Output *cursorOutput() const;
+    bool haveUsableOutput() const; // an output with a size (not one being set up)
     wlr_box usableArea(const Output *o) const;
     wlr_box fullArea(const Output *o) const;
     void arrangeOutputs(); // layer shell, toolbar, struts

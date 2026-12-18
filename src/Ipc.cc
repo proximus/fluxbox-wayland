@@ -229,6 +229,40 @@ std::string Ipc::handle(const std::string &line) {
         dump(*s.trayMenu, 0);
         return os.str();
     }
+    if (cmd == "_headless") {
+        // tests: plug in or unplug a virtual monitor, like a hotplug or a
+        // DisplayPort monitor gone while a text console has it. Only with
+        // the headless backend.
+        //   _headless add WxH | _headless remove NAME
+        auto parts = splitWs(line);
+        wlr_backend *hb = nullptr;
+        auto find = [](wlr_backend *b, void *d) {
+            if (wlr_backend_is_headless(b))
+                *static_cast<wlr_backend **>(d) = b;
+        };
+        if (wlr_backend_is_multi(s.backend))
+            wlr_multi_for_each_backend(s.backend, find, &hb);
+        else if (wlr_backend_is_headless(s.backend))
+            hb = s.backend;
+        if (!hb)
+            return "error: not the headless backend";
+        if (parts.size() >= 3 && toLower(parts[1]) == "add") {
+            int w = 0, h = 0;
+            if (sscanf(parts[2].c_str(), "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0 || w > 8192 || h > 8192)
+                return "error: size";
+            wlr_output *o = wlr_headless_add_output(hb, static_cast<unsigned>(w), static_cast<unsigned>(h));
+            return o ? std::string("added ") + o->name : "error: not added";
+        }
+        if (parts.size() >= 3 && toLower(parts[1]) == "remove") {
+            for (Output *o : s.outputs)
+                if (o->name() == parts[2]) {
+                    wlr_output_destroy(o->wlr);
+                    return "removed";
+                }
+            return "error: no such output";
+        }
+        return "error: _headless add WxH | remove NAME";
+    }
     if (cmd == "_toolbar") {
         // _toolbar: where it is and how dark (dimming: 0 = as usual, 1 = black)
         if (!s.toolbar || !s.toolbar->visible())

@@ -324,8 +324,16 @@ void Window::ensureOnScreen() {
         if (wlr_box_intersection(&inter, &fb, &o->box) && inter.width > 16 && inter.height > 16)
             return;
     }
-    if (Output *o = server.cursorOutput())
-        center(server.usableArea(o));
+    // onto a monitor that has a size (not one still being set up: that
+    // put windows half outside the top left corner)
+    Output *o = server.cursorOutput();
+    if (!o || o->box.width <= 0 || o->box.height <= 0)
+        o = server.primaryOutput();
+    if (!o || o->box.width <= 0 || o->box.height <= 0)
+        return;
+    wlr_box a = server.usableArea(o);
+    if (a.width > 0 && a.height > 0)
+        center(a);
 }
 
 // --- state -------------------------------------------------------------------------

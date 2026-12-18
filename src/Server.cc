@@ -1405,7 +1405,19 @@ void Server::showDesktop() {
 
 Output *Server::outputAt(double lx, double ly) const {
     wlr_output *o = wlr_output_layout_output_at(outputLayout, lx, ly);
-    return o ? static_cast<Output *>(o->data) : nullptr;
+    Output *out = o ? static_cast<Output *>(o->data) : nullptr;
+    // one being set up (the layout tells about it before its box is
+    // known) is no place for windows yet
+    if (out && (out->box.width <= 0 || out->box.height <= 0))
+        return nullptr;
+    return out;
+}
+
+bool Server::haveUsableOutput() const {
+    for (Output *o : outputs)
+        if (o->box.width > 0 && o->box.height > 0)
+            return true;
+    return false;
 }
 
 Output *Server::cursorOutput() const {
@@ -1488,12 +1500,16 @@ void Server::arrangeOutputs() {
         arrangeLayers(*this, o);
     if (toolbar)
         toolbar->arrange();
+    // No monitor at all (the only one unplugged, or gone while a text
+    // console has it): leave the windows as they are, they get it back
+    if (!haveUsableOutput())
+        return;
     // keep maximized and fullscreen windows fitting their outputs
     for (Window *w : windows) {
         if (w->fullscreen) {
             if (Output *o = outputForWindow(w))
                 w->moveResize(o->box.x, o->box.y, o->box.width, o->box.height);
-        } else if (w->maxH || w->maxV) {
+        } else if ((w->maxH || w->maxV) && outputForWindow(w)) {
             bool h = w->maxH, v = w->maxV;
             w->maxH = w->maxV = false;
             int sx = w->savedX, sy = w->savedY, sw = w->savedW, sh = w->savedH;
@@ -1514,12 +1530,16 @@ void Server::outputLayoutChanged() {
         background->render();
     if (outputMgmt)
         outputMgmt->update();
+    if (!haveUsableOutput())
+        return; // nothing to fit the windows to; the scale stays too
     for (Window *w : windows)
         w->ensureOnScreen();
     updateRenderScale();
 }
 
 void Server::updateRenderScale() {
+    if (!haveUsableOutput())
+        return; // keep it until a monitor is there again
     double s = 1.0;
     for (Output *o : outputs)
         s = std::max(s, static_cast<double>(o->wlr->scale));
