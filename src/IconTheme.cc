@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 
 namespace fbwl {
@@ -154,19 +155,173 @@ std::string lookupInTheme(const std::string &name, int size, int scale, const st
     return best;
 }
 
+// the data directories: $XDG_DATA_HOME, $XDG_DATA_DIRS, snap's and flatpak's
+std::vector<std::string> dataDirs() {
+    std::vector<std::string> out;
+    std::string home = getenv("HOME") ? getenv("HOME") : "";
+    const char *dh = getenv("XDG_DATA_HOME");
+    out.push_back(dh && *dh ? std::string(dh) : home + "/.local/share");
+    const char *dd = getenv("XDG_DATA_DIRS");
+    for (const auto &d : split(dd && *dd ? dd : "/usr/local/share:/usr/share", ':'))
+        if (!d.empty())
+            out.push_back(d);
+    // a session started without the profile scripts may not have these
+    for (const std::string &d : {std::string("/var/lib/snapd/desktop"), home + "/.local/share/flatpak/exports/share",
+                                 std::string("/var/lib/flatpak/exports/share")})
+        if (std::find(out.begin(), out.end(), d) == out.end())
+            out.push_back(d);
+    return out;
+}
+
+// desktop entries: their id (file name, subdirectories joined with '-')
+// and StartupWMClass, lower case, to the Icon= of the first one found
+struct DesktopIndex {
+    std::map<std::string, std::string> byId, byWmClass;
+};
+
+void readDesktopEntry(const std::string &path, const std::string &id, DesktopIndex &ix) {
+    bool ok = false;
+    std::string text = readFile(path, &ok);
+    if (!ok)
+        return;
+    std::string icon, wmclass;
+    bool main = false, hidden = false;
+    for (std::string line : split(text, '\n')) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#')
+            continue;
+        if (line.front() == '[') {
+            main = line == "[Desktop Entry]";
+            continue;
+        }
+        if (!main)
+            continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        if (k == "Icon")
+            icon = v;
+        else if (k == "StartupWMClass")
+            wmclass = v;
+        else if (k == "Hidden")
+            hidden = toLower(v) == "true";
+    }
+    // a Hidden entry hides the ones of the same id in later directories
+    std::string lid = toLower(id);
+    if (!ix.byId.count(lid))
+        ix.byId[lid] = hidden ? std::string() : icon;
+    if (!hidden && !icon.empty() && !wmclass.empty() && !ix.byWmClass.count(toLower(wmclass)))
+        ix.byWmClass[toLower(wmclass)] = icon;
+}
+
+void scanApplications(const std::string &dir, const std::string &prefix, DesktopIndex &ix, int depth) {
+    for (const auto &name : listDirectory(dir)) {
+        std::string p = dir + "/" + name;
+        if (isDirectory(p)) {
+            if (depth < 3)
+                scanApplications(p, prefix + name + "-", ix, depth + 1);
+            continue;
+        }
+        const std::string ext = ".desktop";
+        if (name.size() > ext.size() && name.compare(name.size() - ext.size(), ext.size(), ext) == 0)
+            readDesktopEntry(p, prefix + name.substr(0, name.size() - ext.size()), ix);
+    }
+}
+
+std::map<std::string, DesktopIndex> &desktopIndexCache() {
+    static std::map<std::string, DesktopIndex> c;
+    return c;
+}
+
+const DesktopIndex &desktopIndex(const std::vector<std::string> &dirs) {
+    std::string key;
+    for (const auto &d : dirs)
+        key += d + "|";
+    auto &c = desktopIndexCache();
+    auto it = c.find(key);
+    if (it == c.end()) {
+        DesktopIndex ix;
+        for (const auto &d : dirs)
+            scanApplications(d, "", ix, 0);
+        it = c.emplace(key, std::move(ix)).first;
+    }
+    return it->second;
+}
+
 } // namespace
+
+std::vector<std::string> applicationDirs() {
+    std::vector<std::string> out;
+    for (const auto &d : dataDirs())
+        out.push_back(d + "/applications");
+    return out;
+}
+
+void clearDesktopEntryCache() { desktopIndexCache().clear(); }
+
+std::string desktopEntryIcon(const std::string &appId, const std::string &instance,
+                             const std::vector<std::string> &dirs) {
+    const DesktopIndex &ix = desktopIndex(dirs);
+    for (const std::string &n : {appId, instance}) {
+        std::string l = toLower(n);
+        if (l.empty())
+            continue;
+        if (auto it = ix.byId.find(l); it != ix.byId.end())
+            return it->second;
+        if (auto it = ix.byWmClass.find(l); it != ix.byWmClass.end())
+            return it->second;
+    }
+    // reverse DNS ids for a short app id: org.gnome.Nautilus for "nautilus"
+    for (const std::string &n : {appId, instance}) {
+        std::string l = toLower(n);
+        if (l.empty() || l.find('.') != std::string::npos)
+            continue;
+        for (const auto &[id, icon] : ix.byId)
+            if (!icon.empty() && id.size() > l.size() + 1 && id.compare(id.size() - l.size(), l.size(), l) == 0 &&
+                id[id.size() - l.size() - 1] == '.')
+                return icon;
+    }
+    return {};
+}
+
+std::string findAppIcon(const std::string &appId, const std::string &instance, int size, int scale,
+                        const std::string &theme, const std::vector<std::string> &bases,
+                        const std::vector<std::string> &appDirs) {
+    std::vector<std::string> names;
+    std::string entry = desktopEntryIcon(appId, instance, appDirs);
+    if (!entry.empty() && entry[0] != '/') {
+        // Icon= should be a name, some entries give a file name
+        for (const char *e : {".png", ".svg", ".xpm"}) {
+            size_t n = strlen(e);
+            if (entry.size() > n && toLower(entry.substr(entry.size() - n)) == e) {
+                entry.resize(entry.size() - n);
+                break;
+            }
+        }
+    }
+    for (const std::string &n : {entry, appId, toLower(appId), instance, toLower(instance)})
+        if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end())
+            names.push_back(n);
+    for (const auto &n : names) {
+        // only a desktop entry gives a path; an app id is never one
+        if (n[0] == '/' && n != entry)
+            continue;
+        if (n.find('/') != std::string::npos && n[0] != '/')
+            continue;
+        if (auto p = findIcon(n, size, scale, theme, {}, bases); !p.empty())
+            return p;
+    }
+    return {};
+}
 
 std::vector<std::string> iconBaseDirs() {
     std::vector<std::string> out;
     std::string home = getenv("HOME") ? getenv("HOME") : "";
     if (!home.empty())
         out.push_back(home + "/.icons");
-    const char *dh = getenv("XDG_DATA_HOME");
-    out.push_back(dh && *dh ? std::string(dh) + "/icons" : home + "/.local/share/icons");
-    const char *dd = getenv("XDG_DATA_DIRS");
-    for (const auto &d : split(dd && *dd ? dd : "/usr/local/share:/usr/share", ':'))
-        if (!d.empty())
-            out.push_back(d + "/icons");
+    for (const auto &d : dataDirs())
+        out.push_back(d + "/icons");
     return out;
 }
 

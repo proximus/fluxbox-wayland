@@ -4,8 +4,11 @@
 #pragma once
 
 #include <cairo.h>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace fbwl {
 
@@ -23,5 +26,20 @@ enum class FillMode { Stretch, Center, Tile, Aspect, Fill };
 void paintImage(cairo_t *cr, cairo_surface_t *img, double w, double h, FillMode mode);
 
 void clearImageCache();
+
+// --- window icons ----------------------------------------------------------
+
+// The images of an X11 _NET_WM_ICON property (32 bit CARDINALs: width,
+// height, then width*height ARGB pixels without premultiplied alpha,
+// repeated for each size). Stops at the first malformed or oversized
+// (> 1024 pixels a side) entry.
+std::vector<SurfacePtr> parseNetWmIcon(const uint32_t *data, size_t n);
+
+// The best of `images` for a px x px icon (the smallest at least that
+// large, else the largest), scaled to fit px x px.
+SurfacePtr iconAtSize(const std::vector<SurfacePtr> &images, int px);
+
+// Paints an icon into the square (x, y, side x side), keeping its aspect.
+void paintIcon(cairo_t *cr, cairo_surface_t *img, double x, double y, double side);
 
 } // namespace fbwl

@@ -64,6 +64,7 @@ srcs = files(
   'src/ForeignToplevel.cc',
   'src/ScreenIdle.cc',
   'src/Tray.cc',
+  'src/WindowIcon.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the

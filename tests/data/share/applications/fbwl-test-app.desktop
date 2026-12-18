@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=fluxbox-wayland test application (tests/icons.sh)
+Exec=true
+Icon=fbwl-test-icon
+NoDisplay=true

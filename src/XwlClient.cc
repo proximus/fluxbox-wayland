@@ -142,7 +142,7 @@ namespace {
 
 class XwlClient : public Client {
 public:
-    XwlClient(Server &s, wlr_xwayland_surface *xs) : Client(s), m_xs(xs) {
+    XwlClient(Server &s, wlr_xwayland_surface *xs) : Client(s), m_xs(xs), m_windowId(xs->window_id) {
         xs->data = this;
         tree = wlr_scene_tree_create(s.stagingTree);
 
@@ -241,8 +241,13 @@ public:
         m_destroy.connect(&xs->events.destroy, [this](void *) {
             disconnectAll();
             m_xs->data = nullptr;
+            forgetWindowId();
             handleDestroy();
         });
+        // its icon (_NET_WM_ICON), now (set before the window manager saw
+        // the window) and when it changes (Server::fetchX11Icon)
+        s.x11Clients[xs->window_id] = this;
+        s.fetchX11Icon(xs->window_id);
     }
 
     Kind kind() const override { return Kind::Xwayland; }
@@ -256,7 +261,15 @@ public:
     int width() const override { return fromX(m_xs->width, server.xScale); }
     int height() const override { return fromX(m_xs->height, server.xScale); }
 
-    ~XwlClient() override { stopPaceTimer(); }
+    ~XwlClient() override {
+        stopPaceTimer();
+        forgetWindowId();
+    }
+    void forgetWindowId() {
+        auto it = server.x11Clients.find(m_windowId);
+        if (it != server.x11Clients.end() && it->second == this)
+            server.x11Clients.erase(it);
+    }
 
     // While the user resizes the window, a new size is sent only when the
     // client has drawn the previous one (or after kResizePaceMs): X11 has no
@@ -495,6 +508,7 @@ private:
     }
 
     wlr_xwayland_surface *m_xs;
+    uint32_t m_windowId; // its key in Server::x11Clients
     wlr_scene_surface *m_surfaceNode = nullptr;
     int m_lastX = 0, m_lastY = 0, m_lastW = -1, m_lastH = -1;
     bool m_resizing = false, m_inFlight = false, m_pending = false, m_forceSend = false;

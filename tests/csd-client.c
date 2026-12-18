@@ -2,7 +2,10 @@
 // (like the shadow of GTK/Firefox with client side decorations) and sets
 // its window geometry inside it: red margin, green window.
 //
-//   csd-client SECONDS [MARGIN [helper|inhibit]]
+//   csd-client SECONDS [MARGIN [helper|inhibit|icon|iconname NAME]]
+//
+// With "icon" it sets a window icon (xdg-toplevel-icon): 32x32 pure blue;
+// with "iconname NAME" the icon NAME of the icon theme.
 //
 // With "inhibit" it asks the compositor not to switch the screen off while
 // it is visible (idle-inhibit, like a video player).
@@ -23,6 +26,7 @@
 
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-icon-v1-client-protocol.h"
 
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
@@ -34,6 +38,7 @@ static struct wl_subcompositor *subcompositor;
 static struct zwp_idle_inhibit_manager_v1 *inhibit_manager;
 static struct wl_surface *helper;
 static long helper_frames;
+static struct xdg_toplevel_icon_manager_v1 *icon_manager;
 
 static void global(void *data, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     if (!strcmp(iface, wl_compositor_interface.name))
@@ -46,11 +51,13 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
     else if (!strcmp(iface, zwp_idle_inhibit_manager_v1_interface.name))
         inhibit_manager = wl_registry_bind(r, name, &zwp_idle_inhibit_manager_v1_interface, 1);
+    else if (!strcmp(iface, xdg_toplevel_icon_manager_v1_interface.name))
+        icon_manager = wl_registry_bind(r, name, &xdg_toplevel_icon_manager_v1_interface, 1);
 }
 static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
 
-static struct wl_buffer *solid(int w, int h, uint32_t color) {
+static struct wl_buffer *solid_format(int w, int h, uint32_t color, uint32_t format) {
     int stride = w * 4, size = stride * h;
     int fd = memfd_create("csd-helper", 0);
     if (fd < 0 || ftruncate(fd, size) < 0)
@@ -60,10 +67,13 @@ static struct wl_buffer *solid(int w, int h, uint32_t color) {
         px[i] = color;
     munmap(px, size);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
-    struct wl_buffer *b = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_XRGB8888);
+    struct wl_buffer *b = wl_shm_pool_create_buffer(pool, 0, w, h, stride, format);
     wl_shm_pool_destroy(pool);
     close(fd);
     return b;
+}
+static struct wl_buffer *solid(int w, int h, uint32_t color) {
+    return solid_format(w, h, color, WL_SHM_FORMAT_XRGB8888);
 }
 
 static void helper_frame(void *data, struct wl_callback *cb, uint32_t t);
@@ -127,6 +137,8 @@ int main(int argc, char **argv) {
         margin = atoi(argv[2]);
     int with_helper = argc > 3 && !strcmp(argv[3], "helper");
     int with_inhibit = argc > 3 && !strcmp(argv[3], "inhibit");
+    int with_icon = argc > 3 && !strcmp(argv[3], "icon");
+    const char *icon_name = argc > 4 && !strcmp(argv[3], "iconname") ? argv[4] : NULL;
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy)
         return 1;
@@ -147,6 +159,17 @@ int main(int argc, char **argv) {
         if (!inhibit_manager)
             return 1;
         zwp_idle_inhibit_manager_v1_create_inhibitor(inhibit_manager, surface);
+    }
+    if (with_icon || icon_name) {
+        if (!icon_manager)
+            return 1;
+        struct xdg_toplevel_icon_v1 *icon = xdg_toplevel_icon_manager_v1_create_icon(icon_manager);
+        if (icon_name)
+            xdg_toplevel_icon_v1_set_name(icon, icon_name);
+        else
+            xdg_toplevel_icon_v1_add_buffer(icon, solid_format(32, 32, 0xff0000ff, WL_SHM_FORMAT_ARGB8888), 1);
+        xdg_toplevel_icon_manager_v1_set_icon(icon_manager, top, icon);
+        xdg_toplevel_icon_v1_destroy(icon);
     }
     if (with_helper && subcompositor) {
         helper = wl_compositor_create_surface(compositor);

@@ -1,6 +1,7 @@
 // Client.cc - common client behaviour.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Client.hh"
+#include "IconTheme.hh"
 #include "Placement.hh"
 #include "Remember.hh"
 #include "Server.hh"
@@ -36,6 +37,59 @@ std::string Client::displayTitle() const {
     if (t.empty())
         t = appId();
     return t;
+}
+
+void Client::setIcon(std::string name, std::vector<SurfacePtr> images) {
+    m_iconName = std::move(name);
+    m_iconImages = std::move(images);
+    m_iconCache.clear();
+    if (window) {
+        window->redraw();
+        server.notifyWindowChanged(window);
+    }
+}
+
+cairo_surface_t *Client::icon(int px) {
+    if (px <= 0 || px > 1024)
+        return nullptr;
+    // a new app id (or reconfigure: theme, desktop entries) may give another
+    std::string key = std::to_string(server.iconGeneration) + "\n" + appId() + "\n" + instanceName();
+    if (key != m_iconKey) {
+        m_iconCache.clear();
+        m_iconKey = key;
+    }
+    if (auto it = m_iconCache.find(px); it != m_iconCache.end())
+        return it->second.get();
+    if (m_iconCache.size() >= 8) // sizes of old scales
+        m_iconCache.clear();
+    SurfacePtr s;
+    const std::string &theme = server.iconTheme();
+    // xdg-toplevel-icon: a name found in the theme comes before the images
+    if (!m_iconName.empty())
+        if (std::string p = findIcon(m_iconName, px, 1, theme); !p.empty())
+            s.reset(loadImage(p, px, px));
+    if (!s && !m_iconImages.empty())
+        s = iconAtSize(m_iconImages, px);
+    if (!s && m_iconImages.empty())
+        if (std::string p = findAppIcon(appId(), instanceName(), px, 1, theme); !p.empty())
+            s.reset(loadImage(p, px, px));
+    return (m_iconCache[px] = std::move(s)).get();
+}
+
+std::string Client::iconSource() {
+    const std::string &theme = server.iconTheme();
+    if (!m_iconName.empty() && !findIcon(m_iconName, 32, 1, theme).empty())
+        return "name:" + m_iconName;
+    if (!m_iconImages.empty()) {
+        std::string o = "pixmap:";
+        for (size_t i = 0; i < m_iconImages.size(); ++i)
+            o += (i ? "," : "") + std::to_string(cairo_image_surface_get_width(m_iconImages[i].get())) + "x" +
+                 std::to_string(cairo_image_surface_get_height(m_iconImages[i].get()));
+        return o;
+    }
+    if (std::string p = findAppIcon(appId(), instanceName(), 32, 1, theme); !p.empty())
+        return "theme:" + p;
+    return "none";
 }
 
 void Client::handleMap() {

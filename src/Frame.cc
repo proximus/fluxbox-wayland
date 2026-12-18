@@ -195,6 +195,7 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
     // tabs / label
     int bev = th.bevelWidth;
     size_t n = std::max<size_t>(1, m_win.clients.size());
+    bool use_pixmap = m_win.server.config.scrBool("tabs.usePixmap", true);
     for (size_t i = 0; i < tabs.size() && i < n; ++i) {
         const TabPos &tp = tabs[i];
         bool active = i == m_win.activeIndex;
@@ -214,7 +215,21 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
         if (n == 1)
             text = m_win.title();
         int pad = bev + 1;
-        th.font.drawInBox(cr, text, tp.x, bev, tp.w, buttonSize, th.justify, tc, pad);
+        // the client's icon on the left of its tab (tabs.usePixmap)
+        int text_x = tp.x, text_w = tp.w;
+        if (use_pixmap && i < m_win.clients.size()) {
+            int m = std::max(1, buttonSize / 8);
+            int side = buttonSize - 2 * m;
+            if (side >= 4 && tp.w >= 2 * buttonSize) {
+                int px = static_cast<int>(std::lround(side * scale));
+                if (cairo_surface_t *ic = m_win.clients[i]->icon(px)) {
+                    paintIcon(cr, ic, tp.x + m, bev + m, side);
+                    text_x += side + m;
+                    text_w -= side + m;
+                }
+            }
+        }
+        th.font.drawInBox(cr, text, text_x, bev, text_w, buttonSize, th.justify, tc, pad);
     }
 
     for (size_t i = 0; i < buttons.size(); ++i)
@@ -229,6 +244,17 @@ void Frame::drawButton(cairo_t *cr, ButtonType t, int x, int y, int s, double sc
         th.buttonPressed.render(cr, x, y, s, s, scale);
     else
         ft.button.render(cr, x, y, s, s, scale);
+
+    // the window's icon in the menu button (like fluxbox), else the style's
+    if (t == ButtonType::MenuIcon) {
+        int m = std::max(1, s / 8);
+        int side = s - 2 * m;
+        if (side >= 4)
+            if (cairo_surface_t *ic = m_win.icon(static_cast<int>(std::lround(side * scale)))) {
+                paintIcon(cr, ic, x + m, y + m, side);
+                return;
+            }
+    }
 
     // pixmap buttons from the style take precedence
     std::string pm;

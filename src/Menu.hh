@@ -21,6 +21,8 @@ struct MenuItem {
     Kind kind = Kind::Normal;
     std::string label;
     std::string icon;
+    // an icon image instead of a file (a window's icon), not owned
+    std::function<cairo_surface_t *(int px)> iconImage;
     std::unique_ptr<Command> command;
     std::function<void(Server &, CmdContext &)> action;
     std::unique_ptr<Menu> submenu;

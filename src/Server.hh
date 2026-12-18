@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <list>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,6 +156,14 @@ public:
     double xScale = 1.0;
     std::string socketName;
     std::string xDisplayName;
+
+    // --- window icons (WindowIcon.cc) ---------------------------------------------
+    // the icon theme: session.iconTheme, else GNOME's / GTK's setting, else hicolor
+    const std::string &iconTheme();
+    uint64_t iconGeneration = 0;               // bumped on reconfigure: icons are looked up again
+    std::map<uint32_t, Client *> x11Clients;   // managed X11 windows by id
+    void fetchX11Icon(uint32_t window);        // reads _NET_WM_ICON; only from wlroots' X11 event handling
+    uint32_t netWmIconAtom = 0;
 
     // --- windows / focus ---------------------------------------------------------
     void addWindow(Window *w);
@@ -368,6 +377,13 @@ private:
     void onNewXwaylandSurface(wlr_xwayland_surface *xs);
     void onNewLayerSurface(wlr_layer_surface_v1 *ls);
     void onNewSessionLock(wlr_session_lock_v1 *lock);
+    void initWindowIcons();        // xdg-toplevel-icon
+    void initX11Icons();           // _NET_WM_ICON, when XWayland is ready
+    void windowIconsReconfigured();
+    wlr_xdg_toplevel_icon_manager_v1 *m_toplevelIconMgr = nullptr;
+    Listener m_setToplevelIcon;
+    std::string m_iconTheme;
+    bool m_iconThemeRead = false;
 
     struct SessionLock;
     std::unique_ptr<SessionLock> m_lock;

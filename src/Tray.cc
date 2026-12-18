@@ -7,7 +7,6 @@
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 
-#include <gio/gio.h>
 #include <systemd/sd-bus.h>
 
 #include <algorithm>
@@ -514,42 +513,7 @@ void Tray::changed() {
         m_server.toolbar->update();
 }
 
-std::string Tray::iconTheme() const {
-    if (m_themeRead)
-        return m_theme;
-    m_themeRead = true;
-    m_theme = m_server.config.str("session.iconTheme");
-    if (m_theme.empty()) {
-        // GNOME's setting (also what GTK uses on Wayland)
-        if (GSettingsSchemaSource *src = g_settings_schema_source_get_default()) {
-            if (GSettingsSchema *schema = g_settings_schema_source_lookup(src, "org.gnome.desktop.interface", TRUE)) {
-                if (g_settings_schema_has_key(schema, "icon-theme")) {
-                    GSettings *gs = g_settings_new_full(schema, nullptr, nullptr);
-                    gchar *t = g_settings_get_string(gs, "icon-theme");
-                    if (t)
-                        m_theme = t;
-                    g_free(t);
-                    g_object_unref(gs);
-                }
-                g_settings_schema_unref(schema);
-            }
-        }
-    }
-    if (m_theme.empty()) {
-        // GTK's settings.ini
-        bool ok = false;
-        std::string home = getenv("HOME") ? getenv("HOME") : "";
-        std::string text = readFile(home + "/.config/gtk-3.0/settings.ini", &ok);
-        for (const auto &line : split(text, '\n')) {
-            size_t eq = line.find('=');
-            if (eq != std::string::npos && trim(line.substr(0, eq)) == "gtk-icon-theme-name")
-                m_theme = trim(line.substr(eq + 1));
-        }
-    }
-    if (m_theme.empty())
-        m_theme = "hicolor";
-    return m_theme;
-}
+std::string Tray::iconTheme() const { return m_server.iconTheme(); }
 
 cairo_surface_t *Tray::iconFor(Item &it, int px, const double rgb[3]) {
     if (px <= 0)

@@ -186,7 +186,8 @@ Server::~Server() {
                         &m_requestSetPrimary, &m_requestStartDrag, &m_startDrag, &m_activationRequest,
                         &m_newConstraint, &m_inhibitCreate, &m_newLock, &m_newVirtualKeyboard,
                         &m_newVirtualPointer, &m_cursorShapeRequest, &m_outputPowerSetMode,
-                        &m_backendDestroy, &m_xCursorCommit, &m_xCursorDestroy, &m_newSurface})
+                        &m_backendDestroy, &m_xCursorCommit, &m_xCursorDestroy, &m_newSurface,
+                        &m_setToplevelIcon})
         l->disconnect();
 
     // 4. wlroots objects; outputs and input devices are destroyed with the
@@ -463,6 +464,8 @@ void Server::initProtocols() {
     m_newXdgPopup.connect(&xdgShell->events.new_popup,
                           [this](void *d) { onNewXdgPopup(static_cast<wlr_xdg_popup *>(d)); });
 
+    initWindowIcons();
+
     layerShell = wlr_layer_shell_v1_create(display, 4);
     m_newLayerSurface.connect(&layerShell->events.new_surface,
                               [this](void *d) { onNewLayerSurface(static_cast<wlr_layer_surface_v1 *>(d)); });
@@ -595,6 +598,7 @@ void Server::initXwayland() {
     }, this);
     m_xwlReady.connect(&xwayland->events.ready, [this](void *) {
         wlr_xwayland_set_seat(xwayland, seat);
+        initX11Icons();
         loadXresources();
         if (wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(xcursorMgr, "default", static_cast<float>(xScale))) {
             wlr_xcursor_image *img = xc->images[0];
@@ -638,6 +642,7 @@ void Server::onNewOutput(wlr_output *o) {
 std::string Server::fluxboxDir() const { return config.fluxboxDir(); }
 
 void Server::loadConfig() {
+    windowIconsReconfigured();
     std::string rc = rcPath();
     if (!config.load(rc))
         wlr_log(WLR_INFO, "no init file at %s, using defaults", rc.c_str());

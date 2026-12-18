@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Image.hh"
 
+#include <algorithm>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <map>
 #include <tuple>
@@ -127,6 +128,78 @@ void paintImage(cairo_t *cr, cairo_surface_t *img, double w, double h, FillMode 
         break;
     }
     }
+    cairo_restore(cr);
+}
+
+std::vector<SurfacePtr> parseNetWmIcon(const uint32_t *data, size_t n) {
+    std::vector<SurfacePtr> out;
+    size_t i = 0;
+    while (data && i + 2 <= n) {
+        uint32_t w = data[i], h = data[i + 1];
+        if (w == 0 || h == 0 || w > 1024 || h > 1024)
+            break;
+        size_t len = size_t(w) * h;
+        if (len > n - i - 2)
+            break;
+        const uint32_t *src = data + i + 2;
+        SurfacePtr s(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, int(w), int(h)));
+        if (cairo_surface_status(s.get()) != CAIRO_STATUS_SUCCESS)
+            break;
+        cairo_surface_flush(s.get());
+        unsigned char *dst = cairo_image_surface_get_data(s.get());
+        int stride = cairo_image_surface_get_stride(s.get());
+        for (uint32_t y = 0; y < h; ++y) {
+            uint32_t *dp = reinterpret_cast<uint32_t *>(dst + size_t(y) * stride);
+            for (uint32_t x = 0; x < w; ++x) {
+                uint32_t p = src[size_t(y) * w + x];
+                uint32_t a = p >> 24, r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                // cairo wants premultiplied alpha
+                r = r * a / 255;
+                g = g * a / 255;
+                b = b * a / 255;
+                dp[x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        cairo_surface_mark_dirty(s.get());
+        out.push_back(std::move(s));
+        i += 2 + len;
+    }
+    return out;
+}
+
+SurfacePtr iconAtSize(const std::vector<SurfacePtr> &images, int px) {
+    if (px <= 0 || images.empty())
+        return nullptr;
+    cairo_surface_t *best = nullptr;
+    int best_side = 0;
+    for (const auto &im : images) {
+        int side = std::min(cairo_image_surface_get_width(im.get()), cairo_image_surface_get_height(im.get()));
+        bool better = !best || (side >= px ? best_side < px || side < best_side : best_side < px && side > best_side);
+        if (better) {
+            best = im.get();
+            best_side = side;
+        }
+    }
+    SurfacePtr s(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px));
+    cairo_t *cr = cairo_create(s.get());
+    paintIcon(cr, best, 0, 0, px);
+    cairo_destroy(cr);
+    return s;
+}
+
+void paintIcon(cairo_t *cr, cairo_surface_t *img, double x, double y, double side) {
+    if (!img || side <= 0)
+        return;
+    double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
+    if (iw <= 0 || ih <= 0)
+        return;
+    double f = std::min(side / iw, side / ih);
+    cairo_save(cr);
+    cairo_translate(cr, x + (side - iw * f) / 2, y + (side - ih * f) / 2);
+    cairo_scale(cr, f, f);
+    cairo_set_source_surface(cr, img, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+    cairo_paint(cr);
     cairo_restore(cr);
 }
 

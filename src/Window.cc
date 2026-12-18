@@ -593,6 +593,11 @@ void Window::updateFrame() {
     configureClients();
 }
 
+cairo_surface_t *Window::icon(int px) const {
+    Client *c = active();
+    return c ? c->icon(px) : nullptr;
+}
+
 std::string Window::title() const {
     if (!titleOverride.empty())
         return titleOverride;

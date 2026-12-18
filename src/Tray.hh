@@ -97,8 +97,6 @@ private:
     wl_event_source *m_fdSource = nullptr, *m_timer = nullptr;
     sd_bus_slot *m_watcherObject = nullptr, *m_nameOwner = nullptr, *m_extWatcher[2] = {};
     std::vector<std::unique_ptr<Item>> m_items;
-    mutable std::string m_theme;
-    mutable bool m_themeRead = false;
 };
 
 } // namespace fbwl

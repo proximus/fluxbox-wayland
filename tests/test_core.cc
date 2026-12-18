@@ -9,6 +9,7 @@
 #include "MenuFile.hh"
 #include "IconTheme.hh"
 #include "IdlePolicy.hh"
+#include "Image.hh"
 #include "OutputModes.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
@@ -546,6 +547,107 @@ static void testInitWayland() {
     CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
 }
 
+static void testAppIcons() {
+    // desktop entries and an icon theme in /tmp
+    std::string b = "/tmp/fbwl-appicontest";
+    if (system(("rm -rf " + b + " && mkdir -p " + b + "/apps/sub " + b + "/apps2 " + b + "/icons/hicolor/32x32/apps")
+                   .c_str()) != 0)
+        return;
+    auto write = [](const std::string &p, const std::string &text) {
+        FILE *f = fopen(p.c_str(), "w");
+        if (f) {
+            fputs(text.c_str(), f);
+            fclose(f);
+        }
+    };
+    write(b + "/apps/foot.desktop", "[Desktop Entry]\nName=Foot\nIcon=foot\n[Desktop Action new]\nIcon=other\n");
+    write(b + "/apps/steam.desktop", "[Desktop Entry]\nIcon=steam-icon\nStartupWMClass=Steam\n");
+    write(b + "/apps/org.gnome.Nautilus.desktop", "[Desktop Entry]\nIcon=org.gnome.Nautilus\n");
+    write(b + "/apps/sub/app.desktop", "[Desktop Entry]\nIcon=/opt/app/icon.png\n");
+    write(b + "/apps/gimp.desktop", "[Desktop Entry]\nIcon=gimp.png\n");
+    write(b + "/apps/hidden.desktop", "[Desktop Entry]\nHidden=true\nIcon=first\n");
+    write(b + "/apps2/hidden.desktop", "[Desktop Entry]\nIcon=second\n"); // hidden by the first
+    write(b + "/apps2/foot.desktop", "[Desktop Entry]\nIcon=later\n");    // the first one counts
+    std::vector<std::string> dirs = {b + "/apps", b + "/apps2"};
+    clearDesktopEntryCache();
+    CHECK_EQ(desktopEntryIcon("foot", "", dirs), std::string("foot"));
+    CHECK_EQ(desktopEntryIcon("Foot", "", dirs), std::string("foot"));               // any case
+    CHECK_EQ(desktopEntryIcon("Steam", "steam", dirs), std::string("steam-icon"));   // id / StartupWMClass
+    CHECK_EQ(desktopEntryIcon("xyz", "Steam", dirs), std::string("steam-icon"));     // the instance name
+    CHECK_EQ(desktopEntryIcon("nautilus", "", dirs), std::string("org.gnome.Nautilus")); // reverse DNS id
+    CHECK_EQ(desktopEntryIcon("sub-app", "", dirs), std::string("/opt/app/icon.png"));    // in a subdirectory
+    CHECK_EQ(desktopEntryIcon("hidden", "", dirs), std::string());
+    CHECK_EQ(desktopEntryIcon("none", "", dirs), std::string());
+    CHECK_EQ(desktopEntryIcon("", "", dirs), std::string());
+
+    write(b + "/icons/hicolor/index.theme", "[Icon Theme]\nDirectories=32x32/apps\n[32x32/apps]\nSize=32\nType=Fixed\n");
+    for (const char *f : {"foot", "steam-icon", "gimp", "xterm"})
+        write(b + "/icons/hicolor/32x32/apps/" + f + ".png", "x");
+    std::vector<std::string> bases = {b + "/icons"};
+    std::string d = b + "/icons/hicolor/32x32/apps/";
+    CHECK_EQ(findAppIcon("foot", "foot", 32, 1, "hicolor", bases, dirs), d + "foot.png");
+    CHECK_EQ(findAppIcon("Steam", "steam", 32, 1, "hicolor", bases, dirs), d + "steam-icon.png");
+    CHECK_EQ(findAppIcon("gimp", "", 32, 1, "hicolor", bases, dirs), d + "gimp.png"); // Icon=gimp.png
+    CHECK_EQ(findAppIcon("XTerm", "xterm", 32, 1, "hicolor", bases, dirs), d + "xterm.png"); // no entry: the names
+    CHECK_EQ(findAppIcon("XTerm", "", 32, 1, "hicolor", bases, dirs), d + "xterm.png");      // in lower case
+    CHECK_EQ(findAppIcon("none", "", 32, 1, "hicolor", bases, dirs), std::string());
+    CHECK_EQ(findAppIcon("../../etc/x", "", 32, 1, "hicolor", bases, dirs), std::string());
+    clearDesktopEntryCache();
+}
+
+static void testNetWmIcon() {
+    auto px = [](const SurfacePtr &s, int x, int y) {
+        cairo_surface_flush(s.get());
+        auto *row = cairo_image_surface_get_data(s.get()) + y * cairo_image_surface_get_stride(s.get());
+        return reinterpret_cast<const uint32_t *>(row)[x];
+    };
+    // 2x1: opaque red, half transparent white; then 1x1 opaque blue
+    std::vector<uint32_t> d = {2, 1, 0xffff0000, 0x80ffffff, 1, 1, 0xff0000ff};
+    auto im = parseNetWmIcon(d.data(), d.size());
+    CHECK_EQ(im.size(), size_t(2));
+    if (im.size() == 2) {
+        CHECK_EQ(cairo_image_surface_get_width(im[0].get()), 2);
+        CHECK_EQ(px(im[0], 0, 0), 0xffff0000u);
+        CHECK_EQ(px(im[0], 1, 0), 0x80808080u); // premultiplied
+        CHECK_EQ(px(im[1], 0, 0), 0xff0000ffu);
+    }
+    // a truncated entry ends it; a too large or empty one too
+    std::vector<uint32_t> t = {1, 1, 0xff00ff00, 4, 4, 1, 2, 3};
+    CHECK_EQ(parseNetWmIcon(t.data(), t.size()).size(), size_t(1));
+    std::vector<uint32_t> big = {5000, 1, 0};
+    CHECK_EQ(parseNetWmIcon(big.data(), big.size()).size(), size_t(0));
+    std::vector<uint32_t> zero = {0, 0, 1, 1, 0xff00ff00};
+    CHECK_EQ(parseNetWmIcon(zero.data(), zero.size()).size(), size_t(0));
+    CHECK_EQ(parseNetWmIcon(nullptr, 0).size(), size_t(0));
+    std::vector<uint32_t> one = {7};
+    CHECK_EQ(parseNetWmIcon(one.data(), one.size()).size(), size_t(0));
+    std::vector<uint32_t> huge = {0xffffffffu, 0xffffffffu, 0};
+    CHECK_EQ(parseNetWmIcon(huge.data(), huge.size()).size(), size_t(0));
+
+    // the best size: the smallest at least as large, else the largest
+    std::vector<uint32_t> sizes;
+    for (uint32_t side : {16u, 48u, 32u}) {
+        sizes.push_back(side);
+        sizes.push_back(side);
+        for (uint32_t i = 0; i < side * side; ++i)
+            sizes.push_back(side == 16 ? 0xffff0000 : side == 32 ? 0xff00ff00 : 0xff0000ff);
+    }
+    auto imgs = parseNetWmIcon(sizes.data(), sizes.size());
+    CHECK_EQ(imgs.size(), size_t(3));
+    auto at = iconAtSize(imgs, 24);
+    CHECK(at && cairo_image_surface_get_width(at.get()) == 24);
+    if (at)
+        CHECK_EQ(px(at, 12, 12), 0xff00ff00u); // from 32x32
+    at = iconAtSize(imgs, 16);
+    if (at)
+        CHECK_EQ(px(at, 8, 8), 0xffff0000u);   // 16x16 as is
+    at = iconAtSize(imgs, 64);
+    if (at)
+        CHECK_EQ(px(at, 32, 32), 0xff0000ffu); // the largest, 48x48
+    CHECK(!iconAtSize({}, 24));
+    CHECK(!iconAtSize(imgs, 0));
+}
+
 int main() {
     testStringUtil();
     testInitWayland();
@@ -554,6 +656,8 @@ int main() {
     testOutputModes();
     testIdlePolicy();
     testIconTheme();
+    testAppIcons();
+    testNetWmIcon();
     testResourceDB();
     testColor();
     testTexture();

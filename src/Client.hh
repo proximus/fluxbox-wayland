@@ -2,11 +2,14 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "Image.hh"
 #include "Listener.hh"
 #include "wlr.hh"
 
+#include <map>
 #include <string>
 #include <sys/types.h>
+#include <vector>
 
 namespace fbwl {
 
@@ -87,6 +90,17 @@ public:
     // fluxbox identity for the apps file / patterns
     std::string displayTitle() const;
 
+    // The window icon, px x px (or smaller, keeping its aspect), owned by
+    // the client; nullptr when there is none. From the client (an icon
+    // name or images: xdg-toplevel-icon, _NET_WM_ICON), else the icon
+    // theme by app id (Server::iconTheme). Cached for each size.
+    cairo_surface_t *icon(int px);
+    // where the icon comes from, for the _windows query: "name:<name>",
+    // "pixmap:16x16,32x32", "theme:<file>" or "none"
+    std::string iconSource();
+    // the client set (or removed: both empty) its icon
+    void setIcon(std::string name, std::vector<SurfacePtr> images);
+
 protected:
     // call from subclass when the surface is mapped/unmapped/committed
     void handleMap();
@@ -103,6 +117,10 @@ protected:
 
 private:
     bool m_visible = true;
+    std::string m_iconName;
+    std::vector<SurfacePtr> m_iconImages;
+    std::map<int, SurfacePtr> m_iconCache; // by size, nullptr: none found
+    std::string m_iconKey;                 // what the cache was made for
 };
 
 Client *createXdgClient(Server &s, wlr_xdg_toplevel *t);

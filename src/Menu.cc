@@ -154,21 +154,29 @@ void Menu::render() {
             t.frameText.font.drawInBox(cr, it.label, ix + pad, iy, m_colW - 2 * pad, m_itemH, ts.justify, tc, 0);
 
             // icon on the left
-            if (!it.icon.empty()) {
+            bool has_icon = false;
+            if (!it.icon.empty() || it.iconImage) {
                 int isz = m_itemH - 2 * std::max(1, t.bevelWidth);
                 int px = static_cast<int>(std::ceil(isz * scale));
-                if (cairo_surface_t *img = loadImage(it.icon, px, px)) {
+                if (it.iconImage) {
+                    if (cairo_surface_t *img = it.iconImage(px)) {
+                        paintIcon(cr, img, ix + (pad - isz) / 2, iy + (m_itemH - isz) / 2, isz);
+                        has_icon = true;
+                    }
+                } else if (cairo_surface_t *img = loadImage(it.icon, px, px)) {
                     cairo_save(cr);
                     cairo_translate(cr, ix + (pad - isz) / 2, iy + (m_itemH - isz) / 2);
                     paintImage(cr, img, isz, isz, FillMode::Aspect);
                     cairo_restore(cr);
                     cairo_surface_destroy(img);
+                    has_icon = true;
                 }
             }
-            // check mark for toggles / current selections
+            // check mark for toggles / current selections (on the right
+            // when an icon is on the left)
             if (it.selected && it.selected()) {
                 double s = m_itemH / 3.0;
-                double cx = it.icon.empty() ? ix + (pad - s) / 2 : ix + m_colW - pad + (pad - s) / 2;
+                double cx = !has_icon && it.icon.empty() ? ix + (pad - s) / 2 : ix + m_colW - pad + (pad - s) / 2;
                 cairo_set_source_rgb(cr, tc.rf(), tc.gf(), tc.bf());
                 cairo_rectangle(cr, std::floor(cx), std::floor(iy + (m_itemH - s) / 2), std::ceil(s), std::ceil(s));
                 cairo_fill(cr);

@@ -1,0 +1,9 @@
+[Icon Theme]
+Name=Hicolor
+Comment=for tests/icons.sh when the system has no hicolor theme
+Directories=32x32/apps
+
+[32x32/apps]
+Size=32
+Context=Applications
+Type=Threshold

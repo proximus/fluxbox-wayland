@@ -31,7 +31,7 @@ xdg_client_protos = [
     output: 'xdg-shell-client-protocol.c',
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
-foreach xml : ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml']
+foreach xml : ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml', 'staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml']
   xdg_client_protos += custom_target(xml.underscorify() + '_client_h', input: wl_protocol_dir / xml,
     output: '@BASENAME@-client-protocol.h',
     command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
@@ -41,5 +41,7 @@ foreach xml : ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml']
 endforeach
 executable('csd-client', 'csd-client.c', xdg_client_protos, dependencies: [wayland_c])
 executable('x11-pointer', 'x11-pointer.c', dependencies: [xcb])
+# an X11 window with a _NET_WM_ICON for tests/icons.sh
+executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh
 executable('sni-item', 'sni-item.c', dependencies: [libsystemd])

@@ -170,6 +170,24 @@ fluxbox-wayland is the `org.kde.StatusNotifierWatcher` on the session bus
   their own).
 * `fluxbox-remote-wayland _tray` lists the items.
 
+## Window icons
+
+The iconbar, the tabs (also the titlebar label of a window without tabs),
+the `MenuIcon` titlebar button and the window lists of the client and
+workspace menus show each window's icon, like fluxbox with
+`iconbar.usePixmap`, `tabs.usePixmap` and `clientMenu.usePixmap` (all
+`true` by default; `false` hides them).
+
+* Wayland applications give theirs with xdg-toplevel-icon (an icon name of
+  the icon theme or images), X11 applications with `_NET_WM_ICON`; a
+  changed icon is shown at once.
+* Without one, the icon of the application's desktop entry (found by its
+  app id or `WM_CLASS`, also through `StartupWMClass`, snap and flatpak
+  entries included), else the icon theme's icon of that name. The icon
+  theme is the tray's (above).
+* `fluxbox-remote-wayland _windows` says where each window's icon comes
+  from (`icon=`).
+
 ## OLED monitors (burn-in)
 
 OLED panels age where bright, static content stays on screen for hours:
@@ -265,11 +283,11 @@ Put such variables in `~/.fluxbox/startup-wayland.env`, which
 
 ## Differences from X11 fluxbox
 
-Not available (yet): the slit and the system tray (Wayland has no XEmbed;
-use a StatusNotifier host such as waybar), vertical toolbars, the text input
-dialogs (`CommandDialog`, `SetTitleDialog`, ...), `fbrun` (use fuzzel or
-similar for `Mod1 F2`), window icons in the iconbar, rounded corners. HDR is
-the next milestone (wlroots 0.19 provides color-management-v1).
+Not available (yet): the slit, XEmbed tray icons (see System tray),
+vertical toolbars, the text input dialogs (`CommandDialog`,
+`SetTitleDialog`, ...), `fbrun` (use fuzzel or similar for `Mod1 F2`),
+rounded corners. HDR is the next milestone (wlroots 0.19 provides
+color-management-v1).
 
 Changing the style from the menu writes `session.styleFile` to `init` like
 fluxbox does; only changed lines are rewritten, the rest of the file is kept

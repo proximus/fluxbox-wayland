@@ -3,6 +3,7 @@
 #include "Toolbar.hh"
 #include "CommandParser.hh"
 #include "Client.hh"
+#include "Image.hh"
 #include "Output.hh"
 #include "StringUtil.hh"
 #include "Window.hh"
@@ -317,6 +318,7 @@ void Toolbar::render() {
                 if (align == "right")
                     start = tx + tool.w - each * n;
                 int pad = std::max(0, m_server.config.scrInt("iconbar.iconTextPadding", 10));
+                bool use_pixmap = m_server.config.scrBool("iconbar.usePixmap", true);
                 if (align != "relative" && start > tx)
                     t.iconEmpty.render(cr, tx, ty, start - tx, inner_h, scale);
                 for (int i = 0; i < n; ++i) {
@@ -336,7 +338,20 @@ void Toolbar::render() {
                     std::string title = w->title();
                     if (w->minimized)
                         title = "(" + title + ")";
-                    ts.font.drawInBox(cr, title, ix, ty, iwid, inner_h, ts.justify, ts.color, pad / 2 + 2);
+                    // the window's icon on the left (iconbar.usePixmap)
+                    int text_x = ix, text_w = iwid;
+                    if (use_pixmap && iwid >= 2 * inner_h) {
+                        int m = std::max(1, inner_h / 8);
+                        int side = inner_h - 2 * m;
+                        int left = std::max(m, t.iconBorderWidth + 1);
+                        if (side >= 4)
+                            if (cairo_surface_t *ic = w->icon(static_cast<int>(std::lround(side * scale)))) {
+                                paintIcon(cr, ic, ix + left, ty + m, side);
+                                text_x += left + side;
+                                text_w -= left + side;
+                            }
+                    }
+                    ts.font.drawInBox(cr, title, text_x, ty, text_w, inner_h, ts.justify, ts.color, pad / 2 + 2);
                     m_icons.push_back({w, ix, iwid});
                 }
                 if (align == "left" && start + each * n < tx + tool.w)

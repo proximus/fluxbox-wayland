@@ -124,7 +124,8 @@ std::string Ipc::handle(const std::string &line) {
               << "\tshaded=" << w->shaded << "\ttabs=" << w->clients.size() << "\tlayer=" << layerName(w->layer)
               << "\tgeom=" << w->x << "," << w->y << "," << w->frameWidth() << "x" << w->frameHeight()
               << "\tclient=" << w->w << "x" << w->h << "\tkind=" << (c && c->kind() == Client::Kind::Xwayland ? "x11" : "wayland")
-              << "\tapp=" << (c ? c->appId() : "") << "\ttitle=" << w->title() << "\n";
+              << "\tapp=" << (c ? c->appId() : "") << "\ttitle=" << w->title()
+              << "\ticon=" << (c ? c->iconSource() : "none") << "\n";
         }
         return o.str();
     }

@@ -499,6 +499,17 @@ std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path) {
     return m;
 }
 
+// a window's icon for its menu item (clientMenu.usePixmap, default on)
+static void setWindowIcon(MenuItem &it, Server &s, Window *w) {
+    if (!s.config.scrBool("clientMenu.usePixmap", true))
+        return;
+    it.iconImage = [&s, w](int px) -> cairo_surface_t * {
+        if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
+            return nullptr;
+        return w->icon(px);
+    };
+}
+
 std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
     auto m = std::make_unique<Menu>(s, "Workspaces");
     m->populate = [](Menu &menu) {
@@ -507,10 +518,10 @@ std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
         icons->populate = [](Menu &im) {
             for (Window *w : im.server.windows)
                 if (w->minimized)
-                    im.addAction(w->title(), [w](Server &s, CmdContext &) {
+                    setWindowIcon(im.addAction(w->title(), [w](Server &s, CmdContext &) {
                         if (std::find(s.windows.begin(), s.windows.end(), w) != s.windows.end())
                             w->deiconify(true);
-                    });
+                    }), im.server, w);
             if (im.items.empty())
                 im.addNop("(none)");
         };
@@ -523,7 +534,7 @@ std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
                 for (Window *w : s.windows) {
                     if (w->workspace != i && !w->sticky)
                         continue;
-                    wm.addAction(w->title(), [w](Server &s, CmdContext &) {
+                    auto &it = wm.addAction(w->title(), [w](Server &s, CmdContext &) {
                         if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
                             return;
                         if (w->minimized)
@@ -533,6 +544,7 @@ std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
                             s.focusWindow(w, true);
                         }
                     });
+                    setWindowIcon(it, s, w);
                 }
                 if (wm.items.empty())
                     wm.addNop("(empty)");
@@ -569,6 +581,7 @@ std::unique_ptr<Menu> buildClientMenu(Server &s, const std::string &pattern) {
                 }
             });
             it.selected = [&s = menu.server, w] { return s.focused == w; };
+            setWindowIcon(it, menu.server, w);
         }
         if (menu.items.empty())
             menu.addNop("(none)");

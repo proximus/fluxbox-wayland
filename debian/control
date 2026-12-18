@@ -33,6 +33,7 @@ Architecture: any
 Depends:
  ${shlibs:Depends},
  ${misc:Depends},
+ hicolor-icon-theme,
  xwayland,
 Recommends:
  dbus-user-session,

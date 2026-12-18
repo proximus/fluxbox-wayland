@@ -129,6 +129,7 @@ public:
     void updateFrame();    // relayout after deco/theme change
 
     std::string title() const;
+    cairo_surface_t *icon(int px) const; // the active client's (Client::icon)
     bool hasTitlebar() const { return (deco & DECO_TITLEBAR) && !fullscreen; }
     bool hasHandle() const { return (deco & DECO_HANDLE) && !fullscreen && !shaded; }
     bool hasBorder() const { return (deco & DECO_BORDER) && !fullscreen; }
