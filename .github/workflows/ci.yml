@@ -1,0 +1,41 @@
+# Build fluxbox-wayland and run all tests on Ubuntu 26.04 (wlroots 0.19),
+# and build the .deb. The hosted runners are older, so both run in an
+# ubuntu:26.04 container; scripts/ci.sh does the same in any fresh 26.04.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and run all tests (headless compositor, XWayland, D-Bus)
+        run: sh scripts/ci.sh
+      - name: The compositor log of the last test
+        if: failure()
+        run: tail -n 150 /tmp/fbwl-headless.log || true
+
+  package:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the .deb
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential dpkg-dev
+          apt-get build-dep -y -qq ./
+          dpkg-buildpackage -us -uc -b
+          mkdir -p dist && mv ../*.deb dist/
+      - uses: actions/upload-artifact@v5
+        with:
+          name: fluxbox-wayland-deb
+          path: dist/*.deb

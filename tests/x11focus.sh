@@ -17,7 +17,15 @@ if ! DISPLAY=$DISPLAY timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -ro
     echo "skip XWayland not usable here"
     $H stop; exit 0
 fi
-$H run foot; sleep 1.2
+# another window first (the loop shows when the X11 client gets the focus
+# back and forth). Wait until it is mapped: on a slow machine it could map
+# after the X11 client and take the focus from it as the newer window.
+$H run foot
+for i in $(seq 1 100); do
+    $H remote _windows | grep -q 'app=foot' && break
+    sleep 0.1
+done
+sleep 0.3
 out=$(timeout 20 ./$B/tests/x11-focusloop 4)
 echo "     $out"
 n=$(echo "$out" | sed 's/focus-in events: \([0-9]*\).*/\1/')

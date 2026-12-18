@@ -331,6 +331,13 @@ fluxbox-wayland; the X11 starter cannot run in a Wayland session.
 
 ## Testing
 
+Every push to GitHub builds fluxbox-wayland, runs all tests below in an
+Ubuntu 26.04 container and builds the .deb (`.github/workflows/ci.yml`,
+the .deb is an artifact of the run). `scripts/ci.sh` does the same on any
+fresh Ubuntu 26.04, as root (e.g. `lxc launch ubuntu:26.04`); without a
+`~/.fluxbox` the tests use `tests/data/fluxbox` (fluxbox' stock keys and
+usual settings).
+
 `scripts/headless.sh` runs the compositor on a virtual output (on a copy of
 `~/.fluxbox`), `tests/fbwl-input` drives it with virtual pointer/keyboard and
 `tests/interactive*.sh`, `tests/lifecycle.sh` are scripted scenarios.
