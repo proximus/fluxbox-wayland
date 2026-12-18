@@ -229,6 +229,17 @@ std::string Ipc::handle(const std::string &line) {
         dump(*s.trayMenu, 0);
         return os.str();
     }
+    if (cmd == "_toolbar") {
+        // _toolbar: where it is and how dark (dimming: 0 = as usual, 1 = black)
+        if (!s.toolbar || !s.toolbar->visible())
+            return "visible=0\n";
+        wlr_box b = s.toolbar->box();
+        char dim[64];
+        snprintf(dim, sizeof dim, "dim=%.2f\ttarget=%.2f", s.toolbar->dim(), s.toolbar->dimTarget());
+        std::ostringstream o;
+        o << "visible=1\tgeom=" << b.x << "," << b.y << "," << b.width << "x" << b.height << "\t" << dim << "\n";
+        return o.str();
+    }
     if (cmd == "_trayicons") {
         // _trayicons: the visible tray icons in the toolbar, key and x,y,WxH
         return s.toolbar ? s.toolbar->describeTrayIcons() : std::string();

@@ -212,7 +212,15 @@ monitor off after a while (DPMS); fluxbox-wayland does it itself:
 * Clients using ext-idle-notify (swayidle) are told while something keeps
   the screen on.
 
-Also worth it on an OLED: let the toolbar hide itself (Configuration →
+* The toolbar can dim while you work: after
+  `session.screen0.toolbar.dimAfter` seconds (default 0, never) without
+  the pointer over it, it fades towards black, to
+  `session.screen0.toolbar.dimLevel` percent of its brightness (default
+  25, 0 is black: the pixels are off). The pointer over it brings it back
+  at once. Configuration → Toolbar → Dim when idle; both are saved in
+  `init-wayland`. Windows keep their place (unlike Auto hide).
+
+Also worth it on an OLED: let the toolbar hide itself instead (Configuration →
 Toolbar → Auto hide, `session.screen0.toolbar.autoHide: true`), a dark
 style, and the monitor's own protection (pixel shift, panel refresh in
 standby).

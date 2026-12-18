@@ -137,6 +137,18 @@ Configuration/
     Visible
     Auto hide
     Maximize Over
+    Dim when idle/
+      Never
+      After 5 seconds
+      After 10 seconds
+      After 30 seconds
+      After 1 minute
+      --
+      Brightness when dimmed:
+        Black
+        10%
+        25%
+        50%
 Screen/
   Size/
     100%

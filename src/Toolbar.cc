@@ -3,6 +3,7 @@
 #include "Toolbar.hh"
 #include "CommandParser.hh"
 #include "Client.hh"
+#include "IdlePolicy.hh"
 #include "Image.hh"
 #include "Output.hh"
 #include "StringUtil.hh"
@@ -20,12 +21,28 @@ Toolbar::Toolbar(Server &s) : m_server(s) {
     tree->node.data = &tag;
     m_image = std::make_unique<SceneImage>(tree);
     m_image->node()->data = &tag;
+    const float black[4] = {0, 0, 0, 0};
+    m_dimRect = wlr_scene_rect_create(tree, 1, 1, black);
+    m_dimRect->node.data = &tag;
+    wlr_scene_node_set_enabled(&m_dimRect->node, false);
+    m_dimTimer = wl_event_loop_add_timer(s.loop, [](void *d) -> int {
+        auto *t = static_cast<Toolbar *>(d);
+        if (!t->m_pointerInside && t->m_dimAfterMs > 0)
+            t->fadeTo(1.0 - t->m_dimLevel, 800);
+        return 0;
+    }, this);
+    m_fadeTimer = wl_event_loop_add_timer(s.loop, [](void *d) -> int {
+        static_cast<Toolbar *>(d)->fadeStep();
+        return 0;
+    }, this);
     reconfigure();
 }
 
 Toolbar::~Toolbar() {
     if (m_hideTimer)
         wl_event_source_remove(m_hideTimer);
+    wl_event_source_remove(m_dimTimer);
+    wl_event_source_remove(m_fadeTimer);
     m_image.reset();
     wlr_scene_node_destroy(&tree->node);
 }
@@ -34,6 +51,17 @@ void Toolbar::reconfigure() {
     Config &c = m_server.config;
     m_visible = c.scrBool("toolbar.visible", true);
     m_autoHide = c.scrBool("toolbar.autoHide", false);
+    m_dimAfterMs = parseDimAfter(c.scr("toolbar.dimAfter", "0"));
+    m_dimLevel = parseDimLevel(c.scr("toolbar.dimLevel", "25"), 0.25);
+    if (m_dimAfterMs == 0) {
+        wl_event_source_timer_update(m_dimTimer, 0);
+        fadeTo(0, 150);
+    } else if (!m_pointerInside) {
+        if (m_dimTo > 0)
+            fadeTo(1.0 - m_dimLevel, 300); // dimmed already: the new level
+        else
+            armDim();
+    }
     Layer l = Layer::Dock;
     parseLayer(c.scr("toolbar.layer", "Dock"), l);
     wlr_scene_node_reparent(&tree->node, m_server.treeFor(l));
@@ -365,6 +393,53 @@ void Toolbar::render() {
     });
     int alpha = m_server.config.scrInt("toolbar.alpha", 255);
     m_image->setOpacity(std::clamp(alpha, 0, 255) / 255.0f);
+    wlr_scene_rect_set_size(m_dimRect, W, H);
+    wlr_scene_node_raise_to_top(&m_dimRect->node);
+}
+
+wlr_box Toolbar::box() const {
+    int bw = m_server.theme.toolbar.borderWidth;
+    return {tree->node.x, tree->node.y, m_w + 2 * bw, m_h + 2 * bw};
+}
+
+static int64_t nowMs() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return int64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+void Toolbar::armDim() {
+    if (m_dimAfterMs > 0)
+        wl_event_source_timer_update(m_dimTimer, static_cast<int>(std::min<int64_t>(m_dimAfterMs, INT32_MAX)));
+}
+
+void Toolbar::fadeTo(double dark, int64_t ms) {
+    dark = std::clamp(dark, 0.0, 1.0);
+    if (dark == m_dimTo && (m_dim == dark || m_fadeMs > 0))
+        return; // there or on the way
+    m_dimFrom = m_dim;
+    m_dimTo = dark;
+    m_fadeStart = nowMs();
+    m_fadeMs = ms;
+    fadeStep();
+}
+
+// Only the rectangle's alpha changes: no new toolbar image, the scene
+// damages just the toolbar. Steps of ~8 ms, eased, look smooth at any
+// refresh rate.
+void Toolbar::fadeStep() {
+    m_dim = fadeValue(m_dimFrom, m_dimTo, nowMs() - m_fadeStart, m_fadeMs);
+    applyDim();
+    if (m_dim != m_dimTo)
+        wl_event_source_timer_update(m_fadeTimer, 8);
+    else
+        m_fadeMs = 0;
+}
+
+void Toolbar::applyDim() {
+    const float c[4] = {0, 0, 0, static_cast<float>(m_dim)};
+    wlr_scene_rect_set_color(m_dimRect, c);
+    wlr_scene_node_set_enabled(&m_dimRect->node, m_dim > 0.002);
 }
 
 void Toolbar::update() {
@@ -515,6 +590,18 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
 }
 
 void Toolbar::motion(double lx, double ly) {
+    // dimming: back at once with the pointer over it, dims again after
+    // dimAfter once it left
+    bool inside = contains(lx, ly);
+    if (inside != m_pointerInside) {
+        m_pointerInside = inside;
+        if (inside) {
+            wl_event_source_timer_update(m_dimTimer, 0);
+            fadeTo(0, 150);
+        } else {
+            armDim();
+        }
+    }
     if (!m_autoHide || !m_output)
         return;
     if (m_hidden && contains(lx, ly)) {

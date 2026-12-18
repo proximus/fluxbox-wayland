@@ -3,6 +3,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Background.hh"
 #include "Client.hh"
+#include "IdlePolicy.hh"
 #include "ClientPattern.hh"
 #include "Menu.hh"
 #include "MenuFile.hh"
@@ -292,6 +293,41 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
     return m;
 }
 
+// Configuration > Toolbar > Dim when idle (OLED): saved in init-wayland as
+// session.screen0.toolbar.dimAfter (seconds) and toolbar.dimLevel (%).
+std::unique_ptr<Menu> toolbarDimMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Dim when idle");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto choice = [&](const std::string &label, const char *res, const std::string &value, bool level) {
+            std::string key = std::string("session.screen0.toolbar.") + res, v = value;
+            auto &it = menu.addAction(label, [key, v](Server &s, CmdContext &) {
+                if (!s.config.setWayland(key, v))
+                    wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+                if (s.toolbar)
+                    s.toolbar->reconfigure();
+            });
+            it.selected = [&s, v, level] {
+                if (level)
+                    return std::abs(parseDimLevel(s.config.scr("toolbar.dimLevel", "25"), 0.25) -
+                                    parseDimLevel(v, -1)) < 0.001;
+                return parseDimAfter(s.config.scr("toolbar.dimAfter", "0")) == parseDimAfter(v);
+            };
+            it.closeOnActivate = false;
+        };
+        choice("Never", "dimAfter", "0", false);
+        for (int sec : {5, 10, 30})
+            choice("After " + std::to_string(sec) + " seconds", "dimAfter", std::to_string(sec), false);
+        choice("After 1 minute", "dimAfter", "60", false);
+        menu.addSeparator();
+        menu.addNop("Brightness when dimmed:");
+        choice("  Black", "dimLevel", "0", true);
+        for (int pct : {10, 25, 50})
+            choice("  " + std::to_string(pct) + "%", "dimLevel", std::to_string(pct), true);
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title.empty() ? "Configuration" : title);
     m->populate = [](Menu &menu) {
@@ -337,6 +373,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         addToggle(*toolbar, "Visible", "toolbar.visible", true);
         addToggle(*toolbar, "Auto hide", "toolbar.autoHide", false);
         addToggle(*toolbar, "Maximize Over", "toolbar.maxOver", false);
+        toolbar->addSubmenu("Dim when idle", toolbarDimMenu(s));
         menu.addSubmenu("Toolbar", std::move(toolbar));
     };
     return m;

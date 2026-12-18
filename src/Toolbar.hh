@@ -43,6 +43,12 @@ public:
     Tray::Item *trayItemAt(double lx, double ly) const; // system tray icon under the pointer
     std::string describeTrayIcons() const;               // for the _trayicons query
 
+    // Dimming (OLED): darker after toolbar.dimAfter seconds without the
+    // pointer over it, back when it comes. 0 = as usual, 1 = black.
+    double dim() const { return m_dim; }
+    double dimTarget() const { return m_dimTo; }
+    wlr_box box() const; // layout position and size, borders included
+
     NodeTag tag;
     wlr_scene_tree *tree = nullptr;
 
@@ -64,6 +70,10 @@ private:
     int toolAt(double lx) const;
     std::string clockText() const;
     void setHidden(bool hidden);
+    void armDim();                          // dim after dimAfter from now
+    void fadeTo(double dark, int64_t ms);   // smoothly to that darkness
+    void fadeStep();
+    void applyDim();
 
     Server &m_server;
     std::unique_ptr<SceneImage> m_image;
@@ -80,6 +90,14 @@ private:
     ClientPattern m_iconPattern;
     std::string m_lastClock;
     wl_event_source *m_hideTimer = nullptr;
+    // dimming: a black rectangle over it, its alpha faded
+    wlr_scene_rect *m_dimRect = nullptr;
+    int64_t m_dimAfterMs = 0; // 0: never
+    double m_dimLevel = 0.25; // brightness while dimmed
+    bool m_pointerInside = false;
+    double m_dim = 0, m_dimFrom = 0, m_dimTo = 0;
+    int64_t m_fadeStart = 0, m_fadeMs = 0;
+    wl_event_source *m_dimTimer = nullptr, *m_fadeTimer = nullptr;
 };
 
 } // namespace fbwl

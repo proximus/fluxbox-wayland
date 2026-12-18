@@ -53,4 +53,37 @@ IdleDecision idleDecision(const IdleSettings &cfg, const IdleState &st) {
     return d;
 }
 
+int64_t parseDimAfter(const std::string &s) {
+    std::string v = toLower(trim(s));
+    if (v.empty() || v == "never" || v == "off" || v == "no")
+        return 0;
+    char *end = nullptr;
+    double sec = strtod(v.c_str(), &end);
+    if (!end || end == v.c_str() || *end != '\0' || !(sec > 0))
+        return 0;
+    return static_cast<int64_t>(std::min(sec, 86400.0) * 1000 + 0.5);
+}
+
+double parseDimLevel(const std::string &s, double def) {
+    std::string v = trim(s);
+    if (!v.empty() && v.back() == '%')
+        v.pop_back();
+    v = trim(v);
+    char *end = nullptr;
+    double pct = strtod(v.c_str(), &end);
+    if (v.empty() || !end || end == v.c_str() || *end != '\0' || pct != pct)
+        return def;
+    return std::clamp(pct, 0.0, 100.0) / 100.0;
+}
+
+double fadeValue(double from, double to, int64_t elapsedMs, int64_t durationMs) {
+    if (durationMs <= 0 || elapsedMs >= durationMs)
+        return to;
+    if (elapsedMs <= 0)
+        return from;
+    double t = double(elapsedMs) / double(durationMs);
+    t = t * t * (3 - 2 * t); // smoothstep
+    return from + (to - from) * t;
+}
+
 } // namespace fbwl

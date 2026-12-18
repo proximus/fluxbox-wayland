@@ -547,6 +547,42 @@ static void testInitWayland() {
     CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
 }
 
+static void testToolbarDim() {
+    CHECK_EQ(parseDimAfter("10"), int64_t(10000));
+    CHECK_EQ(parseDimAfter(" 0.5 "), int64_t(500));
+    CHECK_EQ(parseDimAfter("0"), int64_t(0));
+    CHECK_EQ(parseDimAfter(""), int64_t(0));
+    CHECK_EQ(parseDimAfter("Never"), int64_t(0));
+    CHECK_EQ(parseDimAfter("off"), int64_t(0));
+    CHECK_EQ(parseDimAfter("-5"), int64_t(0));
+    CHECK_EQ(parseDimAfter("10s"), int64_t(0)); // invalid: never
+    CHECK_EQ(parseDimAfter("nan"), int64_t(0));
+    CHECK_EQ(parseDimAfter("1e9"), int64_t(86400000)); // at most a day
+    CHECK_EQ(parseDimLevel("25", 1), 0.25);
+    CHECK_EQ(parseDimLevel("25%", 1), 0.25);
+    CHECK_EQ(parseDimLevel(" 50 % ", 1), 0.5);
+    CHECK_EQ(parseDimLevel("0", 1), 0.0);
+    CHECK_EQ(parseDimLevel("150", 1), 1.0);
+    CHECK_EQ(parseDimLevel("-3", 1), 0.0);
+    CHECK_EQ(parseDimLevel("", 0.25), 0.25);
+    CHECK_EQ(parseDimLevel("dark", 0.25), 0.25);
+    CHECK_EQ(parseDimLevel("nan", 0.25), 0.25);
+    CHECK_EQ(fadeValue(0, 1, 0, 800), 0.0);
+    CHECK_EQ(fadeValue(0, 1, 400, 800), 0.5);   // halfway
+    CHECK(fadeValue(0, 1, 100, 800) < 0.125);   // eased: slow start
+    CHECK_EQ(fadeValue(0, 1, 800, 800), 1.0);
+    CHECK_EQ(fadeValue(0.75, 0, 9999, 150), 0.0);
+    CHECK_EQ(fadeValue(0.75, 0, 10, 0), 0.0);   // no duration: there at once
+    double prev = 0;
+    bool monotonic = true;
+    for (int t = 0; t <= 800; t += 8) {
+        double v = fadeValue(0, 0.75, t, 800);
+        monotonic &= v >= prev;
+        prev = v;
+    }
+    CHECK(monotonic);
+}
+
 static void testAppIcons() {
     // desktop entries and an icon theme in /tmp
     std::string b = "/tmp/fbwl-appicontest";
@@ -657,6 +693,7 @@ int main() {
     testIdlePolicy();
     testIconTheme();
     testAppIcons();
+    testToolbarDim();
     testNetWmIcon();
     testResourceDB();
     testColor();
