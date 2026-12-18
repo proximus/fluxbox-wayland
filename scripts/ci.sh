@@ -17,7 +17,7 @@ if [ "${1:-}" != --no-deps ]; then
     # what the tests use besides the compositor
     apt-get install -y -qq --no-install-recommends \
         foot xwayland x11-utils x11-xserver-utils grim python3 dbus dbus-bin systemd \
-        fluxbox fonts-dejavu-core >/dev/null
+        fluxbox fonts-dejavu-core gdb >/dev/null
 fi
 
 # the tests run like a user would: a runtime directory and a ~/.fluxbox,
@@ -45,7 +45,8 @@ for t in tests/*.sh; do
     skip=$(echo "$out" | grep -c '^skip' || true)
     echo "== $t: $ok ok, $bad failed, $skip skipped"
     if [ "$bad" -gt 0 ]; then
-        echo "$out" | grep -E '^(FAIL|skip)'
+        # all of it: tests print what they found around a failure
+        echo "$out" | sed 's/^/   | /'
         fail=1
     fi
     if grep -qE 'Assertion|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log 2>/dev/null; then
