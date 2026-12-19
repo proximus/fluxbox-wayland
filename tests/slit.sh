@@ -48,7 +48,13 @@ if [ "$(slitf visible)" != 1 ]; then
     echo "   the first dock app is not in the slit; what happened:"
     echo "   x11-icon: $(cat $CFG/dock1.out | tr '\n' ' ') (running: $(kill -0 $D1 2>/dev/null && echo yes || echo no))"
     $H remote _windows | sed 's/^/   window: /'
-    grep -E -i 'xwayland|xwm|slit|dock' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -20
+    WID=$(head -1 $CFG/dock1.out)
+    if [ -n "$WID" ]; then
+        DISPLAY=$X xwininfo -id "$WID" 2>&1 | grep -E 'Map State|Absolute|Width|Height|Override' | sed 's/^ */   xwininfo: /'
+        DISPLAY=$X xprop -id "$WID" WM_STATE WM_HINTS 2>&1 | sed 's/^/   xprop: /'
+    fi
+    # everything the compositor logged from XWayland's start on
+    sed -n '/Starting Xwayland/,$p' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -80
 fi
 check "a dock app: the slit is there" "$(slitf visible)" 1
 check "it is no window" "$($H remote _windows | grep -c fbwl-dock1)" 0
