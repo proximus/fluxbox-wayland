@@ -27,6 +27,8 @@ public:
     void activity();      // keyboard or pointer input: back on, timer from now
     void offNow();        // the ScreenOff command / menu: off until the next input
     void reconfigure();   // the settings may have changed
+    void lockChanged() { check(); } // locked: look again (screen off goes on)
+    void unlocked();                 // the time without input starts again
     void outputGone(Output *o);
     bool off() const { return m_off; }
     const IdleSettings &settings() const { return m_cfg; }

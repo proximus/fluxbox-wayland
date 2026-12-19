@@ -420,8 +420,12 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
             }
         }
     }
-    if (locked)
+    if (locked) {
+        // locked without a lock screen (it crashed): a key starts a new one
+        if (pressed && !lockerRunning())
+            lockScreen("a key while no lock screen runs");
         return false;
+    }
 
     // released keys whose press we consumed are swallowed too
     if (!pressed) {
@@ -764,6 +768,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     unsigned mods = currentModifiers();
 
     if (locked) {
+        if (pressed && !lockerRunning())
+            lockScreen("a click while no lock screen runs");
         wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
         return;
     }

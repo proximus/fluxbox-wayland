@@ -247,6 +247,26 @@ Toolbar → Auto hide, `session.screen0.toolbar.autoHide: true`), a dark
 style, and the monitor's own protection (pixel shift, panel refresh in
 standby).
 
+## Lock screen
+
+fluxbox-wayland starts a Wayland lock screen (ext-session-lock: `swaylock`,
+`gtklock`, `hyprlock`, ...) itself; `session.lockCommand` in `init-wayland`
+names it (default `swaylock -f`):
+
+* `LockScreen` locks now, e.g. `Mod4 l :LockScreen` in the keys file.
+* After `session.screen0.lockAfter` minutes without input (default 0,
+  never); the same rules as for switching the monitors off: a visible
+  video player keeps it unlocked, a fullscreen window up to
+  `screenOffFullscreen`. The monitors still go off while locked.
+* Before the system sleeps (`session.lockBeforeSleep`, default true):
+  logind waits until the lock screen is shown (at most 3 seconds), so the
+  desktop is never seen when it wakes up.
+* Configuration → Lock screen sets both and has "Lock now".
+* A lock screen that dies without unlocking leaves the session locked and
+  black; the next key or click starts it again. From another console:
+  `WAYLAND_DISPLAY=wayland-0 swaylock`.
+* `fluxbox-remote-wayland _lock` shows the state.
+
 ## Scaling
 
 Configuration → Display → Scale (100 % to 300 %, or `session.screen0.scale` in

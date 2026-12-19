@@ -4,6 +4,7 @@
 #include "Background.hh"
 #include "Client.hh"
 #include "IdlePolicy.hh"
+#include "Logind.hh"
 #include "ClientPattern.hh"
 #include "Menu.hh"
 #include "MenuFile.hh"
@@ -269,6 +270,44 @@ std::unique_ptr<Menu> screenOffMenu(Server &s) {
     return m;
 }
 
+// Configuration > Lock screen: lock after a time without input, before the
+// system sleeps, now. Saved in init-wayland (session.screen0.lockAfter,
+// session.lockBeforeSleep); the lock screen is session.lockCommand.
+std::unique_ptr<Menu> lockMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Lock screen");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto save = [](Server &s, const std::string &key, const std::string &v) {
+            if (!s.config.setWayland(key, v))
+                wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+            if (s.screenIdle)
+                s.screenIdle->reconfigure();
+            if (s.logind)
+                s.logind->reconfigure();
+        };
+        auto after = [&](const std::string &label, int min) {
+            auto &it = menu.addAction(label, [save, min](Server &s, CmdContext &) {
+                save(s, "session.screen0.lockAfter", std::to_string(min));
+            });
+            it.selected = [&s, min] { return parseIdleMinutes(s.config.scr("lockAfter"), 0, false) == min * 60000LL; };
+            it.closeOnActivate = false;
+        };
+        for (int min : {5, 10, 15, 30})
+            after("After " + std::to_string(min) + " minutes", min);
+        after("Never", 0);
+        menu.addSeparator();
+        auto &sleep = menu.addAction("Lock before sleep", [save](Server &s, CmdContext &) {
+            bool on = toLower(trim(s.config.str("session.lockBeforeSleep", "true"))) != "false";
+            save(s, "session.lockBeforeSleep", on ? "false" : "true");
+        });
+        sleep.selected = [&s] { return toLower(trim(s.config.str("session.lockBeforeSleep", "true"))) != "false"; };
+        sleep.closeOnActivate = false;
+        menu.addSeparator();
+        menu.addCommand("Lock now", "LockScreen");
+    };
+    return m;
+}
+
 // Configuration > Display: the monitors and graphics (Wayland only, saved in
 // init-wayland). With several monitors their modes are in a submenu each.
 std::unique_ptr<Menu> displayMenu(Server &s) {
@@ -399,6 +438,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         menu.addSubmenu("Transparency", std::move(alpha));
 
         menu.addSubmenu("Display", displayMenu(s));
+        menu.addSubmenu("Lock screen", lockMenu(s));
 
         auto placement = std::make_unique<Menu>(s, "Window Placement");
         for (auto [label, value] : {std::pair{"Row Smart Placement", "RowSmartPlacement"},

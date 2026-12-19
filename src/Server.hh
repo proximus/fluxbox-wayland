@@ -29,6 +29,7 @@ class Menu;
 class Output;
 class OutputManagement;
 class Remember;
+class Logind;
 class Slit;
 class Toolbar;
 class Unmanaged;
@@ -134,6 +135,17 @@ public:
     std::unique_ptr<OutputManagement> outputMgmt;
     std::unique_ptr<ForeignToplevelManager> foreignToplevels;
     std::unique_ptr<ScreenIdle> screenIdle; // switches the monitors off when idle
+    std::unique_ptr<Logind> logind;         // locks before the system sleeps
+
+    // --- the lock screen (ext-session-lock: swaylock and the like) ---------------
+    // Starts session.lockCommand unless a lock screen already has the
+    // session (also when locked without one: it crashed). At most one start
+    // every few seconds.
+    void lockScreen(const std::string &why);
+    std::string lockCommand() const;      // session.lockCommand, default "swaylock -f"
+    bool lockerRunning() const { return m_lock != nullptr; }
+    bool lockShownOnAllOutputs() const;   // every monitor shows the lock screen
+    int lockStarts = 0;                   // how often the lock command was started
     std::unique_ptr<Tray> tray;             // the system tray (toolbar systemtray tool)
     std::unique_ptr<Menu> trayMenu;         // the open menu of a tray item
     void showTrayMenu(std::unique_ptr<Menu> m, int x, int y);
@@ -391,6 +403,8 @@ private:
 
     struct SessionLock;
     std::unique_ptr<SessionLock> m_lock;
+    uint32_t m_lockStartMs = 0; // when the lock command was last started, 0: not waiting
+    void lockShown();           // the lock screen is on every monitor
     std::vector<wl_event_source *> m_signalSources;
     wl_event_source *m_clockTimer = nullptr;
 };

@@ -589,6 +589,10 @@ const std::map<std::string, Factory> &factories() {
                 s.toolbar->toggleAbove();
         };
     };
+    // Wayland only: start the lock screen (session.lockCommand)
+    f["lockscreen"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { s.lockScreen("LockScreen"); };
+    };
     f["toggleslitabove"] = f["toggleslitbarabove"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) {
             if (s.slit)

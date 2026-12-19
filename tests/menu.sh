@@ -125,6 +125,16 @@ Configuration/
       Software
       --
       Applies at the next login
+  Lock screen/
+    After 5 minutes
+    After 10 minutes
+    After 15 minutes
+    After 30 minutes
+    Never
+    --
+    Lock before sleep
+    --
+    Lock now
   Window Placement/
     Row Smart Placement
     Col Smart Placement

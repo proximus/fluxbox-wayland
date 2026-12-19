@@ -53,6 +53,12 @@ IdleDecision idleDecision(const IdleSettings &cfg, const IdleState &st) {
     return d;
 }
 
+IdleDecision lockDecision(const IdleSettings &cfg, const IdleState &st) {
+    IdleSettings l = cfg;
+    l.timeoutMs = cfg.lockMs;
+    return idleDecision(l, st);
+}
+
 int64_t parseDimAfter(const std::string &s) {
     std::string v = toLower(trim(s));
     if (v.empty() || v == "never" || v == "off" || v == "no")

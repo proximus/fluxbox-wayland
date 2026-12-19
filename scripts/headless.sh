@@ -30,6 +30,9 @@ start)
     # the system tray only with TRAY=1 (on a private bus, tests/tray.sh): a
     # test compositor must not take the tray of the user's session
     [ "${TRAY:-0}" = 1 ] || export FBWL_TRAY=0
+    # nor talk to the machine's logind (a sleep inhibitor on the host),
+    # unless LOGIND=1
+    [ "${LOGIND:-0}" = 1 ] || export FBWL_LOGIND=0
     # RENDERER=config: no WLR_RENDERER, session.renderer from init-wayland decides
     if [ "${RENDERER:-pixman}" = config ]; then unset WLR_RENDERER; else export WLR_RENDERER=${RENDERER:-pixman}; fi
     WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=${OUTPUTS:-1} \

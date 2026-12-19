@@ -43,8 +43,8 @@ ScreenIdle::~ScreenIdle() {
 void ScreenIdle::reconfigure() {
     m_cfg.timeoutMs = parseIdleMinutes(m_s.config.scr("screenOff"), 10 * 60000, false);
     m_cfg.fullscreenMs = parseIdleMinutes(m_s.config.scr("screenOffFullscreen"), 120 * 60000, true);
-    if (!m_off)
-        check();
+    m_cfg.lockMs = parseIdleMinutes(m_s.config.scr("lockAfter"), 0, false);
+    check();
 }
 
 void ScreenIdle::arm(int64_t ms) {
@@ -66,35 +66,61 @@ void ScreenIdle::activity() {
     // fires, check() looks at the time of the last input
 }
 
+void ScreenIdle::unlocked() {
+    // unlocking is the user being back (a password, a fingerprint): the
+    // time without input starts now, else it would lock again at once
+    m_lastActivity = m_s.nowMsec();
+    if (m_off)
+        switchOn();
+    check();
+}
+
 void ScreenIdle::offNow() {
     // time to let go of the mouse (button release, a sensitive mouse on
     // the desk) and of the key
     m_ignoreUntil = m_s.nowMsec() + 3000;
     switchOff();
+    check(); // the lock timer goes on while the screen is off
 }
 
 void ScreenIdle::check() {
     updateNotifier();
-    if (m_off)
-        return;
     IdleState st;
     st.idleMs = static_cast<uint32_t>(m_s.nowMsec() - m_lastActivity);
     st.inhibited = inhibited();
     st.fullscreen = fullscreenVisible();
-    IdleDecision d = idleDecision(m_cfg, st);
-    if (d.offNow) {
-        wlr_log(WLR_INFO, "screen off after %ld min without input", static_cast<long>(st.idleMs / 60000));
-        switchOff();
-        return;
+    int64_t next = 0; // the earliest look again, 0: none
+    auto soonest = [&next](int64_t ms) {
+        if (ms > 0 && (next == 0 || ms < next))
+            next = ms;
+    };
+    // the lock first (also while the screen is off: lockAfter may be the longer one)
+    if (!m_s.locked) {
+        IdleDecision l = lockDecision(m_cfg, st);
+        if (l.offNow) {
+            wlr_log(WLR_INFO, "locking after %ld min without input", static_cast<long>(st.idleMs / 60000));
+            m_s.lockScreen("idle");
+        }
+        soonest(l.recheckMs);
+        if (l.offNow)
+            soonest(5000); // the locker starts: look again (a new one if it did not lock)
     }
-    arm(d.recheckMs);
+    if (!m_off) {
+        IdleDecision d = idleDecision(m_cfg, st);
+        if (d.offNow) {
+            wlr_log(WLR_INFO, "screen off after %ld min without input", static_cast<long>(st.idleMs / 60000));
+            switchOff();
+        } else {
+            soonest(d.recheckMs);
+        }
+    }
+    arm(next);
 }
 
 void ScreenIdle::switchOff() {
     if (m_off)
         return;
     m_off = true;
-    arm(0);
     for (Output *o : m_s.outputs) {
         if (!o->wlr->enabled)
             continue; // switched off by the user (wlr-randr): not ours
@@ -154,7 +180,8 @@ static bool inhibitorVisible(wlr_surface *s) {
 }
 
 bool ScreenIdle::inhibited() const {
-    if (!m_s.idleInhibit)
+    // locked: the lock screen is what is visible, not the video behind it
+    if (!m_s.idleInhibit || m_s.locked)
         return false;
     wlr_idle_inhibitor_v1 *inh;
     wl_list_for_each(inh, &m_s.idleInhibit->inhibitors, link)
@@ -164,6 +191,8 @@ bool ScreenIdle::inhibited() const {
 }
 
 bool ScreenIdle::fullscreenVisible() const {
+    if (m_s.locked)
+        return false;
     for (Window *w : m_s.windows)
         if (w->fullscreen && w->isVisible())
             return true;

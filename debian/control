@@ -40,6 +40,7 @@ Recommends:
  fonts-dejavu-core,
  foot,
  librsvg2-common,
+ swaylock,
  xdg-desktop-portal-gtk,
  xdg-desktop-portal-wlr,
 Suggests:

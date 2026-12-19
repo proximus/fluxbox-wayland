@@ -3,6 +3,7 @@
 #include "Ipc.hh"
 #include "Client.hh"
 #include "Menu.hh"
+#include "Logind.hh"
 #include "Slit.hh"
 #include "Toolbar.hh"
 #include "Output.hh"
@@ -263,6 +264,31 @@ std::string Ipc::handle(const std::string &line) {
             return "error: no such output";
         }
         return "error: _headless add WxH | remove NAME";
+    }
+    if (cmd == "_lock") {
+        // _lock: locked, a lock screen running, shown on every monitor, how
+        // often the lock command was started, the sleep inhibitor
+        std::ostringstream o;
+        o << "locked=" << s.locked << "\tlocker=" << s.lockerRunning() << "\tshown=" << s.lockShownOnAllOutputs()
+          << "\tstarts=" << s.lockStarts << "\tinhibitor=" << (s.logind && s.logind->holdingInhibitor())
+          << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
+        return o.str();
+    }
+    if (cmd == "_sleep") {
+        // tests: what logind's PrepareForSleep does (_sleep 1: going to
+        // sleep, _sleep 0: woken up). Only with the headless backend.
+        auto parts = splitWs(line);
+        bool headless = false;
+        auto find = [](wlr_backend *b, void *d) {
+            if (wlr_backend_is_headless(b))
+                *static_cast<bool *>(d) = true;
+        };
+        if (wlr_backend_is_multi(s.backend))
+            wlr_multi_for_each_backend(s.backend, find, &headless);
+        if (!headless || !s.logind || parts.size() < 2)
+            return "error: _sleep 1|0 (headless backend only)";
+        s.logind->prepareForSleep(parts[1] == "1");
+        return "ok";
     }
     if (cmd == "_slit") {
         // _slit: the slit (placement, layer, hidden, geometry), then each

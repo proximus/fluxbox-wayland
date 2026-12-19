@@ -10,7 +10,9 @@ namespace fbwl {
 struct IdleSettings {
     int64_t timeoutMs = 10 * 60000;    // session.screen0.screenOff (minutes), 0: never
     int64_t fullscreenMs = 120 * 60000; // session.screen0.screenOffFullscreen, 0: no, -1: always
+    int64_t lockMs = 0;                 // session.screen0.lockAfter (minutes), 0: never
 };
+
 
 // "10" minutes, "0.5", "never"/"0" -> 0; for the fullscreen limit also
 // "always" -> -1. Invalid values give `def`.
@@ -29,6 +31,11 @@ struct IdleDecision {
     int64_t recheckMs = 0;
 };
 IdleDecision idleDecision(const IdleSettings &cfg, const IdleState &st);
+
+// When to lock the screen: the same rules as for switching it off (a visible
+// video player keeps it unlocked, a fullscreen window up to its limit), with
+// lockMs as the timeout.
+IdleDecision lockDecision(const IdleSettings &cfg, const IdleState &st);
 
 // --- dimming the toolbar (session.screen0.toolbar.dimAfter / dimLevel) ----
 

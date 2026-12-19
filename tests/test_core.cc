@@ -414,6 +414,28 @@ static void testIdlePolicy() {
     st.fullscreen = false;
     d = idleDecision(c, st);
     CHECK(!d.offNow && d.recheckMs == 0);
+    // the lock: the same rules with lockMs as the timeout
+    IdleSettings lk;
+    lk.timeoutMs = 10 * 60000;
+    lk.fullscreenMs = 120 * 60000;
+    lk.lockMs = 5 * 60000;
+    IdleState ls;
+    ls.idleMs = 4 * 60000;
+    CHECK(!lockDecision(lk, ls).offNow);
+    CHECK_EQ(lockDecision(lk, ls).recheckMs, int64_t(60000));
+    ls.idleMs = 5 * 60000;
+    CHECK(lockDecision(lk, ls).offNow);
+    CHECK(!idleDecision(lk, ls).offNow); // the screen goes off later
+    ls.inhibited = true;
+    CHECK(!lockDecision(lk, ls).offNow); // a video player
+    ls.inhibited = false;
+    ls.fullscreen = true;
+    CHECK(!lockDecision(lk, ls).offNow); // a game, up to the fullscreen limit
+    ls.idleMs = 121 * 60000;
+    CHECK(lockDecision(lk, ls).offNow);
+    lk.lockMs = 0;
+    CHECK(!lockDecision(lk, ls).offNow); // never
+    CHECK_EQ(lockDecision(lk, ls).recheckMs, int64_t(0));
 }
 
 static void testOutputModes() {

@@ -17,6 +17,7 @@
 #include "OutputManagement.hh"
 #include "Remember.hh"
 #include "StringUtil.hh"
+#include "Logind.hh"
 #include "Slit.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
@@ -83,6 +84,7 @@ struct Server::SessionLock {
     wlr_session_lock_v1 *lock;
     Listener newSurface, unlock, destroy;
     std::vector<std::unique_ptr<Listener>> surfaceListeners;
+    std::vector<wlr_output *> shownOn; // outputs whose lock surface is mapped
 
     SessionLock(Server &srv, wlr_session_lock_v1 *l) : s(srv), lock(l) {
         newSurface.connect(&l->events.new_surface, [this](void *d) {
@@ -94,12 +96,22 @@ struct Server::SessionLock {
             wlr_scene_node_set_position(&t->node, o->box.x, o->box.y);
             wlr_session_lock_surface_v1_configure(ls, o->box.width, o->box.height);
             auto map = std::make_unique<Listener>();
-            map->connect(&ls->surface->events.map, [this, ls](void *) { s.setKeyboardFocus(ls->surface); });
+            wlr_output *wo = ls->output;
+            map->connect(&ls->surface->events.map, [this, ls, wo](void *) {
+                s.setKeyboardFocus(ls->surface);
+                if (std::find(shownOn.begin(), shownOn.end(), wo) == shownOn.end())
+                    shownOn.push_back(wo);
+                if (s.lockShownOnAllOutputs())
+                    s.lockShown();
+            });
             surfaceListeners.push_back(std::move(map));
             s.setKeyboardFocus(ls->surface);
         });
         unlock.connect(&l->events.unlock, [this](void *) {
             s.locked = false;
+            wlr_log(WLR_INFO, "lock: unlocked");
+            if (s.screenIdle)
+                s.screenIdle->unlocked();
             for (Output *o : s.outputs)
                 if (o->lockBlank) {
                     wlr_scene_node_destroy(&o->lockBlank->node);
@@ -108,11 +120,18 @@ struct Server::SessionLock {
             s.revertFocus();
         });
         destroy.connect(&l->events.destroy, [this](void *) {
-            // a crashed locker keeps the screen locked (blanked) on purpose
+            // a crashed locker keeps the screen locked (blanked) on purpose;
+            // the next key or click starts a new one (Server::lockScreen)
+            if (s.locked)
+                wlr_log(WLR_ERROR, "lock: the lock screen is gone without unlocking: staying locked");
             surfaceListeners.clear();
             s.m_lock.reset();
         });
         s.locked = true;
+        s.m_lockStartMs = 0;
+        wlr_log(WLR_INFO, "lock: locked");
+        if (s.screenIdle)
+            s.screenIdle->lockChanged();
         s.hideMenus();
         s.endGrab(true);
         float black[4] = {0, 0, 0, 1};
@@ -138,6 +157,7 @@ Server::~Server() {
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
     screenIdle.reset(); // its timer and listeners on idle-inhibit
+    logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
         wl_event_source_remove(m_clockTimer);
@@ -540,6 +560,7 @@ void Server::initProtocols() {
     idleNotifier = wlr_idle_notifier_v1_create(display);
     idleInhibit = wlr_idle_inhibit_v1_create(display);
     screenIdle = std::make_unique<ScreenIdle>(*this);
+    logind = std::make_unique<Logind>(*this);
     pointerConstraints = wlr_pointer_constraints_v1_create(display);
     relativePointer = wlr_relative_pointer_manager_v1_create(display);
     pointerGestures = wlr_pointer_gestures_v1_create(display);
@@ -572,6 +593,39 @@ void Server::initProtocols() {
 
     outputMgmt = std::make_unique<OutputManagement>(*this);
     foreignToplevels = std::make_unique<ForeignToplevelManager>(*this);
+}
+
+std::string Server::lockCommand() const { return config.str("session.lockCommand", "swaylock -f"); }
+
+void Server::lockScreen(const std::string &why) {
+    if (locked && m_lock)
+        return; // a lock screen has the session
+    uint32_t now = nowMsec();
+    if (m_lockStartMs && now - m_lockStartMs < 5000)
+        return; // one is starting
+    std::string cmd = lockCommand();
+    if (trim(cmd).empty()) {
+        wlr_log(WLR_ERROR, "lock (%s): session.lockCommand is empty", why.c_str());
+        return;
+    }
+    wlr_log(WLR_INFO, "lock (%s): %s", why.c_str(), cmd.c_str());
+    m_lockStartMs = now ? now : 1;
+    ++lockStarts;
+    spawn(cmd);
+}
+
+bool Server::lockShownOnAllOutputs() const {
+    if (!locked || !m_lock)
+        return false;
+    for (Output *o : outputs)
+        if (o->wlr->enabled && std::find(m_lock->shownOn.begin(), m_lock->shownOn.end(), o->wlr) == m_lock->shownOn.end())
+            return false;
+    return true;
+}
+
+void Server::lockShown() {
+    if (logind)
+        logind->lockShown();
 }
 
 void Server::onNewSessionLock(wlr_session_lock_v1 *lock) {
@@ -674,7 +728,9 @@ void Server::loadConfig() {
     else
         rebuildMenus();
     if (screenIdle)
-        screenIdle->reconfigure(); // screenOff, screenOffFullscreen
+        screenIdle->reconfigure(); // screenOff, screenOffFullscreen, lockAfter
+    if (logind)
+        logind->reconfigure();     // lockBeforeSleep
 
     if (!toolbar)
         toolbar = std::make_unique<Toolbar>(*this);
