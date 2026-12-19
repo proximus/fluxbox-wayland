@@ -41,6 +41,7 @@ Recommends:
  foot,
  librsvg2-common,
  xdg-desktop-portal-gtk,
+ xdg-desktop-portal-wlr,
 Suggests:
  fluxbox,
  fuzzel,

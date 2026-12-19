@@ -3,10 +3,13 @@
 //   Activate X Y | SecondaryActivate X Y | ContextMenu X Y | Scroll D ORIENTATION
 //   AboutToShow ID | Event ID TYPE
 //
-//   sni-item SECONDS [--no-activate] [--status STATUS] [--icon NAME]
+//   sni-item SECONDS [--no-activate] [--activate-error NAME] [--status STATUS] [--icon NAME]
 //
 // --no-activate: no Activate method (like AppIndicator items, which only
-// have a menu). Without --icon the icon is a 16x16 pixmap.
+// have a menu). --activate-error: Activate answers with that D-Bus error
+// (e.g. org.freedesktop.DBus.Error.NoReply, what the caller gets from an
+// application too busy to answer in time). Without --icon the icon is a
+// 16x16 pixmap.
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include <stdio.h>
@@ -18,6 +21,7 @@
 
 static const char *status = "Active";
 static const char *icon_name = "";
+static const char *activate_error = NULL;
 
 static int prop_str(sd_bus *bus, const char *path, const char *iface, const char *prop, sd_bus_message *reply,
                     void *userdata, sd_bus_error *err) {
@@ -67,6 +71,8 @@ static int method_xy(sd_bus_message *m, void *userdata, sd_bus_error *err) {
     sd_bus_message_read(m, "ii", &x, &y);
     printf("%s %d %d\n", sd_bus_message_get_member(m), x, y);
     fflush(stdout);
+    if (activate_error && !strcmp(sd_bus_message_get_member(m), "Activate"))
+        return sd_bus_reply_method_errorf(m, activate_error, "test error");
     return sd_bus_reply_method_return(m, "");
 }
 
@@ -225,6 +231,8 @@ int main(int argc, char **argv) {
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--no-activate"))
             no_activate = 1;
+        else if (!strcmp(argv[i], "--activate-error") && i + 1 < argc)
+            activate_error = argv[++i];
         else if (!strcmp(argv[i], "--status") && i + 1 < argc)
             status = argv[++i];
         else if (!strcmp(argv[i], "--icon") && i + 1 < argc)

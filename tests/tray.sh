@@ -65,6 +65,22 @@ I move $((X2 + W / 2)) $((Y2 + W / 2)) \; click 1; sleep 0.8
 check "no Activate: the left click shows its menu" "$($H remote _menu)" open
 I key Escape; sleep 0.3
 
+# Activate failing because the application was too slow to answer (a
+# timeout, like Flameshot without a screenshot portal): it got the click,
+# no menu; another error (it has no Activate of its own): its menu
+kill $S2 2>/dev/null; sleep 0.5
+./$B/tests/sni-item 30 --activate-error org.freedesktop.DBus.Error.NoReply > $CFG/item2.log 2>&1 & S2=$!
+sleep 1
+I move $((X2 + W / 2)) $((Y2 + W / 2)) \; click 1; sleep 0.8
+check "Activate timed out: it got the click" "$(grep -c '^Activate' $CFG/item2.log)" 1
+check "and no menu" "$($H remote _menu)" closed
+kill $S2 2>/dev/null; sleep 0.5
+./$B/tests/sni-item 30 --activate-error org.freedesktop.DBus.Error.UnknownMethod > $CFG/item2.log 2>&1 & S2=$!
+sleep 1
+I move $((X2 + W / 2)) $((Y2 + W / 2)) \; click 1; sleep 0.8
+check "Activate unknown: its menu" "$($H remote _menu)" open
+I key Escape; sleep 0.3
+
 # Passive items are not shown
 ./$B/tests/sni-item 30 --status Passive > $CFG/item3.log 2>&1 & S3=$!
 sleep 1

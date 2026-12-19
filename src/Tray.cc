@@ -232,13 +232,26 @@ struct TrayCallbacks {
     }
     static int callReply(sd_bus_message *m, void *d, sd_bus_error *) {
         // Activate and ContextMenu: AppIndicator items have none (an error),
-        // they want their menu shown
+        // they want their menu shown. Not when the application was too slow
+        // to answer or is gone: it got the click (Flameshot answers a left
+        // click only when its screenshot is done or failed, after the D-Bus
+        // timeout when no screenshot portal is there), a menu half a minute
+        // later would be a surprise.
         auto *c = static_cast<Ctx *>(d);
-        if (c->flag && sd_bus_message_is_method_error(m, nullptr))
+        if (c->flag && sd_bus_message_is_method_error(m, nullptr) && wantsMenuAfter(sd_bus_message_get_error(m)))
             if (Tray::Item *it = c->tray->findItem(c->key))
                 if (!it->menuPath.empty())
                     c->tray->openMenu(*it, c->x, c->y);
         return 0;
+    }
+    static bool wantsMenuAfter(const sd_bus_error *e) {
+        if (!e || !e->name)
+            return true;
+        for (const char *n : {SD_BUS_ERROR_NO_REPLY, SD_BUS_ERROR_TIMEOUT, SD_BUS_ERROR_SERVICE_UNKNOWN,
+                              SD_BUS_ERROR_NAME_HAS_NO_OWNER, SD_BUS_ERROR_DISCONNECTED})
+            if (!strcmp(e->name, n))
+                return false;
+        return true;
     }
     static int ignore(sd_bus_message *, void *, sd_bus_error *) { return 0; }
     static int layout(sd_bus_message *m, void *d, sd_bus_error *) {
