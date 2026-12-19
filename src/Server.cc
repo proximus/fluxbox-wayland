@@ -653,6 +653,7 @@ void Server::initXwayland() {
         return true;
     }, this);
     m_xwlReady.connect(&xwayland->events.ready, [this](void *) {
+        wlr_log(WLR_INFO, "XWayland ready: its window manager is connected");
         wlr_xwayland_set_seat(xwayland, seat);
         initX11Icons();
         loadXresources();

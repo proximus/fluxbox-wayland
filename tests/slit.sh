@@ -38,8 +38,18 @@ FULL=$($H remote _outputs | head -1 | cut -f2)
 OW=$(echo "$FULL" | cut -d, -f3 | cut -dx -f1); OH=$(echo "$FULL" | cut -dx -f2)
 
 check "no dock apps: no slit" "$(slitf visible)" 0
-DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock 64x64 > /dev/null & D1=$!
-sleep 1.5
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock 64x64 > $CFG/dock1.out 2>&1 & D1=$!
+# up to 10 s (slow machines): in the slit, or (wrongly) a window
+for i in $(seq 1 50); do
+    [ "$(slitf visible)" = 1 ] || $H remote _windows | grep -q fbwl-dock1 && break
+    sleep 0.2
+done
+if [ "$(slitf visible)" != 1 ]; then
+    echo "   the first dock app is not in the slit; what happened:"
+    echo "   x11-icon: $(cat $CFG/dock1.out | tr '\n' ' ') (running: $(kill -0 $D1 2>/dev/null && echo yes || echo no))"
+    $H remote _windows | sed 's/^/   window: /'
+    grep -E -i 'xwayland|xwm|slit|dock' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -20
+fi
 check "a dock app: the slit is there" "$(slitf visible)" 1
 check "it is no window" "$($H remote _windows | grep -c fbwl-dock1)" 0
 G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
