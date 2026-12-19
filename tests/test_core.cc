@@ -13,6 +13,7 @@
 #include "OutputModes.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
+#include "SlitLayout.hh"
 #include "StringUtil.hh"
 #include "Texture.hh"
 #include "Theme.hh"
@@ -547,6 +548,51 @@ static void testInitWayland() {
     CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
 }
 
+static void testSlitLayout() {
+    SlitPlacement p = SlitPlacement::RightBottom;
+    CHECK(parseSlitPlacement("LeftCenter", p) && p == SlitPlacement::LeftCenter);
+    CHECK(parseSlitPlacement(" bottomright ", p) && p == SlitPlacement::BottomRight);
+    CHECK(!parseSlitPlacement("Middle", p) && p == SlitPlacement::BottomRight); // unknown: unchanged
+    CHECK_EQ(std::string(slitPlacementName(SlitPlacement::TopCenter)), std::string("TopCenter"));
+    CHECK(slitVertical(SlitPlacement::LeftTop) && slitVertical(SlitPlacement::RightBottom));
+    CHECK(!slitVertical(SlitPlacement::TopLeft) && !slitVertical(SlitPlacement::BottomCenter));
+
+    const SlitRect out{0, 0, 3072, 1728};
+    // gkrellm alone at the left edge, centred (the user's setup at scale 1.25)
+    SlitGeometry g = layoutSlit(SlitPlacement::LeftCenter, out, {{154, 1579}}, 1, 2);
+    CHECK_EQ(g.frame, (SlitRect{0, (1728 - 1585) / 2, 160, 1585}));
+    CHECK_EQ(g.items.size(), size_t(1));
+    if (!g.items.empty())
+        CHECK_EQ(g.items[0], (SlitRect{3, g.frame.y + 3, 154, 1579}));
+    CHECK_EQ(g.strutLeft, 160);
+    CHECK_EQ(g.strutRight + g.strutTop + g.strutBottom, 0);
+    CHECK_EQ(g.hidden, (SlitRect{-158, g.frame.y, 160, 1585})); // 2 px left
+    // two dock apps stacked at the right bottom, the narrower one centred
+    g = layoutSlit(SlitPlacement::RightBottom, out, {{64, 64}, {48, 32}}, 0, 4);
+    CHECK_EQ(g.frame, (SlitRect{3072 - 72, 1728 - 108, 72, 108}));
+    if (g.items.size() == 2) {
+        CHECK_EQ(g.items[0], (SlitRect{3072 - 68, 1728 - 104, 64, 64}));
+        CHECK_EQ(g.items[1], (SlitRect{3072 - 72 + 4 + 8, 1728 - 104 + 68, 48, 32}));
+    }
+    CHECK_EQ(g.strutRight, 72);
+    CHECK_EQ(g.hidden.x, 3072 - 2);
+    // horizontal at the top centre of a second monitor
+    g = layoutSlit(SlitPlacement::TopCenter, {3072, 0, 1920, 1080}, {{64, 64}, {64, 48}}, 1, 2);
+    CHECK_EQ(g.frame, (SlitRect{3072 + (1920 - 136) / 2, 0, 136, 70}));
+    if (g.items.size() == 2)
+        CHECK_EQ(g.items[1], (SlitRect{g.frame.x + 1 + 2 + 64 + 2, 1 + 2 + 8, 64, 48}));
+    CHECK_EQ(g.strutTop, 70);
+    CHECK_EQ(g.hidden.y, -70 + 2);
+    // bottom: hidden below; a border wider than the peek stays visible
+    g = layoutSlit(SlitPlacement::BottomLeft, out, {{10, 10}}, 5, 0);
+    CHECK_EQ(g.hidden.y, 1728 - 5);
+    CHECK_EQ(g.strutBottom, 20);
+    // no dock apps: nothing
+    g = layoutSlit(SlitPlacement::LeftCenter, out, {}, 1, 2);
+    CHECK_EQ(g.frame.w + g.frame.h + g.strutLeft, 0);
+    CHECK(g.items.empty());
+}
+
 static void testToolbarDim() {
     CHECK_EQ(parseDimAfter("10"), int64_t(10000));
     CHECK_EQ(parseDimAfter(" 0.5 "), int64_t(500));
@@ -694,6 +740,7 @@ int main() {
     testIconTheme();
     testAppIcons();
     testToolbarDim();
+    testSlitLayout();
     testNetWmIcon();
     testResourceDB();
     testColor();

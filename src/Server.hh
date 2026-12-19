@@ -29,6 +29,7 @@ class Menu;
 class Output;
 class OutputManagement;
 class Remember;
+class Slit;
 class Toolbar;
 class Unmanaged;
 class ScreenIdle;
@@ -47,7 +48,7 @@ enum class FocusModel { Click, Mouse, StrictMouse };
 
 // Attached to scene nodes (node->data) so hit testing finds the owner.
 struct NodeTag {
-    enum Kind { None, Window, LayerSurface, Menu, Toolbar, Unmanaged, Background, Osd } kind = None;
+    enum Kind { None, Window, LayerSurface, Menu, Toolbar, Unmanaged, Background, Osd, Slit } kind = None;
     void *ptr = nullptr;
 };
 
@@ -56,6 +57,7 @@ struct Options {
     std::string rcFile;        // -rc
     std::string startupCmd;    // -s
     bool noXwayland = false;
+    bool noSlit = false;       // -no-slit
     bool debug = false;
     std::vector<std::string> argv; // for restart
 };
@@ -125,6 +127,7 @@ public:
     std::unique_ptr<Keys> keys;
     std::unique_ptr<Menu> rootMenu, windowMenu, workspaceMenu, clientMenu, customMenu;
     std::unique_ptr<Toolbar> toolbar;
+    std::unique_ptr<Slit> slit; // X11 dock apps (nullptr with -no-slit)
     std::unique_ptr<Remember> remember;
     std::unique_ptr<Background> background;
     std::unique_ptr<Ipc> ipc;
@@ -269,7 +272,7 @@ public:
     bool isMovingOrResizing(const Window *w) const {
         return w && m_grab.win == w && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize);
     }
-    void clientGone(Client *c) { if (m_activatedClient == c) m_activatedClient = nullptr; }
+    void clientGone(Client *c);
     void processCursorMotion(uint32_t time, bool from_device = true);
     void cancelKeyChain();
     void setKeyMode(const std::string &mode);

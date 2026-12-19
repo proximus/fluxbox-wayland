@@ -11,6 +11,7 @@
 #include "ScreenIdle.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
+#include "Slit.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -588,8 +589,17 @@ const std::map<std::string, Factory> &factories() {
                 s.toolbar->toggleAbove();
         };
     };
-    f["toggleslitbarabove"] = f["toggleslithidden"] = f["toggleslitabove"] = [](const std::string &) -> Fn {
-        return [](Server &, CmdContext &) {};
+    f["toggleslitabove"] = f["toggleslitbarabove"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) {
+            if (s.slit)
+                s.slit->toggleAbove();
+        };
+    };
+    f["toggleslithidden"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) {
+            if (s.slit)
+                s.slit->toggleHidden();
+        };
     };
 
     // --- window commands --------------------------------------------------------------

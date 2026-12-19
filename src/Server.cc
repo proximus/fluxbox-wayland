@@ -17,6 +17,7 @@
 #include "OutputManagement.hh"
 #include "Remember.hh"
 #include "StringUtil.hh"
+#include "Slit.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -172,6 +173,7 @@ Server::~Server() {
     m_oneShotCommands.clear();
     keys.reset();
     toolbar.reset();
+    slit.reset();
     background.reset();
     remember.reset();
     outputMgmt.reset();
@@ -678,6 +680,12 @@ void Server::loadConfig() {
         toolbar = std::make_unique<Toolbar>(*this);
     else
         toolbar->reconfigure();
+    if (!opts.noSlit) {
+        if (!slit)
+            slit = std::make_unique<Slit>(*this);
+        else
+            slit->reconfigure();
+    }
     // the system tray, when the toolbar shows it (fluxbox' default tools do)
     if (!tray && toLower(config.scr("toolbar.tools", "systemtray")).find("systemtray") != std::string::npos)
         tray = std::make_unique<Tray>(*this);
@@ -1474,10 +1482,35 @@ Output *Server::outputForWindow(const Window *w) const {
 
 wlr_box Server::fullArea(const Output *o) const { return o ? o->box : wlr_box{0, 0, 0, 0}; }
 
+void Server::clientGone(Client *c) {
+    if (m_activatedClient == c)
+        m_activatedClient = nullptr;
+    if (slit)
+        slit->remove(c);
+}
+
 wlr_box Server::usableArea(const Output *o) const {
     if (!o)
         return {0, 0, 0, 0};
     wlr_box b = o->usable.width > 0 ? o->usable : o->box;
+    // the slit's edge (unless maxOver or autoHide); the toolbar's below
+    if (slit && slit->output() == o) {
+        auto cut = [&](int top, int bottom, int left, int right) {
+            if (int t = o->box.y + top; top > 0 && b.y < t) {
+                b.height -= t - b.y;
+                b.y = t;
+            }
+            if (int bt = o->box.y + o->box.height - bottom; bottom > 0 && b.y + b.height > bt)
+                b.height = bt - b.y;
+            if (int l = o->box.x + left; left > 0 && b.x < l) {
+                b.width -= l - b.x;
+                b.x = l;
+            }
+            if (int r = o->box.x + o->box.width - right; right > 0 && b.x + b.width > r)
+                b.width = r - b.x;
+        };
+        cut(slit->strutTop(), slit->strutBottom(), slit->strutLeft(), slit->strutRight());
+    }
     if (toolbar && toolbar->output() == o) {
         if (int t = toolbar->strutTop(); t > 0) {
             int top = o->box.y + t;
@@ -1500,6 +1533,8 @@ void Server::arrangeOutputs() {
         arrangeLayers(*this, o);
     if (toolbar)
         toolbar->arrange();
+    if (slit)
+        slit->arrange();
     // No monitor at all (the only one unplugged, or gone while a text
     // console has it): leave the windows as they are, they get it back
     if (!haveUsableOutput())
@@ -1552,6 +1587,11 @@ void Server::updateRenderScale() {
             c->scaleChanged();
     for (Unmanaged *u : unmanaged)
         xwaylandScaleChanged(u);
+    if (slit) {
+        for (Client *c : slit->clients())
+            c->scaleChanged(); // shown at the new size
+        slit->arrange();       // and told its new X11 position
+    }
     loadXresources();
     if (xcursorMgr)
         wlr_xcursor_manager_load(xcursorMgr, static_cast<float>(s));

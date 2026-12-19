@@ -363,6 +363,16 @@ void Theme::apply() {
     t.iconBorderWidth = L.integer({"toolbar.iconbar.focused.borderWidth", "toolbar.iconbar.borderWidth"}, 0, 0, 20);
     t.iconBorderColor = L.color({"toolbar.iconbar.focused.borderColor", "toolbar.iconbar.borderColor", "borderColor"}, black);
 
+    // --- slit ----------------------------------------------------------------
+    SlitTheme &sl = slit;
+    if (m_db.get("slit"))
+        L.texture(sl.texture, {"slit"}, "flat solid", grey, grey);
+    else
+        sl.texture = t.toolbar;
+    sl.borderWidth = L.integer({"slit.borderWidth", "borderWidth"}, 0, 0, 50);
+    sl.borderColor = L.color({"slit.borderColor", "borderColor"}, black);
+    sl.bevelWidth = L.integer({"slit.bevelWidth", "bevelWidth"}, 0, 0, 20);
+
     // --- background ----------------------------------------------------------
     BackgroundTheme &bg = background;
     bg = BackgroundTheme{};

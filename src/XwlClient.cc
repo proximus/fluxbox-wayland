@@ -3,6 +3,7 @@
 #include "Client.hh"
 #include "Output.hh"
 #include "Server.hh"
+#include "Slit.hh"
 #include "Window.hh"
 
 namespace fbwl {
@@ -165,6 +166,12 @@ public:
             XTRACE(m_xs, "request configure %d,%d %dx%d mask 0x%x%s", ev->x, ev->y, ev->width, ev->height,
                    ev->mask, window ? (server.isMovingOrResizing(window) ? " (during drag: ignored)" : "")
                                     : " (not mapped)");
+            if (server.slit && server.slit->has(this)) {
+                // a dock app: its size, our place for it
+                wlr_xwayland_surface_configure(m_xs, m_xs->x, m_xs->y, ev->width, ev->height);
+                server.slit->clientResized(this);
+                return;
+            }
             if (!window) {
                 wlr_xwayland_surface_configure(m_xs, ev->x, ev->y, ev->width, ev->height);
                 return;
@@ -447,6 +454,16 @@ public:
                                       WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER));
     }
     bool skipTaskbar() const override { return m_xs->skip_taskbar; }
+    bool isDockApp() const override {
+        // ICCCM: mapped with initial_state WithdrawnState; window managers
+        // with a dock (fluxbox' slit, WindowMaker) take these as dock apps
+        const xcb_icccm_wm_hints_t *h = m_xs->hints;
+        if (!h || !(h->flags & XCB_ICCCM_WM_HINT_STATE) || h->initial_state != XCB_ICCCM_WM_STATE_WITHDRAWN)
+            return false;
+        // WindowMaker style dock apps draw in their icon window, which would
+        // have to be mapped and shown instead: not yet, they stay windows
+        return !((h->flags & XCB_ICCCM_WM_HINT_ICON_WINDOW) && h->icon_window);
+    }
 
 private:
     void onMap() {
@@ -459,6 +476,11 @@ private:
         m_lastY = m_xs->y;
         m_lastW = m_xs->width;
         m_lastH = m_xs->height;
+        if (server.slit && isDockApp()) {
+            mapped = true;
+            server.slit->add(this);
+            return;
+        }
         handleMap();
         if (window) {
             if (m_xs->maximized_horz || m_xs->maximized_vert)
@@ -473,6 +495,10 @@ private:
         }
     }
     void onUnmap() {
+        if (server.slit && server.slit->has(this)) {
+            mapped = false;
+            server.slit->remove(this);
+        }
         handleUnmap();
         m_shownSize.disconnect();
         if (m_surfaceNode) {

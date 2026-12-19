@@ -79,6 +79,13 @@ struct ToolbarTheme {
     int effectiveHeight() const;
 };
 
+struct SlitTheme {
+    Texture texture; // "slit" (the toolbar's when the style has none, like fluxbox)
+    Color borderColor = Color::rgb(0, 0, 0);
+    int borderWidth = 0;
+    int bevelWidth = 0;
+};
+
 struct BackgroundTheme {
     Texture texture;
     bool none = false;   // "background: none" - leave background alone
@@ -97,6 +104,7 @@ public:
     WindowTheme window;
     MenuTheme menu;
     ToolbarTheme toolbar;
+    SlitTheme slit;
     BackgroundTheme background;
 
     const std::string &stylePath() const { return m_path; }

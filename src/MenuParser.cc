@@ -9,6 +9,7 @@
 #include "MenuFile.hh"
 #include "Output.hh"
 #include "ScreenIdle.hh"
+#include "Slit.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
@@ -293,6 +294,48 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
     return m;
 }
 
+// The slit's menu (right click on the slit, Configuration > Slit), like
+// fluxbox': placement, layer, auto hide, maximize over, alpha, and the order
+// of the dock apps (saved in the slitlist file).
+std::unique_ptr<Menu> slitMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Slit");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto place = std::make_unique<Menu>(s, "Placement");
+        for (auto [label, value] : {std::pair{"Top Left", "TopLeft"}, std::pair{"Top Center", "TopCenter"},
+                                    std::pair{"Top Right", "TopRight"}, std::pair{"Left Top", "LeftTop"},
+                                    std::pair{"Left Center", "LeftCenter"}, std::pair{"Left Bottom", "LeftBottom"},
+                                    std::pair{"Right Top", "RightTop"}, std::pair{"Right Center", "RightCenter"},
+                                    std::pair{"Right Bottom", "RightBottom"}, std::pair{"Bottom Left", "BottomLeft"},
+                                    std::pair{"Bottom Center", "BottomCenter"},
+                                    std::pair{"Bottom Right", "BottomRight"}})
+            addChoice(*place, label, "slit.placement", value, "RightBottom");
+        menu.addSubmenu("Placement", std::move(place));
+        auto layer = std::make_unique<Menu>(s, "Layer");
+        for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})
+            addChoice(*layer, layerName(l), "slit.layer", layerName(l), "Dock");
+        menu.addSubmenu("Layer", std::move(layer));
+        addToggle(menu, "Auto hide", "slit.autoHide", false);
+        addToggle(menu, "Maximize Over", "slit.maxOver", false);
+        menu.addSubmenu("Alpha", alphaMenu(s, "Alpha", "slit.alpha"));
+        if (s.slit && s.slit->clients().size() > 1) {
+            auto order = std::make_unique<Menu>(s, "Clients");
+            for (Client *c : s.slit->clients()) {
+                std::string name = c->instanceName().empty() ? c->appId() : c->instanceName();
+                auto one = std::make_unique<Menu>(s, name);
+                for (auto [label, dir] : {std::pair{"Cycle Up", -1}, std::pair{"Cycle Down", 1}})
+                    one->addAction(label, [c, dir = dir](Server &s, CmdContext &) {
+                        if (s.slit && s.slit->has(c))
+                            s.slit->cycle(c, dir);
+                    }).closeOnActivate = false;
+                order->addSubmenu(name, std::move(one));
+            }
+            menu.addSubmenu("Clients", std::move(order));
+        }
+    };
+    return m;
+}
+
 // Configuration > Toolbar > Dim when idle (OLED): saved in init-wayland as
 // session.screen0.toolbar.dimAfter (seconds) and toolbar.dimLevel (%).
 std::unique_ptr<Menu> toolbarDimMenu(Server &s) {
@@ -375,6 +418,8 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         addToggle(*toolbar, "Maximize Over", "toolbar.maxOver", false);
         toolbar->addSubmenu("Dim when idle", toolbarDimMenu(s));
         menu.addSubmenu("Toolbar", std::move(toolbar));
+        if (s.slit)
+            menu.addSubmenu("Slit", slitMenu(s));
     };
     return m;
 }
@@ -505,6 +550,8 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
 }
 
 } // namespace
+
+std::unique_ptr<Menu> buildSlitMenu(Server &s) { return slitMenu(s); }
 
 std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
     MenuFile mf = parseMenuFile(path);

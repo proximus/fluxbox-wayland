@@ -128,7 +128,9 @@ int main(int argc, char **argv) {
             return 0;
         } else if (a == "-display" || a == "-screen") {
             ++i; // X11 options of fluxbox, meaningless here
-        } else if (a == "-no-slit" || a == "-sync" || a == "-i" || a == "-info") {
+        } else if (a == "-no-slit") {
+            opts.noSlit = true; // dock apps become ordinary windows
+        } else if (a == "-sync" || a == "-i" || a == "-info") {
         } else {
             fprintf(stderr, "unknown option %s\n", a.c_str());
             usage(argv[0]);

@@ -3,6 +3,7 @@
 #include "Ipc.hh"
 #include "Client.hh"
 #include "Menu.hh"
+#include "Slit.hh"
 #include "Toolbar.hh"
 #include "Output.hh"
 #include "Tray.hh"
@@ -262,6 +263,11 @@ std::string Ipc::handle(const std::string &line) {
             return "error: no such output";
         }
         return "error: _headless add WxH | remove NAME";
+    }
+    if (cmd == "_slit") {
+        // _slit: the slit (placement, layer, hidden, geometry), then each
+        // dock app: name and x,y,WxH
+        return s.slit ? s.slit->describe() : "visible=0\n";
     }
     if (cmd == "_toolbar") {
         // _toolbar: where it is and how dark (dimming: 0 = as usual, 1 = black)

@@ -65,6 +65,7 @@ srcs = files(
   'src/ScreenIdle.cc',
   'src/Tray.cc',
   'src/WindowIcon.cc',
+  'src/Slit.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -87,6 +88,7 @@ core_srcs = files(
   'src/ResizeDirection.cc',
   'src/IdlePolicy.cc',
   'src/IconTheme.cc',
+  'src/SlitLayout.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

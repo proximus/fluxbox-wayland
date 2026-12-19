@@ -15,6 +15,7 @@
 #include "Tray.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
+#include "Slit.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -709,6 +710,8 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     }
     if (toolbar)
         toolbar->motion(cx, cy);
+    if (slit)
+        slit->motion(cx, cy);
 
     Hit h = hitTest(*this, cx, cy);
     if (h.surface) {
@@ -977,6 +980,19 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     }
 
     Hit h = hitTest(*this, cx, cy);
+
+    // the slit: a dock app gets the click; on the slit itself OnSlit
+    // bindings, else the right button shows its menu (like fluxbox)
+    if (h.tag && h.tag->kind == NodeTag::Slit) {
+        if (h.surface) {
+            wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
+            return;
+        }
+        unsigned matched = 0;
+        if (!runBinding({CTX_SLIT}, nullptr, nullptr, 0, matched, false) && button == 3)
+            showTrayMenu(buildSlitMenu(*this), static_cast<int>(cx), static_cast<int>(cy));
+        return;
+    }
 
     // layer surfaces and override redirect windows get the click directly
     if (h.tag && (h.tag->kind == NodeTag::LayerSurface || h.tag->kind == NodeTag::Unmanaged)) {

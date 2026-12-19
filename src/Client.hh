@@ -78,6 +78,8 @@ public:
     virtual bool isDialog() const { return false; }
     virtual bool isSplash() const { return false; }
     virtual bool isDock() const { return false; }
+    // an X11 dock app (starts withdrawn, like gkrellm -w): for the slit
+    virtual bool isDockApp() const { return false; }
     virtual bool wantsDecorations() const { return true; }
     virtual bool skipTaskbar() const { return false; }
     // Called when the client requests to be activated

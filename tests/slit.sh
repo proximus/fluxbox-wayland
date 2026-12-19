@@ -1,0 +1,100 @@
+#!/bin/sh
+# slit.sh - X11 dock apps (mapped withdrawn, like gkrellm -w) go into the
+# slit at session.screen0.slit.placement instead of becoming windows; the
+# slit reserves its edge (not with maxOver or autoHide), follows a dock
+# app's new size, orders the dock apps like the slitlist file (and adds new
+# ones to it), hides itself with autoHide and goes away with its last dock
+# app.
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+B=${BUILD:-build}
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+slitf() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+items() { $H remote _slit | tail -n +2 | tr '\t' ' ' | tr '\n' ';'; }
+usable() { $H remote _outputs | head -1 | tr '\t' '\n' | sed -n 's/^usable=//p'; }
+CFG=/tmp/fbwl-slittest
+rm -rf $CFG; mkdir -p $CFG
+printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
+init() {
+    printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.slitlistFile: %s/slitlist\n' $CFG $CFG $CFG > $CFG/init
+    printf 'session.screen0.toolbar.visible: false\nsession.styleFile: %s/data/styles/bloe\n' "$PWD" >> $CFG/init
+    printf 'session.screen0.slit.%s\n' "$@" >> $CFG/init
+}
+start() {
+    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+    . /tmp/fbwl-headless.env
+    X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+}
+init "placement: LeftCenter" "autoHide: false" "maxOver: false"
+start
+if ! DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
+    echo "skip XWayland not usable here"
+    $H stop >/dev/null 2>&1
+    exit 0
+fi
+FULL=$($H remote _outputs | head -1 | cut -f2)
+OW=$(echo "$FULL" | cut -d, -f3 | cut -dx -f1); OH=$(echo "$FULL" | cut -dx -f2)
+
+check "no dock apps: no slit" "$(slitf visible)" 0
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock 64x64 > /dev/null & D1=$!
+sleep 1.5
+check "a dock app: the slit is there" "$(slitf visible)" 1
+check "it is no window" "$($H remote _windows | grep -c fbwl-dock1)" 0
+G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
+SW=$(echo "$G" | cut -d, -f3 | cut -dx -f1); SH=$(echo "$G" | cut -dx -f2)
+check "LeftCenter: at the left edge" "$SX" 0
+check "and centred" "$(( SY == (OH - SH) / 2 ))" 1
+check "the dock app inside, its own size" "$($H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3)" 64x64
+check "the slit's edge is reserved" "$(usable | cut -d, -f1)" "$SW"
+
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock 48x32 > /dev/null & D2=$!
+sleep 1.5
+check "two dock apps, in the order they came" "$($H remote _slit | tail -n +2 | cut -f1 | tr '\n' ' ')" "fbwl-dock1 fbwl-dock2 "
+check "the slitlist file has both" "$(tr '\n' ' ' < $CFG/slitlist)" "fbwl-dock1 fbwl-dock2 "
+
+# a dock app that grows: the slit follows
+H1=$(slitf geom | cut -dx -f2)
+kill -USR1 $D1; sleep 0.8
+check "a dock app's new size" "$($H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3)" 64x128
+check "the slit grows with it" "$(( $(slitf geom | cut -dx -f2) - H1 ))" 64
+
+# the menu (Configuration > Slit)
+check "Configuration > Slit" "$($H remote _menutree | grep -c '^  Slit/')" 1
+
+# placement, maxOver, autoHide from init
+init "placement: RightBottom" "autoHide: false" "maxOver: true"
+$H remote Reconfigure >/dev/null; sleep 0.8
+G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
+SW=$(echo "$G" | cut -d, -f3 | cut -dx -f1); SH=$(echo "$G" | cut -dx -f2)
+check "RightBottom: at the right bottom corner" "$((SX + SW)),$((SY + SH))" "$OW,$OH"
+check "maxOver: no reserved edge" "$(usable)" "$FULL"
+init "placement: RightBottom" "autoHide: true" "maxOver: false"
+$H remote Reconfigure >/dev/null; sleep 0.5
+I move 200 200; sleep 0.8
+check "autoHide: hidden" "$(slitf hidden)" 1
+check "only 2 pixels left at the edge" "$(slitf geom | cut -d, -f1)" "$((OW - 2))"
+check "autoHide: no reserved edge" "$(usable)" "$FULL"
+I move $((OW - 1)) $((OH - 10)); sleep 0.5
+check "the pointer at the edge shows it" "$(slitf hidden)" 0
+I move 200 200; sleep 0.8
+check "and away hides it again" "$(slitf hidden)" 1
+
+# the order from the slitlist file at the next start
+kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null; sleep 0.5
+check "the last dock app gone: no slit" "$(slitf visible)" 0
+$H stop >/dev/null 2>&1
+printf 'fbwl-dock2\nfbwl-dock1\n' > $CFG/slitlist
+init "placement: LeftTop" "autoHide: false" "maxOver: false"
+start
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock > /dev/null & D1=$!
+sleep 1
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock > /dev/null & D2=$!
+sleep 1.5
+check "ordered like the slitlist" "$($H remote _slit | tail -n +2 | cut -f1 | tr '\n' ' ')" "fbwl-dock2 fbwl-dock1 "
+kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null
+$H stop >/dev/null 2>&1
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+[ $fail -eq 0 ] && echo "all slit tests passed"
+exit $fail

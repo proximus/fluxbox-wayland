@@ -170,6 +170,28 @@ fluxbox-wayland is the `org.kde.StatusNotifierWatcher` on the session bus
   their own).
 * `fluxbox-remote-wayland _tray` lists the items.
 
+## Slit
+
+X11 dock apps (programs whose window starts withdrawn, like `gkrellm -w`)
+go into the slit instead of becoming windows, as in fluxbox:
+
+* `session.screen0.slit.placement` (`TopLeft` … `RightBottom`; `Left*` and
+  `Right*` stack them vertically, `Top*` and `Bottom*` horizontally),
+  `.layer`, `.autoHide`, `.maxOver` (otherwise its edge is reserved, like
+  the toolbar's), `.alpha` and `.onhead` from `init`; the style's `slit`,
+  `slit.borderWidth`, `slit.borderColor` and `slit.bevelWidth` (the
+  toolbar's texture when the style has no slit).
+* The order of the dock apps is kept in `session.slitlistFile`
+  (`~/.fluxbox/slitlist`, the same file as on X11); new dock apps are added
+  at the end.
+* A right click on the slit (its border or the gaps between dock apps)
+  shows its menu, also under Configuration → Slit: placement, layer, auto
+  hide, maximize over, alpha and the order of the dock apps. `OnSlit`
+  mouse bindings and `ToggleSlitAbove` / `ToggleSlitHidden` work.
+* `fluxbox-wayland -no-slit` manages dock apps as ordinary windows.
+  Wayland programs have no dock apps (panels use layer-shell).
+  `fluxbox-remote-wayland _slit` shows where the slit and its dock apps are.
+
 ## Window icons
 
 The iconbar, the tabs (also the titlebar label of a window without tabs),
@@ -291,7 +313,9 @@ Put such variables in `~/.fluxbox/startup-wayland.env`, which
 
 ## Differences from X11 fluxbox
 
-Not available (yet): the slit, XEmbed tray icons (see System tray),
+Not available (yet): XEmbed tray icons (see System tray), KDE dock apps
+in the slit (`slit.acceptKdeDockapps`), WindowMaker style dock apps that
+draw in an icon window (`wmclock`, most `wm*` programs),
 vertical toolbars, the text input dialogs (`CommandDialog`,
 `SetTitleDialog`, ...), `fbrun` (use fuzzel or similar for `Mod1 F2`),
 rounded corners. HDR is the next milestone (wlroots 0.19 provides

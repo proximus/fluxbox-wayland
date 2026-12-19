@@ -149,6 +149,36 @@ Configuration/
         10%
         25%
         50%
+  Slit/
+    Placement/
+      Top Left
+      Top Center
+      Top Right
+      Left Top
+      Left Center
+      Left Bottom
+      Right Top
+      Right Center
+      Right Bottom
+      Bottom Left
+      Bottom Center
+      Bottom Right
+    Layer/
+      AboveDock
+      Dock
+      Top
+      Normal
+      Bottom
+      Desktop
+    Auto hide
+    Maximize Over
+    Alpha/
+      100%
+      90%
+      80%
+      70%
+      60%
+      50%
 Screen/
   Size/
     100%
