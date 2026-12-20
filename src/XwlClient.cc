@@ -63,6 +63,22 @@ static void showXwlSurfaceAt(wlr_scene_surface *ss, int w, int h) {
     pixman_region32_fini(&opaque);
 }
 
+// wlroots 0.19 maps an XWayland surface in a commit handler that it only
+// installs when it pairs the surface with its X11 window. XWayland pairs
+// them twice: WL_SURFACE_SERIAL over X11 and xwayland_surface_v1.set_serial
+// with the commit over Wayland. When the commit is handled first, the
+// pairing comes later (with the X11 message) and the surface already has
+// its buffer but is not mapped; a window that does not draw again (a dock
+// app, a static window) stays invisible. Map it at the pairing, as the
+// commit would have.
+static void mapIfCommittedBeforePairing(wlr_xwayland_surface *xs) {
+    wlr_surface *s = xs->surface;
+    if (s && !s->mapped && wlr_surface_has_buffer(s)) {
+        wlr_log(WLR_INFO, "x11 0x%x: its surface was committed before it was paired: mapping it", xs->window_id);
+        wlr_surface_map(s);
+    }
+}
+
 // Override redirect windows (menus, tooltips, ...) are shown as is.
 class Unmanaged {
 public:
@@ -71,6 +87,7 @@ public:
         m_associate.connect(&xs->events.associate, [this](void *) {
             m_map.connect(&m_xs->surface->events.map, [this](void *) { onMap(); });
             m_unmap.connect(&m_xs->surface->events.unmap, [this](void *) { onUnmap(); });
+            mapIfCommittedBeforePairing(m_xs);
         });
         m_dissociate.connect(&xs->events.dissociate, [this](void *) {
             m_map.disconnect();
@@ -155,6 +172,7 @@ public:
                 handleCommit();
                 resizeCommitted();
             });
+            mapIfCommittedBeforePairing(m_xs);
         });
         m_dissociate.connect(&xs->events.dissociate, [this](void *) {
             m_map.disconnect();
