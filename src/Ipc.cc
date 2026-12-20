@@ -279,6 +279,21 @@ std::string Ipc::handle(const std::string &line) {
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
     }
+    if (cmd == "_logindlock") {
+        // tests: what logind's Lock signal (loginctl lock-session) does.
+        // Only with the headless backend.
+        bool headless = false;
+        auto find = [](wlr_backend *b, void *d) {
+            if (wlr_backend_is_headless(b))
+                *static_cast<bool *>(d) = true;
+        };
+        if (wlr_backend_is_multi(s.backend))
+            wlr_multi_for_each_backend(s.backend, find, &headless);
+        if (!headless || !s.logind)
+            return "error: _logindlock (headless backend only)";
+        s.logind->lockRequested();
+        return "ok";
+    }
     if (cmd == "_sleep") {
         // tests: what logind's PrepareForSleep does (_sleep 1: going to
         // sleep, _sleep 0: woken up). Only with the headless backend.

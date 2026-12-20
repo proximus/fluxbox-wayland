@@ -189,6 +189,8 @@ Configuration/
       70%
       60%
       50%
+  --
+  Reconfigure
 Screen/
   Size/
     100%

@@ -98,6 +98,12 @@ $H remote _sleep 1 >/dev/null; sleep 0.8
 check "lockBeforeSleep false: not locked" "$(lock locked)$(lock starts)" 05
 $H remote _sleep 0 >/dev/null
 
+# logind's Lock signal (loginctl lock-session): the lock screen starts
+$H remote _logindlock >/dev/null; sleep 0.8
+check "loginctl lock-session: locked" "$(lock locked)$(lock starts)" 16
+check "logged" "$(grep -c 'the session is to be locked (loginctl lock-session)' /tmp/fbwl-headless.log)" 1
+pkill -USR1 -x lock-client; sleep 0.5
+
 # the menu
 check "Configuration > Lock screen" \
     "$($H remote _menutree | sed -n '/^  Lock screen\//,/^  [^ ]/p' | sed 's/^ *//' | grep -E '^(After 10 minutes|Never|Lock before sleep|Lock now)$' | tr '\n' ' ')" \

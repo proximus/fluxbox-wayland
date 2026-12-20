@@ -283,7 +283,11 @@ fluxbox-wayland starts a Wayland lock screen (ext-session-lock: `swaylock`,
 `gtklock`, `hyprlock`, ...) itself; `session.lockCommand` in `init-wayland`
 names it (default `swaylock -f`):
 
-* `LockScreen` locks now, e.g. `Mod4 l :LockScreen` in the keys file.
+* `LockScreen` locks now, e.g. `Mod4 l :LockScreen` in the keys file;
+  `loginctl lock-session` does the same (logind's Lock signal), which also
+  suits a menu file shared with X11 fluxbox:
+  `[exec] (Lock) {loginctl lock-session}`. logind is told whether the
+  session is locked (`loginctl show-session` → `LockedHint`).
 * After `session.screen0.lockAfter` minutes without input (default 0,
   never); the same rules as for switching the monitors off: a visible
   video player keeps it unlocked, a fullscreen window up to
@@ -291,7 +295,9 @@ names it (default `swaylock -f`):
 * Before the system sleeps (`session.lockBeforeSleep`, default true):
   logind waits until the lock screen is shown (at most 3 seconds), so the
   desktop is never seen when it wakes up.
-* Configuration → Lock screen sets both and has "Lock now".
+* Configuration → Lock screen sets both and has "Lock now". The
+  Configuration menu also ends with Reconfigure, to read the files again
+  after editing them.
 * A lock screen that dies without unlocking leaves the session locked and
   black; the next key or click starts it again. From another console:
   `WAYLAND_DISPLAY=wayland-0 swaylock`.

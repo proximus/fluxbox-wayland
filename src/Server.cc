@@ -112,6 +112,8 @@ struct Server::SessionLock {
             wlr_log(WLR_INFO, "lock: unlocked");
             if (s.screenIdle)
                 s.screenIdle->unlocked();
+            if (s.logind)
+                s.logind->setLockedHint(false);
             for (Output *o : s.outputs)
                 if (o->lockBlank) {
                     wlr_scene_node_destroy(&o->lockBlank->node);
@@ -132,6 +134,8 @@ struct Server::SessionLock {
         wlr_log(WLR_INFO, "lock: locked");
         if (s.screenIdle)
             s.screenIdle->lockChanged();
+        if (s.logind)
+            s.logind->setLockedHint(true);
         s.hideMenus();
         s.endGrab(true);
         float black[4] = {0, 0, 0, 1};

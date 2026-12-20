@@ -41,6 +41,24 @@ struct LogindCallbacks {
             static_cast<Logind *>(d)->prepareForSleep(start != 0);
         return 0;
     }
+    static int sessionLock(sd_bus_message *, void *d, sd_bus_error *) {
+        static_cast<Logind *>(d)->lockRequested();
+        return 0;
+    }
+    static int sessionReply(sd_bus_message *m, void *d, sd_bus_error *) {
+        auto *l = static_cast<Logind *>(d);
+        const char *path = nullptr;
+        if (sd_bus_message_is_method_error(m, nullptr) || sd_bus_message_read(m, "o", &path) < 0 || !path) {
+            wlr_log(WLR_INFO, "logind: not in a logind session, loginctl lock-session does not reach us");
+            return 0;
+        }
+        l->m_session = path;
+        // loginctl lock-session (and anything else asking logind to lock)
+        sd_bus_match_signal_async(l->m_bus, &l->m_lockMatch, kLogind, path, "org.freedesktop.login1.Session", "Lock",
+                                  LogindCallbacks::sessionLock, nullptr, l);
+        wlr_log(WLR_INFO, "logind: session %s", path);
+        return 0;
+    }
     static int inhibitReply(sd_bus_message *m, void *d, sd_bus_error *) {
         auto *l = static_cast<Logind *>(d);
         l->m_asking = false;
@@ -79,6 +97,13 @@ Logind::Logind(Server &s) : m_server(s) {
     m_timer = wl_event_loop_add_timer(s.loop, LogindCallbacks::timer, this);
     sd_bus_match_signal_async(m_bus, &m_match, kLogind, kPath, kManager, "PrepareForSleep", LogindCallbacks::prepare,
                               nullptr, this);
+    // our session, for its Lock signal and the locked hint
+    sd_bus_slot *slot = nullptr;
+    if (sd_bus_call_method_async(m_bus, &slot, kLogind, kPath, kManager, "GetSessionByPID",
+                                 LogindCallbacks::sessionReply, this, "u", static_cast<uint32_t>(getpid())) >= 0) {
+        sd_bus_slot_set_floating(slot, 1);
+        sd_bus_slot_unref(slot);
+    }
     takeInhibitor();
     updateEvents();
 }
@@ -86,6 +111,7 @@ Logind::Logind(Server &s) : m_server(s) {
 Logind::~Logind() {
     releaseInhibitor(nullptr);
     m_match = sd_bus_slot_unref(m_match);
+    m_lockMatch = sd_bus_slot_unref(m_lockMatch);
     if (m_fdSource)
         wl_event_source_remove(m_fdSource);
     if (m_timer)
@@ -157,6 +183,23 @@ void Logind::lockShown() {
         wl_event_source_timer_update(m_lockTimeout, 0);
         releaseInhibitor("the screen is locked");
     }
+}
+
+void Logind::lockRequested() {
+    wlr_log(WLR_INFO, "logind: the session is to be locked (loginctl lock-session)");
+    m_server.lockScreen("loginctl lock-session");
+}
+
+void Logind::setLockedHint(bool locked) {
+    if (!m_bus || m_session.empty())
+        return;
+    sd_bus_slot *slot = nullptr;
+    if (sd_bus_call_method_async(m_bus, &slot, kLogind, m_session.c_str(), "org.freedesktop.login1.Session",
+                                 "SetLockedHint", nullptr, nullptr, "b", locked ? 1 : 0) >= 0) {
+        sd_bus_slot_set_floating(slot, 1);
+        sd_bus_slot_unref(slot);
+    }
+    wl_event_loop_add_idle(m_server.loop, [](void *d) { static_cast<Logind *>(d)->process(); }, this);
 }
 
 void Logind::process() {

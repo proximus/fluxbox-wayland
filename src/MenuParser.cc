@@ -460,6 +460,9 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         menu.addSubmenu("Toolbar", std::move(toolbar));
         if (s.slit)
             menu.addSubmenu("Slit", slitMenu(s));
+        // after changing a file by hand: read everything again
+        menu.addSeparator();
+        menu.addCommand("Reconfigure", "Reconfigure");
     };
     return m;
 }
