@@ -132,7 +132,7 @@ static bool x11Event(wlr_xwayland *xwl, xcb_generic_event_t *ev) {
     auto *s = static_cast<Server *>(xwl->data);
     if (s && (ev->response_type & 0x7f) == XCB_PROPERTY_NOTIFY) {
         auto *pn = reinterpret_cast<xcb_property_notify_event_t *>(ev);
-        if (pn->atom && pn->atom == s->netWmIconAtom)
+        if (pn->atom && pn->atom == s->x11IconAtom())
             s->fetchX11Icon(pn->window);
         // wlroots handles the event as well (it ignores this property)
     }
@@ -143,19 +143,36 @@ void Server::initX11Icons() {
     xcb_connection_t *conn = wlr_xwayland_get_xwm_connection(xwayland);
     if (!conn)
         return;
-    // like wlroots' own atoms, at the start
+    // Only the request here: "ready" is not inside wlroots' X11 event
+    // handling, and waiting for the reply would read the first X11
+    // clients' events into xcb's queue, where wlroots' event loop does not
+    // see them (the socket is not readable for queued events) until more
+    // arrive. The reply is read the first time the atom is needed, from
+    // wlroots' event handling (x11IconAtom).
     static const char name[] = "_NET_WM_ICON";
-    xcb_intern_atom_reply_t *r =
-        xcb_intern_atom_reply(conn, xcb_intern_atom(conn, 0, sizeof name - 1, name), nullptr);
-    netWmIconAtom = r ? r->atom : 0;
-    free(r);
+    netWmIconAtom = 0;
+    m_netWmIconCookie = xcb_intern_atom(conn, 0, sizeof name - 1, name);
+    m_netWmIconPending = true;
+    xcb_flush(conn);
     xwayland->data = this;
     xwayland->user_event_handler = x11Event;
 }
 
+uint32_t Server::x11IconAtom() {
+    if (m_netWmIconPending) {
+        m_netWmIconPending = false;
+        if (xcb_connection_t *conn = xwayland ? wlr_xwayland_get_xwm_connection(xwayland) : nullptr) {
+            xcb_intern_atom_reply_t *r = xcb_intern_atom_reply(conn, m_netWmIconCookie, nullptr);
+            netWmIconAtom = r ? r->atom : 0;
+            free(r);
+        }
+    }
+    return netWmIconAtom;
+}
+
 void Server::fetchX11Icon(uint32_t window) {
     auto it = x11Clients.find(window);
-    if (it == x11Clients.end() || !netWmIconAtom || !xwayland)
+    if (it == x11Clients.end() || !xwayland || !x11IconAtom())
         return;
     xcb_connection_t *conn = wlr_xwayland_get_xwm_connection(xwayland);
     if (!conn)

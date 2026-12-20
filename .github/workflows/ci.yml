@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build and run all tests (headless compositor, XWayland, D-Bus)
         run: sh scripts/ci.sh
+        env:
+          # tests print what they found around a failure (tests/slit.sh)
+          FBWL_TEST_DIAG: 1
       - name: The compositor log of the last test
         if: failure()
         run: tail -n 150 /tmp/fbwl-headless.log || true

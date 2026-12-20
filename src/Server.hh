@@ -178,6 +178,7 @@ public:
     uint64_t iconGeneration = 0;               // bumped on reconfigure: icons are looked up again
     std::map<uint32_t, Client *> x11Clients;   // managed X11 windows by id
     void fetchX11Icon(uint32_t window);        // reads _NET_WM_ICON; only from wlroots' X11 event handling
+    uint32_t x11IconAtom();                    // the _NET_WM_ICON atom (its reply read on first use)
     uint32_t netWmIconAtom = 0;
 
     // --- windows / focus ---------------------------------------------------------
@@ -403,7 +404,9 @@ private:
 
     struct SessionLock;
     std::unique_ptr<SessionLock> m_lock;
-    uint32_t m_lockStartMs = 0; // when the lock command was last started, 0: not waiting
+    uint32_t m_lockStartMs = 0;
+    xcb_intern_atom_cookie_t m_netWmIconCookie{};
+    bool m_netWmIconPending = false; // its reply not read yet (initX11Icons) // when the lock command was last started, 0: not waiting
     void lockShown();           // the lock screen is on every monitor
     std::vector<wl_event_source *> m_signalSources;
     wl_event_source *m_clockTimer = nullptr;

@@ -408,6 +408,10 @@ fresh Ubuntu 26.04, as root (e.g. `lxc launch ubuntu:26.04`); without a
 `~/.fluxbox` the tests use `tests/data/fluxbox` (fluxbox' stock keys and
 usual settings).
 
+`FBWL_TEST_DIAG=1` makes tests print what they found when something they
+wait for does not happen (the window's X11 state, the compositor log); the
+CI sets it.
+
 `scripts/headless.sh` runs the compositor on a virtual output (on a copy of
 `~/.fluxbox`), `tests/fbwl-input` drives it with virtual pointer/keyboard and
 `tests/interactive*.sh`, `tests/lifecycle.sh` are scripted scenarios.

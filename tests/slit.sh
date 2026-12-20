@@ -27,6 +27,29 @@ start() {
     . /tmp/fbwl-headless.env
     X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
 }
+# waitdock NAME OUT PID: up to 10 s (slow machines) until the dock app is in
+# the slit (or, wrongly, a window); if not and FBWL_TEST_DIAG=1 (the CI sets
+# it), what happened
+waitdock() {
+    for i in $(seq 1 50); do
+        $H remote _slit | tail -n +2 | cut -f1 | grep -qx "$1" && return 0
+        $H remote _windows | grep -q "app=$1" && break
+        sleep 0.2
+    done
+    echo "   dock app $1 is not in the slit"
+    [ "${FBWL_TEST_DIAG:-0}" = 1 ] || return 1
+    echo "   what happened (FBWL_TEST_DIAG=1):"
+    echo "   x11-icon: $(tr '\n' ' ' < $2) (running: $(kill -0 $3 2>/dev/null && echo yes || echo no))"
+    $H remote _windows | sed 's/^/   window: /'
+    WID=$(head -1 $2)
+    if [ -n "$WID" ]; then
+        DISPLAY=$X xwininfo -id "$WID" 2>&1 | grep -E 'Map State|Absolute|Width|Height|Override' | sed 's/^ */   xwininfo: /'
+        DISPLAY=$X xprop -id "$WID" WM_STATE WM_HINTS 2>&1 | sed 's/^/   xprop: /'
+    fi
+    # everything the compositor logged from XWayland's start on
+    sed -n '/Starting Xwayland/,$p' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -80
+    return 1
+}
 init "placement: LeftCenter" "autoHide: false" "maxOver: false"
 start
 if ! DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
@@ -39,23 +62,7 @@ OW=$(echo "$FULL" | cut -d, -f3 | cut -dx -f1); OH=$(echo "$FULL" | cut -dx -f2)
 
 check "no dock apps: no slit" "$(slitf visible)" 0
 DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock 64x64 > $CFG/dock1.out 2>&1 & D1=$!
-# up to 10 s (slow machines): in the slit, or (wrongly) a window
-for i in $(seq 1 50); do
-    [ "$(slitf visible)" = 1 ] || $H remote _windows | grep -q fbwl-dock1 && break
-    sleep 0.2
-done
-if [ "$(slitf visible)" != 1 ]; then
-    echo "   the first dock app is not in the slit; what happened:"
-    echo "   x11-icon: $(cat $CFG/dock1.out | tr '\n' ' ') (running: $(kill -0 $D1 2>/dev/null && echo yes || echo no))"
-    $H remote _windows | sed 's/^/   window: /'
-    WID=$(head -1 $CFG/dock1.out)
-    if [ -n "$WID" ]; then
-        DISPLAY=$X xwininfo -id "$WID" 2>&1 | grep -E 'Map State|Absolute|Width|Height|Override' | sed 's/^ */   xwininfo: /'
-        DISPLAY=$X xprop -id "$WID" WM_STATE WM_HINTS 2>&1 | sed 's/^/   xprop: /'
-    fi
-    # everything the compositor logged from XWayland's start on
-    sed -n '/Starting Xwayland/,$p' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -80
-fi
+waitdock fbwl-dock1 $CFG/dock1.out $D1
 check "a dock app: the slit is there" "$(slitf visible)" 1
 check "it is no window" "$($H remote _windows | grep -c fbwl-dock1)" 0
 G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
@@ -65,8 +72,8 @@ check "and centred" "$(( SY == (OH - SH) / 2 ))" 1
 check "the dock app inside, its own size" "$($H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3)" 64x64
 check "the slit's edge is reserved" "$(usable | cut -d, -f1)" "$SW"
 
-DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock 48x32 > /dev/null & D2=$!
-sleep 1.5
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock 48x32 > $CFG/dock2.out 2>&1 & D2=$!
+waitdock fbwl-dock2 $CFG/dock2.out $D2
 check "two dock apps, in the order they came" "$($H remote _slit | tail -n +2 | cut -f1 | tr '\n' ' ')" "fbwl-dock1 fbwl-dock2 "
 check "the slitlist file has both" "$(tr '\n' ' ' < $CFG/slitlist)" "fbwl-dock1 fbwl-dock2 "
 
@@ -104,10 +111,10 @@ $H stop >/dev/null 2>&1
 printf 'fbwl-dock2\nfbwl-dock1\n' > $CFG/slitlist
 init "placement: LeftTop" "autoHide: false" "maxOver: false"
 start
-DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock > /dev/null & D1=$!
-sleep 1
-DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock > /dev/null & D2=$!
-sleep 1.5
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock1 dock > $CFG/dock1.out 2>&1 & D1=$!
+waitdock fbwl-dock1 $CFG/dock1.out $D1
+DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-dock2 dock > $CFG/dock2.out 2>&1 & D2=$!
+waitdock fbwl-dock2 $CFG/dock2.out $D2
 check "ordered like the slitlist" "$($H remote _slit | tail -n +2 | cut -f1 | tr '\n' ' ')" "fbwl-dock2 fbwl-dock1 "
 kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null
 $H stop >/dev/null 2>&1
