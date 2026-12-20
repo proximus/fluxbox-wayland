@@ -112,6 +112,14 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 | `session.screen0.screenOff` | `10` | minutes without keyboard or mouse input until the monitors go off (decimals allowed, `0` or `never`: never); also Configuration → Display → Screen off (see OLED monitors) |
 | `session.screen0.screenOffFullscreen` | `120` | minutes a visible fullscreen window (a game) keeps them on without input; `0`: does not, `always` |
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
+| `session.screen0.toolbar.dimAfter` / `dimLevel` | `0` / `25` | seconds without the pointer over the toolbar until it dims, and its brightness then in percent (see OLED monitors) |
+| `session.lockCommand` | `swaylock -f` | the lock screen; `session.screen0.lockAfter` (minutes, `0` never) and `session.lockBeforeSleep` (`true`) say when (see Lock screen) |
+| `session.keyboard.layout` / `variant` / `model` / `options` | the system's | the XKB keyboard layout, e.g. `se`, `nodeadkeys`, `pc105`, `ctrl:nocaps,compose:ralt` (see Keyboard and mouse) |
+| `session.keyboard.keymapFile` | | a whole XKB keymap file instead of the layout |
+| `session.keyboard.repeatRate` / `repeatDelay` | `25` / `600` | keys per second while a key is held (`0`: no repeat), and milliseconds before that starts |
+| `session.pointer.accelSpeed` / `accelProfile` | the device's | pointer speed `-1` … `1`, and `adaptive` or `flat` (no acceleration) |
+| `session.pointer.naturalScroll` / `leftHanded` | the device's | `true` or `false` |
+| `session.touchpad.tap` / `disableWhileTyping` / `clickMethod` | `true` / `true` / the device's | tap to click, no touchpad while typing, `buttonareas` or `clickfinger`; the `session.pointer.*` settings also apply to touchpads unless `session.touchpad.*` has its own |
 
 Example:
 
@@ -121,6 +129,28 @@ session.screen0.resizeMargin: 16
 ```
 
 Choose Reconfigure in the menu (or log in again) after changing it.
+
+## Keyboard and mouse
+
+The keyboard layout comes from `session.keyboard.*` in `init-wayland`, else
+from the `XKB_DEFAULT_LAYOUT`/`_VARIANT`/`_MODEL`/`_OPTIONS` variables, else
+from the system's setting that X11 would use (`/etc/default/keyboard` or
+localed's `00-keyboard.conf`). Key repeat, pointer speed, acceleration,
+natural scrolling and the touchpad (tap to click, disable while typing,
+click method) are set in `init-wayland` too (see the table above);
+`FBWL_REPEAT_RATE`, `FBWL_REPEAT_DELAY` and `FBWL_NATURAL_SCROLL` still
+work when nothing is set there. Reconfigure applies changes to the
+keyboards and pointers that are connected. Programs with their own virtual
+keyboard (input tools, remote desktops) keep the keymap they send.
+
+`xmodmap ~/.Xmodmap` from an X11 startup file only reaches X11 programs on
+Wayland. What it is mostly used for has XKB options: `ctrl:nocaps` (Caps
+Lock is Control), `caps:escape`, `ctrl:swapcaps`, `compose:ralt`,
+`altwin:swap_lalt_lwin` (`man xkeyboard-config` lists them all), in
+`session.keyboard.options`, comma separated. For more, a keymap of your
+own: `session.keyboard.keymapFile: ~/.config/xkb/keymap.xkb` (the format
+`xkbcomp` or `xkbcli compile-keymap` writes). `fluxbox-remote-wayland
+_input` shows what each keyboard and pointer got.
 
 ## Monitors
 

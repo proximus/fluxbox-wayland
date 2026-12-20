@@ -90,6 +90,7 @@ core_srcs = files(
   'src/IdlePolicy.cc',
   'src/IconTheme.cc',
   'src/SlitLayout.cc',
+  'src/InputConfig.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

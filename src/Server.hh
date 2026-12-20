@@ -271,9 +271,22 @@ public:
         Server &s;
         wlr_keyboard *kb;
         Listener modifiers, key, destroy;
+        bool isVirtual = false;  // from a program (virtual-keyboard): its own keymap
+        std::string layout;      // what it got, for the _input query
         Keyboard(Server &srv, wlr_keyboard *k) : s(srv), kb(k) {}
     };
     std::list<std::unique_ptr<Keyboard>> keyboards;
+    struct Pointer {
+        wlr_input_device *dev;
+        Listener destroy;
+        std::string applied; // what it got, for the _input query
+    };
+    std::list<std::unique_ptr<Pointer>> pointers;
+    // session.keyboard.* / session.pointer.* / session.touchpad.* (InputConfig)
+    void applyKeyboardSettings(Keyboard *k, bool keymap);
+    void applyPointerSettings(Pointer *p);
+    void applyInputSettings();   // all devices (Reconfigure)
+    std::string describeInput() const; // for the _input query
     unsigned currentModifiers() const;
     void beginMove(Window *w);
     void beginResize(Window *w, uint32_t edges);

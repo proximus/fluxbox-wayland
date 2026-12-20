@@ -9,6 +9,7 @@
 #include "MenuFile.hh"
 #include "IconTheme.hh"
 #include "IdlePolicy.hh"
+#include "InputConfig.hh"
 #include "Image.hh"
 #include "OutputModes.hh"
 #include "ResizeDirection.hh"
@@ -19,6 +20,7 @@
 #include "Theme.hh"
 
 #include <cstdio>
+#include <map>
 #include <cstdlib>
 #include <string>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -570,6 +572,91 @@ static void testInitWayland() {
     CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
 }
 
+static void testInputConfig() {
+    std::map<std::string, std::string> cfgv, envv;
+    SettingLookup cfg = [&](const std::string &n) { auto it = cfgv.find(n); return it == cfgv.end() ? std::string() : it->second; };
+    EnvLookup env = [&](const char *n) -> const char * { auto it = envv.find(n); return it == envv.end() ? nullptr : it->second.c_str(); };
+    KeyboardConfig sys;
+    sys.layout = "se";
+    sys.variant = "nodeadkeys";
+    sys.model = "pc105";
+    // nothing set: the system's
+    KeyboardSettings k = resolveKeyboard(cfg, env, sys);
+    CHECK_EQ(k.xkb.layout, std::string("se"));
+    CHECK_EQ(k.xkb.variant, std::string("nodeadkeys"));
+    CHECK_EQ(k.xkb.model, std::string("pc105"));
+    CHECK_EQ(k.source, std::string("system"));
+    CHECK_EQ(k.repeatRate, 25);
+    CHECK_EQ(k.repeatDelay, 600);
+    // the environment before the system; its layout without the system's variant
+    envv["XKB_DEFAULT_LAYOUT"] = "de";
+    envv["FBWL_REPEAT_RATE"] = "40";
+    k = resolveKeyboard(cfg, env, sys);
+    CHECK_EQ(k.xkb.layout, std::string("de"));
+    CHECK_EQ(k.xkb.variant, std::string());
+    CHECK_EQ(k.source, std::string("environment"));
+    CHECK_EQ(k.repeatRate, 40);
+    // init-wayland before both
+    cfgv["session.keyboard.layout"] = "us";
+    cfgv["session.keyboard.variant"] = "intl";
+    cfgv["session.keyboard.options"] = "ctrl:nocaps";
+    cfgv["session.keyboard.repeatRate"] = "33";
+    cfgv["session.keyboard.repeatDelay"] = "250";
+    k = resolveKeyboard(cfg, env, sys);
+    CHECK_EQ(k.xkb.layout, std::string("us"));
+    CHECK_EQ(k.xkb.variant, std::string("intl"));
+    CHECK_EQ(k.xkb.options, std::string("ctrl:nocaps"));
+    CHECK_EQ(k.xkb.model, std::string("pc105")); // not set there: the system's
+    CHECK_EQ(k.source, std::string("init-wayland"));
+    CHECK_EQ(k.repeatRate, 33);
+    CHECK_EQ(k.repeatDelay, 250);
+    // clamped and invalid values
+    cfgv["session.keyboard.repeatRate"] = "5000";
+    cfgv["session.keyboard.repeatDelay"] = "10";
+    k = resolveKeyboard(cfg, env, sys);
+    CHECK_EQ(k.repeatRate, 200);
+    CHECK_EQ(k.repeatDelay, 100);
+    cfgv["session.keyboard.repeatRate"] = "fast";
+    CHECK_EQ(resolveKeyboard(cfg, env, sys).repeatRate, 25); // ignored: the default
+    cfgv["session.keyboard.repeatRate"] = "0";
+    CHECK_EQ(resolveKeyboard(cfg, env, sys).repeatRate, 0);  // no repeat
+    // nothing anywhere: libxkbcommon's default
+    cfgv.clear();
+    envv.clear();
+    k = resolveKeyboard(cfg, env, KeyboardConfig{});
+    CHECK_EQ(k.source, std::string("default"));
+    CHECK(k.xkb.layout.empty());
+
+    // pointers
+    PointerSettings p = resolvePointer(cfg, env, false);
+    CHECK(!p.accelSpeed && !p.flatAccel && !p.naturalScroll && !p.leftHanded && !p.tap);
+    p = resolvePointer(cfg, env, true);
+    CHECK(p.tap && *p.tap && p.disableWhileTyping && *p.disableWhileTyping); // a touchpad taps by default
+    cfgv["session.pointer.accelSpeed"] = "-0.5";
+    cfgv["session.pointer.accelProfile"] = "flat";
+    cfgv["session.pointer.naturalScroll"] = "true";
+    cfgv["session.touchpad.accelSpeed"] = "0.3";
+    cfgv["session.touchpad.tap"] = "false";
+    cfgv["session.touchpad.clickMethod"] = "clickfinger";
+    p = resolvePointer(cfg, env, false);
+    CHECK(p.accelSpeed && *p.accelSpeed == -0.5);
+    CHECK(p.flatAccel && *p.flatAccel);
+    CHECK(p.naturalScroll && *p.naturalScroll);
+    CHECK(!p.tap); // not a touchpad
+    p = resolvePointer(cfg, env, true);
+    CHECK(p.accelSpeed && *p.accelSpeed == 0.3);  // the touchpad's own
+    CHECK(p.flatAccel && *p.flatAccel);           // the pointer's
+    CHECK(p.tap && !*p.tap);
+    CHECK(p.clickFinger && *p.clickFinger);
+    cfgv["session.pointer.accelSpeed"] = "7";
+    CHECK(*resolvePointer(cfg, env, false).accelSpeed == 1.0); // clamped
+    cfgv["session.pointer.accelSpeed"] = "much";
+    CHECK(!resolvePointer(cfg, env, false).accelSpeed);       // invalid: unset
+    cfgv.clear();
+    envv["FBWL_NATURAL_SCROLL"] = "1";
+    CHECK(resolvePointer(cfg, env, false).naturalScroll.value_or(false)); // the old variable
+}
+
 static void testSlitLayout() {
     SlitPlacement p = SlitPlacement::RightBottom;
     CHECK(parseSlitPlacement("LeftCenter", p) && p == SlitPlacement::LeftCenter);
@@ -763,6 +850,7 @@ int main() {
     testAppIcons();
     testToolbarDim();
     testSlitLayout();
+    testInputConfig();
     testNetWmIcon();
     testResourceDB();
     testColor();

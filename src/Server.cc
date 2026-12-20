@@ -739,6 +739,7 @@ void Server::loadConfig() {
         screenIdle->reconfigure(); // screenOff, screenOffFullscreen, lockAfter
     if (logind)
         logind->reconfigure();     // lockBeforeSleep
+    applyInputSettings();          // session.keyboard.*, session.pointer.*, session.touchpad.*
 
     if (!toolbar)
         toolbar = std::make_unique<Toolbar>(*this);

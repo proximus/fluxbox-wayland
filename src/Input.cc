@@ -5,6 +5,7 @@
 #include "Client.hh"
 #include "CommandParser.hh"
 #include "Commands.hh"
+#include "InputConfig.hh"
 #include "KeyboardConfig.hh"
 #include "Keys.hh"
 #include "LayerShell.hh"
@@ -297,45 +298,13 @@ void Server::onNewInput(wlr_input_device *dev) {
     case WLR_INPUT_DEVICE_KEYBOARD: {
         wlr_keyboard *wk = wlr_keyboard_from_input_device(dev);
         auto kb = std::make_unique<Keyboard>(*this, wk);
-        xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-        // Layout: XKB_DEFAULT_LAYOUT/_MODEL/_VARIANT/_OPTIONS when set,
-        // otherwise the system keyboard configuration that X11 would use
-        // (/etc/default/keyboard or localed's 00-keyboard.conf). Empty fields
-        // fall back to libxkbcommon's defaults.
-        KeyboardConfig sys = systemKeyboardConfig();
-        auto pick = [](const char *env, const std::string &sys_value) -> std::string {
-            const char *e = getenv(env);
-            return e && *e ? std::string() : sys_value; // "" lets libxkbcommon read the env var
-        };
-        std::string model = pick("XKB_DEFAULT_MODEL", sys.model);
-        std::string layout = pick("XKB_DEFAULT_LAYOUT", sys.layout);
-        // a variant/options only make sense together with their layout
-        bool env_layout = getenv("XKB_DEFAULT_LAYOUT") && *getenv("XKB_DEFAULT_LAYOUT");
-        std::string variant = env_layout ? std::string() : pick("XKB_DEFAULT_VARIANT", sys.variant);
-        std::string options = pick("XKB_DEFAULT_OPTIONS", sys.options);
-        xkb_rule_names names{};
-        names.model = model.empty() ? nullptr : model.c_str();
-        names.layout = layout.empty() ? nullptr : layout.c_str();
-        names.variant = variant.empty() ? nullptr : variant.c_str();
-        names.options = options.empty() ? nullptr : options.c_str();
-        xkb_keymap *km = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
-        if (!km) {
-            wlr_log(WLR_ERROR, "keyboard layout '%s' (model '%s', variant '%s', options '%s') failed, using the default",
-                    layout.c_str(), model.c_str(), variant.c_str(), options.c_str());
-            km = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
-        } else {
-            wlr_log(WLR_INFO, "keyboard %s: layout %s%s%s", dev->name ? dev->name : "",
-                    layout.empty() ? (env_layout ? getenv("XKB_DEFAULT_LAYOUT") : "us (default)") : layout.c_str(),
-                    variant.empty() ? "" : ", variant ", variant.c_str());
-        }
-        if (km) {
-            wlr_keyboard_set_keymap(wk, km);
-            xkb_keymap_unref(km);
-        }
-        xkb_context_unref(ctx);
-        int rate = getenv("FBWL_REPEAT_RATE") ? atoi(getenv("FBWL_REPEAT_RATE")) : 25;
-        int delay = getenv("FBWL_REPEAT_DELAY") ? atoi(getenv("FBWL_REPEAT_DELAY")) : 600;
-        wlr_keyboard_set_repeat_info(wk, rate, delay);
+        // virtual keyboards (input tools, remote desktops) must send their
+        // own keymap before any key (virtual-keyboard-v1), and it replaces
+        // whatever we set: only the repeat settings for them
+        kb->isVirtual = wlr_input_device_get_virtual_keyboard(dev) != nullptr;
+        if (kb->isVirtual)
+            kb->layout = "its own keymap";
+        applyKeyboardSettings(kb.get(), !kb->isVirtual);
         Keyboard *k = kb.get();
         k->modifiers.connect(&wk->events.modifiers, [this, k](void *) {
             wlr_seat_set_keyboard(seat, k->kb);
@@ -362,22 +331,156 @@ void Server::onNewInput(wlr_input_device *dev) {
         keyboards.push_back(std::move(kb));
         break;
     }
-    case WLR_INPUT_DEVICE_POINTER:
-        if (wlr_input_device_is_libinput(dev)) {
-            libinput_device *li = wlr_libinput_get_device_handle(dev);
-            if (libinput_device_config_tap_get_finger_count(li) > 0) {
-                libinput_device_config_tap_set_enabled(li, LIBINPUT_CONFIG_TAP_ENABLED);
-                libinput_device_config_dwt_set_enabled(li, LIBINPUT_CONFIG_DWT_ENABLED);
-            }
-            if (getenv("FBWL_NATURAL_SCROLL") && libinput_device_config_scroll_has_natural_scroll(li))
-                libinput_device_config_scroll_set_natural_scroll_enabled(li, 1);
-        }
+    case WLR_INPUT_DEVICE_POINTER: {
+        auto p = std::make_unique<Pointer>();
+        p->dev = dev;
+        Pointer *pp = p.get();
+        p->destroy.connect(&dev->events.destroy, [this, pp](void *) {
+            pointers.remove_if([pp](const std::unique_ptr<Pointer> &q) { return q.get() == pp; });
+        });
+        pointers.push_back(std::move(p));
+        applyPointerSettings(pp);
         wlr_cursor_attach_input_device(cursor, dev);
         break;
+    }
     default:
         break;
     }
     updateCapabilities();
+}
+
+void Server::applyKeyboardSettings(Keyboard *k, bool keymap) {
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    wlr_keyboard_set_repeat_info(k->kb, ks.repeatRate, ks.repeatDelay);
+    if (!keymap)
+        return;
+    xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    xkb_keymap *km = nullptr;
+    std::string desc;
+    if (!ks.keymapFile.empty()) {
+        // a whole keymap (xkbcomp's format), e.g. what xmodmap was for
+        std::string path = expandPath(ks.keymapFile);
+        if (FILE *f = fopen(path.c_str(), "r")) {
+            km = xkb_keymap_new_from_file(ctx, f, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            fclose(f);
+        }
+        if (km)
+            desc = "keymapFile " + path;
+        else
+            wlr_log(WLR_ERROR, "session.keyboard.keymapFile %s could not be read or compiled, using the layout",
+                    path.c_str());
+    }
+    if (!km) {
+        xkb_rule_names names{};
+        names.model = ks.xkb.model.empty() ? nullptr : ks.xkb.model.c_str();
+        names.layout = ks.xkb.layout.empty() ? nullptr : ks.xkb.layout.c_str();
+        names.variant = ks.xkb.variant.empty() ? nullptr : ks.xkb.variant.c_str();
+        names.options = ks.xkb.options.empty() ? nullptr : ks.xkb.options.c_str();
+        km = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        desc = (ks.xkb.layout.empty() ? std::string("us (default)") : ks.xkb.layout) +
+               (ks.xkb.variant.empty() ? "" : "(" + ks.xkb.variant + ")") +
+               (ks.xkb.options.empty() ? "" : " options " + ks.xkb.options) + " from " + ks.source;
+        if (!km) {
+            wlr_log(WLR_ERROR, "keyboard layout '%s' (model '%s', variant '%s', options '%s') failed, using the default",
+                    ks.xkb.layout.c_str(), ks.xkb.model.c_str(), ks.xkb.variant.c_str(), ks.xkb.options.c_str());
+            // a fixed one: "the defaults" would come from XKB_DEFAULT_* again
+            xkb_rule_names us{};
+            us.layout = "us";
+            km = xkb_keymap_new_from_names(ctx, &us, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            desc = "us (default: the layout failed)";
+        }
+    }
+    if (km) {
+        wlr_keyboard_set_keymap(k->kb, km);
+        xkb_keymap_unref(km);
+        k->layout = desc;
+        wlr_log(WLR_INFO, "keyboard %s: layout %s, repeat %d/s after %d ms", k->kb->base.name ? k->kb->base.name : "",
+                desc.c_str(), ks.repeatRate, ks.repeatDelay);
+    }
+    xkb_context_unref(ctx);
+}
+
+void Server::applyPointerSettings(Pointer *p) {
+    if (!wlr_input_device_is_libinput(p->dev)) {
+        p->applied = "not libinput";
+        return;
+    }
+    libinput_device *li = wlr_libinput_get_device_handle(p->dev);
+    bool touchpad = libinput_device_config_tap_get_finger_count(li) > 0;
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    PointerSettings ps = resolvePointer(cfg, env, touchpad);
+    std::string a = touchpad ? "touchpad" : "pointer";
+    // what is not set goes back to the device's default (a setting removed)
+    if (libinput_device_config_accel_is_available(li)) {
+        double sp = ps.accelSpeed ? *ps.accelSpeed : libinput_device_config_accel_get_default_speed(li);
+        libinput_device_config_accel_set_speed(li, sp);
+        uint32_t profiles = libinput_device_config_accel_get_profiles(li);
+        libinput_config_accel_profile prof = libinput_device_config_accel_get_default_profile(li);
+        if (ps.flatAccel)
+            prof = *ps.flatAccel ? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+        if (profiles & prof)
+            libinput_device_config_accel_set_profile(li, prof);
+        char buf[64];
+        snprintf(buf, sizeof buf, " speed %.2f %s", sp, prof == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT ? "flat" : "adaptive");
+        a += buf;
+    }
+    if (libinput_device_config_scroll_has_natural_scroll(li)) {
+        bool on = ps.naturalScroll ? *ps.naturalScroll : libinput_device_config_scroll_get_default_natural_scroll_enabled(li);
+        libinput_device_config_scroll_set_natural_scroll_enabled(li, on);
+        a += on ? " natural-scroll" : "";
+    }
+    if (libinput_device_config_left_handed_is_available(li)) {
+        bool on = ps.leftHanded ? *ps.leftHanded : libinput_device_config_left_handed_get_default(li);
+        libinput_device_config_left_handed_set(li, on);
+        a += on ? " left-handed" : "";
+    }
+    if (touchpad) {
+        bool tap = ps.tap.value_or(true);
+        libinput_device_config_tap_set_enabled(li, tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+        a += tap ? " tap" : "";
+        if (libinput_device_config_dwt_is_available(li)) {
+            bool dwt = ps.disableWhileTyping.value_or(true);
+            libinput_device_config_dwt_set_enabled(li, dwt ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
+            a += dwt ? " disable-while-typing" : "";
+        }
+        uint32_t methods = libinput_device_config_click_get_methods(li);
+        libinput_config_click_method m = libinput_device_config_click_get_default_method(li);
+        if (ps.clickFinger)
+            m = *ps.clickFinger ? LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER : LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
+        if (methods & m)
+            libinput_device_config_click_set_method(li, m);
+    }
+    p->applied = a;
+    wlr_log(WLR_INFO, "%s %s:%s", touchpad ? "touchpad" : "pointer", p->dev->name ? p->dev->name : "",
+            a.substr(a.find(' ') == std::string::npos ? a.size() : a.find(' ')).c_str());
+}
+
+void Server::applyInputSettings() {
+    for (auto &k : keyboards)
+        applyKeyboardSettings(k.get(), !k->isVirtual);
+    for (auto &p : pointers)
+        applyPointerSettings(p.get());
+}
+
+std::string Server::describeInput() const {
+    std::string o;
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    o += "settings\tlayout=" + ks.xkb.layout + "\tvariant=" + ks.xkb.variant + "\tmodel=" + ks.xkb.model +
+         "\toptions=" + ks.xkb.options + "\tsource=" + ks.source + "\tkeymapFile=" + ks.keymapFile +
+         "\trate=" + std::to_string(ks.repeatRate) + "\tdelay=" + std::to_string(ks.repeatDelay) + "\n";
+    for (const auto &k : keyboards)
+        o += std::string("keyboard\tname=") + (k->kb->base.name ? k->kb->base.name : "") +
+             "\tvirtual=" + (k->isVirtual ? "1" : "0") + "\tlayout=" + k->layout +
+             "\trate=" + std::to_string(k->kb->repeat_info.rate) +
+             "\tdelay=" + std::to_string(k->kb->repeat_info.delay) + "\n";
+    for (const auto &p : pointers)
+        o += std::string("pointer\tname=") + (p->dev->name ? p->dev->name : "") + "\t" + p->applied + "\n";
+    return o;
 }
 
 void Server::updateCapabilities() {

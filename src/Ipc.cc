@@ -265,6 +265,11 @@ std::string Ipc::handle(const std::string &line) {
         }
         return "error: _headless add WxH | remove NAME";
     }
+    if (cmd == "_input") {
+        // _input: the keyboard settings as resolved now, then each keyboard
+        // (virtual ones keep their own keymap) and pointer with what it got
+        return s.describeInput();
+    }
     if (cmd == "_lock") {
         // _lock: locked, a lock screen running, shown on every monitor, how
         // often the lock command was started, the sleep inhibitor
