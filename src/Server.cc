@@ -711,6 +711,13 @@ void Server::loadConfig() {
     workspaceNames = config.workspaceNames();
     if (currentWorkspace >= workspaceCount)
         currentWorkspace = workspaceCount - 1;
+    // fewer workspaces now (Reconfigure, Restart): the windows of the ones
+    // gone go to the last one, like in fluxbox
+    for (Window *w : windows)
+        if (w->workspace >= workspaceCount) {
+            w->workspace = workspaceCount - 1;
+            w->updateVisibility();
+        }
 
     if (!theme.load(config.styleFile(), config.styleOverlay()))
         wlr_log(WLR_INFO, "style %s could not be loaded, using the default style",
@@ -759,6 +766,19 @@ void Server::rebuildMenus() {
 }
 
 void Server::runStartup() {
+    runRootCommand();
+    for (const auto &cmd : remember->startupCommands())
+        spawn(cmd);
+    std::string script = fluxboxDir() + "/startup-wayland";
+    if (access(script.c_str(), X_OK) == 0)
+        spawn("'" + script + "'");
+    else if (fileExists(script))
+        spawn("sh '" + script + "'");
+    if (!opts.startupCmd.empty())
+        spawn(opts.startupCmd);
+}
+
+void Server::runRootCommand() {
     // background: fbsetbg/feh lines are understood, anything else is run
     std::string root = config.scr("rootCommand");
     if (!root.empty()) {
@@ -770,16 +790,6 @@ void Server::runStartup() {
         background->restoreLast();
     }
     background->render();
-
-    for (const auto &cmd : remember->startupCommands())
-        spawn(cmd);
-    std::string script = fluxboxDir() + "/startup-wayland";
-    if (access(script.c_str(), X_OK) == 0)
-        spawn("'" + script + "'");
-    else if (fileExists(script))
-        spawn("sh '" + script + "'");
-    if (!opts.startupCmd.empty())
-        spawn(opts.startupCmd);
 }
 
 double Server::configuredScale() const {
@@ -921,20 +931,41 @@ void Server::loadXresources() {
 void Server::reconfigure() {
     // deferred: the command that asked for it may be owned by a menu or a
     // key binding that is about to be replaced
-    wl_event_loop_add_idle(loop, [](void *d) {
-        auto *s = static_cast<Server *>(d);
-        s->loadConfig();
-        // the scale may have been changed in init-wayland
-        double sc = s->configuredScale();
-        if (std::abs(sc - s->renderScale) > 0.001)
-            s->setScale(sc);
-        for (Window *w : s->windows)
-            w->updateFrame();
-        s->arrangeOutputs();
-        s->background->render();
-        if (s->toolbar)
-            s->toolbar->update();
-    }, this);
+    wl_event_loop_add_idle(loop, [](void *d) { static_cast<Server *>(d)->reloadEverything(false); }, this);
+}
+
+void Server::softRestart() {
+    wlr_log(WLR_INFO, "restart: reading everything again, the applications keep running");
+    wl_event_loop_add_idle(loop, [](void *d) { static_cast<Server *>(d)->reloadEverything(true); }, this);
+}
+
+// Reconfigure: init, init-wayland, the style, keys, menus, apps file,
+// toolbar, slit, workspaces. A restart also runs rootCommand again (a new
+// random wallpaper), like fluxbox does when it starts; not the startup
+// script, the applications are still running. Windows keep their place,
+// size, workspace, layer, tabs and state; the apps file applies to the
+// windows opened from now on.
+void Server::reloadEverything(bool restart) {
+    if (restart)
+        hideMenus(); // a fresh start has none open
+    loadConfig();
+    // the scale may have been changed in init-wayland
+    double sc = configuredScale();
+    if (std::abs(sc - renderScale) > 0.001)
+        setScale(sc);
+    if (restart)
+        clearImageCache(); // pixmaps of the style and icons read again
+    for (Window *w : windows)
+        w->updateFrame();
+    arrangeOutputs();
+    if (restart)
+        runRootCommand();
+    else
+        background->render();
+    if (toolbar)
+        toolbar->update();
+    if (restart)
+        wlr_log(WLR_INFO, "restart: done, %zu windows kept", windows.size());
 }
 
 void Server::reloadStyle() {
@@ -993,6 +1024,12 @@ void Server::restart(const std::string &cmd_in) {
     std::string prog = b == std::string::npos ? "" : baseName(cmd.substr(b, cmd.find_first_of(" \t", b) - b));
     if (prog == "startfluxbox" || prog == "fluxbox")
         cmd.clear();
+    if (cmd.empty()) {
+        // re-executing would end every Wayland client's connection: do
+        // what a fluxbox restart does inside the running compositor
+        softRestart();
+        return;
+    }
     m_restart = true;
     m_restartCmd = cmd;
     setenv("FBWL_RESTART_CMD", cmd.c_str(), 1);

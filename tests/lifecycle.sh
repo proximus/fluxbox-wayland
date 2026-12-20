@@ -22,9 +22,11 @@ $H remote "ToggleToolbarVisible"; $H remote "ToggleToolbarVisible"; sleep 0.3
 $H remote "AddWorkspace"; $H remote "RemoveLastWorkspace"; sleep 0.3
 $H remote "Delay {Exec true} 100000"; sleep 0.3
 $H remote "NoSuchCommand"
-# signals: USR1/USR2 reconfigure, HUP restarts in place. They must not kill
-# the compositor, whichever thread the kernel delivers them to.
+# signals: USR1/USR2 reconfigure, HUP restarts in place (the windows stay).
+# They must not kill the compositor, whichever thread the kernel delivers
+# them to.
 P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
+NWIN=$($H remote _windows | wc -l)
 for sig in USR1 USR2 HUP; do
     kill -$sig "$P"; sleep 1.5
     if kill -0 "$P" 2>/dev/null && $H remote _ping >/dev/null 2>&1; then
@@ -51,7 +53,9 @@ if kill -0 "$P" 2>/dev/null && $H remote _ping >/dev/null 2>&1 && \
 else
     echo "FAIL Restart startfluxbox did not restart fluxbox-wayland"
 fi
-$H run "foot -T three"; sleep 1.5   # windows were closed by the HUP restart
+[ "$($H remote _windows | wc -l)" -eq "$NWIN" ] && echo "ok   the windows survive SIGHUP and Restart" ||
+    echo "FAIL the windows did not survive SIGHUP and Restart"
+$H run "foot -T three"; sleep 1.5
 I key Mod1+F4; sleep 0.5
 $H remote _windows | wc -l
 I key Control+Mod1+Delete; sleep 1.5

@@ -382,13 +382,21 @@ the new size and the window gets it on release (XWayland shows a bigger X11
 window at once, empty until the application has drawn it); with `true` they
 are resized live.
 
-`Restart` re-executes the compositor, but unlike on X11 the open windows do
-not survive it: Wayland applications lose their connection to the
-compositor. `Reconfigure` (or editing the menu, keys or style and choosing
-Reconfigure) reloads everything without closing windows; the menu file is
-not reloaded automatically when it changes. `Restart startfluxbox` (the
-"Window Managers" entry of Debian's and Ubuntu's menu) restarts
-fluxbox-wayland; the X11 starter cannot run in a Wayland session.
+`Restart` (also SIGHUP, and `Restart startfluxbox` from the "Window
+Managers" entry of Debian's and Ubuntu's menu) restarts fluxbox-wayland
+inside the running compositor: `init`, `init-wayland`, the style, keys,
+menus, apps file, toolbar and slit are read again and `rootCommand` runs
+again, like after a restart on X11; the startup script does not. Every
+window stays where it is, with its size, workspace, tabs and state: on
+Wayland the applications would lose their connection if the compositor
+itself were executed again. The apps file applies to windows opened
+afterwards. `Reconfigure` does the same without running `rootCommand`
+(the menu file is not reloaded automatically when it changes: choose
+Reconfigure or Restart).
+`Restart <program>` executes that program instead (another window manager,
+or `Restart fluxbox-wayland` to run a newly installed version); that ends
+the session's Wayland applications. Workspaces that are gone after a
+change of `session.screen0.workspaces` send their windows to the last one.
 
 ## Debugging
 

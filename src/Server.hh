@@ -71,7 +71,13 @@ public:
     bool init(const Options &opts);
     int run();
     void quit(int code = 0);
+    // Restart without a program (also "startfluxbox"/"fluxbox" from X11
+    // menus, and SIGHUP): everything is read again in the running
+    // compositor, the applications keep running (softRestart). With another
+    // program: exec it (ends the session, Wayland clients lose their
+    // connection), e.g. "Restart fluxbox-wayland" for a new version.
     void restart(const std::string &cmd = {});
+    void softRestart();
     void reconfigure();
     void reloadStyle();
     void setStyle(const std::string &path);
@@ -306,6 +312,8 @@ private:
     void initInput();
     void loadConfig();
     void runStartup();
+    void runRootCommand();   // session.screen0.rootCommand (the wallpaper)
+    void reloadEverything(bool restart); // Reconfigure, and Restart with rootCommand
 
     // handlers (Input.cc)
     void onNewInput(wlr_input_device *dev);
