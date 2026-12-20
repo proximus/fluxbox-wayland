@@ -27,6 +27,36 @@ jobs:
       - name: The compositor log of the last test
         if: failure()
         run: tail -n 150 /tmp/fbwl-headless.log || true
+      - name: Logs and screenshots of failing tests
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: failed-tests
+          path: ci-artifacts/
+          if-no-files-found: ignore
+
+  # the same tests with AddressSanitizer and UBSan: memory errors and
+  # undefined behaviour that only sometimes show as a crash
+  sanitize:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+      options: --init
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build with ASan/UBSan and run all tests
+        run: sh scripts/ci.sh
+        env:
+          SANITIZE: 1
+          FBWL_TEST_DIAG: 1
+      - name: Logs and screenshots of failing tests
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: failed-tests-sanitize
+          path: ci-artifacts/
+          if-no-files-found: ignore
 
   package:
     runs-on: ubuntu-latest

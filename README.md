@@ -410,7 +410,11 @@ usual settings).
 
 `FBWL_TEST_DIAG=1` makes tests print what they found when something they
 wait for does not happen (the window's X11 state, the compositor log); the
-CI sets it.
+CI sets it. `SANITIZE=1 scripts/ci.sh` runs all tests with the
+AddressSanitizer/UBSan build (`build-asan`), as the CI's second test job
+does. For a failing test, `scripts/ci.sh` collects the logs of all its
+compositors and its screenshots in `ci-artifacts/<test>/`; on GitHub they
+are an artifact of the run.
 
 `scripts/headless.sh` runs the compositor on a virtual output (on a copy of
 `~/.fluxbox`), `tests/fbwl-input` drives it with virtual pointer/keyboard and

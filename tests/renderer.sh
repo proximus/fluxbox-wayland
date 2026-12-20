@@ -36,6 +36,23 @@ fi
 check "the compositor runs" "$($H remote _ping)" pong
 $H stop
 
+# without a GPU (the CI): the automatic choice starts with software
+# rendering, an explicitly requested hardware renderer exits with an error
+if ls /dev/dri/renderD* >/dev/null 2>&1; then
+    echo "skip a GPU here: the fallback without one is not tested"
+else
+    : > $CFG/init-wayland
+    start
+    check "no GPU, automatic: software rendering" "$(grep -c 'using software (pixman) rendering' $LOG)" 1
+    check "and the compositor runs" "$($H remote _ping)" pong
+    $H stop
+    start gles2
+    check "no GPU, WLR_RENDERER=gles2: an error" \
+          "$(grep -c 'the renderer requested with WLR_RENDERER=gles2 could not be created' $LOG)" 1
+    check "and no compositor (WLR_RENDERER must work)" "$(pgrep -f '/fluxbox-wayland -d' >/dev/null && echo running || echo ended)" ended
+    $H stop
+fi
+
 # WLR_RENDERER wins over the setting
 start pixman
 check "WLR_RENDERER wins" "$(grep -c 'using the pixman renderer (WLR_RENDERER)' $LOG)" 1

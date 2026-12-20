@@ -21,6 +21,13 @@ case "$1" in
 start)
     pkill -f "/fluxbox-wayland -d" 2>/dev/null || true
     sleep 0.3
+    # FBWL_KEEP_LOGS=DIR (the CI): the log of the compositor before is kept
+    # there (a test may start several), else only the last one is left
+    if [ -n "${FBWL_KEEP_LOGS:-}" ] && [ -s "$LOG" ]; then
+        mkdir -p "$FBWL_KEEP_LOGS"
+        n=$(ls "$FBWL_KEEP_LOGS" | wc -l)
+        cp "$LOG" "$FBWL_KEEP_LOGS/compositor-$((n + 1)).log"
+    fi
     : > "$LOG"
     # Tests never write to the real ~/.fluxbox: work on a fresh copy.
     # (SaveRC, SetStyle and wallpaper choices are written to the copy.)
