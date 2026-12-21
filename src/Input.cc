@@ -853,6 +853,14 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         }
     }
 
+    // tabFocusModel SloppyTabFocus: hovering a tab makes that client the
+    // active one (FluxboxWindow::enterNotifyEvent with MouseTabFocus); the
+    // window keeps its focus state
+    if (mouseTabFocus && h.win && from_device && m_grab.mode == Grab::None && h.frame.part == FramePart::Label &&
+        h.frame.tab >= 0 && h.frame.tab < static_cast<int>(h.win->clients.size()) &&
+        static_cast<size_t>(h.frame.tab) != h.win->activeIndex)
+        h.win->activateTab(h.frame.tab);
+
     // focus follows mouse
     if (focusModel != FocusModel::Click && h.win && h.win != focused && from_device && !locked &&
         h.win->isVisible() && !h.win->focusHidden) {

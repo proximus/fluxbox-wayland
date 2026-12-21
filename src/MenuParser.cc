@@ -419,6 +419,9 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         addChoice(*focus, "Mouse Focus", "focusModel", "MouseFocus", "ClickFocus");
         addChoice(*focus, "Strict Mouse Focus", "focusModel", "StrictMouseFocus", "ClickFocus");
         focus->addSeparator();
+        addChoice(*focus, "Click Tab Focus", "tabFocusModel", "ClickToTabFocus", "ClickToTabFocus");
+        addChoice(*focus, "Mouse Tab Focus", "tabFocusModel", "SloppyTabFocus", "ClickToTabFocus");
+        focus->addSeparator();
         addToggle(*focus, "Focus New Windows", "focusNewWindows", true);
         addToggle(*focus, "Auto Raise", "autoRaise", true);
         addToggle(*focus, "Click Raises", "clickRaises", true);

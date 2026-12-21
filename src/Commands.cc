@@ -419,7 +419,10 @@ const std::map<std::string, Factory> &factories() {
             if (parts.size() < 2)
                 return;
             std::string val = trim(a.substr(a.find(parts[0]) + parts[0].size()));
+            // saved like fluxbox' SetResourceValueCmd (save_rc), so a later
+            // Reconfigure, which reads init again, keeps it
             s.config.set(parts[0], val);
+            s.saveRC();
             s.reconfigure();
         };
     };

@@ -713,6 +713,8 @@ void Server::loadConfig() {
     std::string fm = toLower(config.scr("focusModel", "ClickFocus"));
     focusModel = fm == "mousefocus" || fm == "sloppyfocus" ? FocusModel::Mouse
                : fm == "strictmousefocus" ? FocusModel::StrictMouse : FocusModel::Click;
+    std::string tfm = toLower(config.scr("tabFocusModel", "ClickToTabFocus"));
+    mouseTabFocus = tfm == "sloppytabfocus" || tfm == "mousetabfocus";
     workspaceCount = std::clamp(config.scrInt("workspaces", 4), 1, 64);
     workspaceNames = config.workspaceNames();
     if (currentWorkspace >= workspaceCount)

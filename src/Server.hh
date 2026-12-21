@@ -170,6 +170,7 @@ public:
     int workspaceCount = 4;
     std::vector<std::string> workspaceNames;
     FocusModel focusModel = FocusModel::Click;
+    bool mouseTabFocus = false; // tabFocusModel SloppyTabFocus: a tab under the pointer becomes the active one
     bool showingDesktop = false;
     bool locked = false;
     double renderScale = 1.0; // max output scale, used for internal buffers

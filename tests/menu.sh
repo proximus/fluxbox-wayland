@@ -56,6 +56,9 @@ Configuration/
     Mouse Focus
     Strict Mouse Focus
     --
+    Click Tab Focus
+    Mouse Tab Focus
+    --
     Focus New Windows
     Auto Raise
     Click Raises

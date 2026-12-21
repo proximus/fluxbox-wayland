@@ -27,7 +27,8 @@ and look:
   gradient/bevel code is taken from fluxbox' TextureRender).
 * Toolbar (workspace name/arrows, iconbar, window arrows, clock with
   `strftimeFormat`), root/window/workspace/client menus, workspaces,
-  layers, focus models, click raise, auto raise, edge snapping, workspace
+  layers, focus models (also `tabFocusModel`: `SloppyTabFocus` switches
+  tabs by hovering them), click raise, auto raise, edge snapping, workspace
   warping, placement strategies, MRU alt-tab, key chains and key modes,
   `OnTitlebar`/`OnWindow`/... mouse bindings with `Mouse`/`Click`/`Move`/`Double`.
 * Commands: about 130 fluxbox commands incl. `MacroCmd`, `ToggleCmd`, `If`,
@@ -429,8 +430,8 @@ so fluxbox-wayland does not set it.)
 The Configuration menu (`[config]`) has fluxbox' Focus Model, Maximize
 Options and Transparency submenus, Workspace Warping, Window Placement and
 Toolbar; like fluxbox a change is saved to `init` right away. Options that
-make no difference on Wayland (opaque moving/resizing, the slit, tab
-options) are not listed. Its Display submenu has the Wayland only
+make no difference on Wayland (opaque moving/resizing) and the Tab Options
+submenu are not listed. Its Display submenu has the Wayland only
 settings Scale and Renderer, saved in `init-wayland`; `[scale] (label)`
 puts the Scale submenu anywhere else in your menu (X11 fluxbox skips the
 tag).
