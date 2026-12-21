@@ -42,6 +42,10 @@ check "without running anything" "$(wc -l < $CFG/ran | tr -d ' ')" 1
 
 # editing like in a shell
 $H remote RunDialog >/dev/null; sleep 0.3
+# a key typed and let go does not repeat (longer than the repeat delay)
+I type xyz; sleep 1.5
+check "a released key does not repeat" "$(dlg text)" xyz
+I key Control+u; sleep 0.2
 I type abcd key Left key Left key BackSpace; sleep 0.2
 check "Left, Backspace" "$(dlg text) $(dlg cursor)" "acd 1"
 I key Control+e type x key Control+a key Delete; sleep 0.2

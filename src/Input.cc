@@ -531,8 +531,12 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
         return false;
     }
 
-    // released keys whose press we consumed are swallowed too
+    // released keys whose press we consumed are swallowed too; an open
+    // text dialog is told first (it repeats a held key itself and stops on
+    // the release, and the press of every key it got was consumed)
     if (!pressed) {
+        if (dialog)
+            dialog->keyReleased(xkeycode);
         auto it = std::find(m_consumedKeys.begin(), m_consumedKeys.end(), xkeycode);
         if (it != m_consumedKeys.end()) {
             m_consumedKeys.erase(it);
@@ -565,7 +569,6 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
             dialog->keyPressed(xkeycode, nt > 0 ? tsyms[0] : sym, mods, text);
             return true;
         }
-        dialog->keyReleased(xkeycode);
     }
 
     if (keyboardGrab) {
