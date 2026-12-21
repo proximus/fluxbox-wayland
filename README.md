@@ -45,6 +45,18 @@ and look:
 
 ### Ubuntu package (recommended)
 
+The newest build of `main` (Ubuntu 26.04, amd64), replaced by every push
+whose tests pass:
+
+```sh
+wget https://github.com/proximus/fluxbox-wayland/releases/download/latest/fluxbox-wayland_latest_amd64.deb
+sudo apt install ./fluxbox-wayland_latest_amd64.deb
+```
+
+Releases with a version of their own are under
+[Releases](https://github.com/proximus/fluxbox-wayland/releases). To build
+the package yourself:
+
 ```sh
 scripts/build-deb.sh            # builds in a clean ubuntu:26.04 LXD container
 sudo apt install ./dist/fluxbox-wayland_*_amd64.deb
@@ -53,8 +65,8 @@ sudo apt install ./dist/fluxbox-wayland_*_amd64.deb
 The package installs next to Ubuntu's `fluxbox` package: the display
 manager (GDM, ...) then offers both **Fluxbox** (X11) and **Fluxbox
 (Wayland)**, and both use the same `~/.fluxbox`. Every build gets a higher
-version (`0.1.0+gitYYYYMMDDHHMM.<commit>`), so installing a newer `.deb` is an
-upgrade; `sudo apt remove fluxbox-wayland` removes it again. The build only
+version (`0.1.0+gitYYYYMMDDHHMM.<commit>`, the same in the CI's packages;
+`scripts/deb-version.sh`), so installing a newer `.deb` is an upgrade; `sudo apt remove fluxbox-wayland` removes it again. The build only
 needs LXD (`lxd init --minimal` once) and nothing else on the host.
 
 ### From source

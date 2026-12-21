@@ -1,11 +1,14 @@
 # Build fluxbox-wayland and run all tests on Ubuntu 26.04 (wlroots 0.19),
 # and build the .deb. The hosted runners are older, so both run in an
 # ubuntu:26.04 container; scripts/ci.sh does the same in any fresh 26.04.
+# When everything passes on main, the .deb becomes the pre-release
+# "latest"; a v* tag gets a release of its own.
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -70,9 +73,49 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends build-essential dpkg-dev
           apt-get build-dep -y -qq ./
+          # the version of this build: a v* tag, else 0.1.0+git<date>.<commit>
+          VER=$(scripts/deb-version.sh "$GITHUB_REF_NAME")
+          scripts/deb-changelog.sh "$VER" "Build of commit $(printf %s "$GITHUB_SHA" | cut -c1-7)."
+          echo "version $VER"
           dpkg-buildpackage -us -uc -b
           mkdir -p dist && mv ../*.deb dist/
       - uses: actions/upload-artifact@v5
         with:
           name: fluxbox-wayland-deb
           path: dist/*.deb
+
+  # main: the .deb as the pre-release "latest" (replaced by every green
+  # push, also as fluxbox-wayland_latest_amd64.deb for a link that stays);
+  # a v* tag: a release of its own with notes from the commits
+  release:
+    if: github.event_name == 'push'
+    needs: [test, sanitize, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: fluxbox-wayland-deb
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          deb=$(ls dist/fluxbox-wayland_*.deb | head -1)
+          short=$(printf %s "$GITHUB_SHA" | cut -c1-7)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            gh release create "$GITHUB_REF_NAME" "$deb" --verify-tag \
+              --title "fluxbox-wayland ${GITHUB_REF_NAME#v}" --generate-notes
+          else
+            cp "$deb" dist/fluxbox-wayland_latest_amd64.deb
+            gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+            gh release create latest "$deb" dist/fluxbox-wayland_latest_amd64.deb \
+              --prerelease --target "$GITHUB_SHA" --title "Latest build ($short)" \
+              --notes "The newest build of main (commit $short), replaced by every push whose tests pass. Install: sudo apt install ./$(basename "$deb")"
+          fi
