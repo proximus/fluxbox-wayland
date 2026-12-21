@@ -21,7 +21,7 @@ FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
 
 $H run "foot -T tabA"; sleep 1.2
 $H run "foot -T tabB"; sleep 1.2
-$H remote "Attach (title=tabA)" >/dev/null; sleep 0.4   # tabA becomes a tab of tabB's window
+$H remote "Attach (title=tabA|tabB)" >/dev/null; sleep 0.4   # one group in tabB's window (focused last)
 id=$(idof tabB)
 check "one window with two tabs" "$(field "$id" tabs)" 2
 g=$(field "$id" geom)

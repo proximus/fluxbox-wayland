@@ -37,7 +37,7 @@ CLIENTS="$C1"
 if DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
     DISPLAY=$X ./$B/tests/x11-icon 120 fbwl-restart > /dev/null & XP=$!
     sleep 1.5 # the new X11 window has the focus: the Wayland one becomes its tab
-    $H remote "Attach (title=csd)" >/dev/null
+    $H remote "Attach (title=csd|fbwl-restart)" >/dev/null
     CLIENTS="$CLIENTS $XP"
 fi
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C2=$!

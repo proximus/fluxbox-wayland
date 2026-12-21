@@ -44,7 +44,7 @@ check "after focusing bb it comes first" "$(titles)" "bb|aa|cc|"
 # --- tabs: one button per group, or per tab without {groups}
 mode "{static groups} (workspace)"
 clickbtn cc
-$H remote "Attach (title=bb)" >/dev/null; sleep 0.5   # bb becomes a tab of cc's window
+$H remote "Attach (title=bb|cc)" >/dev/null; sleep 0.5   # one group in cc's window (focused last)
 check "{groups}: a tab group has one button" "$($H remote _iconbar | wc -l | tr -d ' ')" 2
 mode "{static} (workspace)"
 check "{static}: a button per tab, in the order they were made" "$(titles)" "aa|bb|cc|"

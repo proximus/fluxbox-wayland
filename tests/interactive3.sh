@@ -9,8 +9,8 @@ $H start >/dev/null
 sleep 0.5
 $H run "foot -T one"; sleep 1.2
 $H run "foot -T two"; sleep 1.2
-# make tabs via remote command: attach 'two' into the focused window
-$H remote "Attach (title=one)" >/dev/null; sleep 0.3
+# make tabs via remote command: one and two into one group (two, focused, keeps it)
+$H remote "Attach (title=one|two)" >/dev/null; sleep 0.3
 W "attached 'one' into 'two' -> 2 tabs"
 G=$($H remote _windows | awk -F'\t' 'NR==1{print $10}' | sed 's/geom=//')
 X=$(echo $G | cut -d, -f1); Y=$(echo $G | cut -d, -f2)

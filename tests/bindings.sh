@@ -68,7 +68,7 @@ check "Mod1 Shift Tab PrevWindow" "$(changed "$f" "$(focused)")" changed
 
 # --- tabs ------------------------------------------------------------------------
 $H run "foot -T k2"; sleep 1.2      # window 2, focused
-$H remote "Attach (title=k0)" >/dev/null; sleep 0.4   # k0 becomes a tab of the focused window
+$H remote "Attach (title=k0|k2)" >/dev/null; sleep 0.4   # one group; k2 (focused last) keeps it
 tabwin=$(focused)
 check "Attach        two tabs" "$(field "$tabwin" tabs)" 2
 t=$(field "$tabwin" title); I key Mod4+Tab; sleep 0.3

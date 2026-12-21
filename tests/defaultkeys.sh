@@ -27,7 +27,7 @@ I key Control+F1; sleep 0.3
 
 $H run "foot -T d0"; sleep 1.2
 $H run "foot -T d1"; sleep 1.2
-$H remote "Attach (title=d0)" >/dev/null; sleep 0.4
+$H remote "Attach (title=d0|d1)" >/dev/null; sleep 0.4   # one tab group
 t=$($H remote _windows | awk -F'\t' '/focused=1/ {print $14}')
 I key Mod4+1; sleep 0.3; a=$($H remote _windows | awk -F'\t' '/focused=1/ {print $14}')
 I key Mod4+2; sleep 0.3; b=$($H remote _windows | awk -F'\t' '/focused=1/ {print $14}')

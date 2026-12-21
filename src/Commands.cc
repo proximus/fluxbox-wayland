@@ -573,18 +573,39 @@ const std::map<std::string, Factory> &factories() {
     f["focusright"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(1, 0); }; };
     f["focusup"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(0, -1); }; };
     f["focusdown"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(0, 1); }; };
+    // Attach (pattern): all clients that match go into one tab group, like
+    // fluxbox' AttachCmd: in focus order, the first match's window keeps
+    // the others; with fewer than two matches nothing changes. (fluxbox
+    // moves the active client of a matching client's window; here the
+    // matching client itself.)
     f["attach"] = [](const std::string &a) -> Fn {
-        return [a](Server &s, CmdContext &ctx) {
-            Window *dst = target(s, ctx);
-            if (!dst)
-                return;
+        return [a](Server &s, CmdContext &) {
             ClientPattern pat(a);
-            for (Window *w : std::vector<Window *>(s.windows)) {
-                if (w == dst || !pat.matches(w))
-                    continue;
-                for (Client *c : std::vector<Client *>(w->clients))
-                    dst->attachClient(c, false); // deletes w once empty
+            // the clients in focus order: the windows most recently focused
+            // first, in each its active tab first
+            std::vector<Window *> order;
+            for (Window *w : s.focusOrder)
+                if (std::find(s.windows.begin(), s.windows.end(), w) != s.windows.end())
+                    order.push_back(w);
+            for (Window *w : s.windows)
+                if (std::find(order.begin(), order.end(), w) == order.end())
+                    order.push_back(w);
+            std::vector<Client *> matches;
+            for (Window *w : order) {
+                std::vector<Client *> cs(w->clients.begin(), w->clients.end());
+                auto it = std::find(cs.begin(), cs.end(), w->active());
+                if (it != cs.end())
+                    std::rotate(cs.begin(), it, it + 1);
+                for (Client *c : cs)
+                    if (pat.matches(w, c))
+                        matches.push_back(c);
             }
+            if (matches.size() < 2)
+                return;
+            Window *group = matches.front()->window;
+            for (Client *c : matches)
+                if (c->window && c->window != group)
+                    group->attachClient(c, false); // deletes c's old window once empty
         };
     };
 
