@@ -6,6 +6,7 @@
 #include "Config.hh"
 #include "KeyboardConfig.hh"
 #include "KeysParser.hh"
+#include "LineEdit.hh"
 #include "MenuFile.hh"
 #include "IconTheme.hh"
 #include "IdlePolicy.hh"
@@ -572,6 +573,103 @@ static void testInitWayland() {
     CHECK_EQ(none.scrInt("resizeMargin", 10), 10);
 }
 
+static void testLineEdit() {
+    LineEdit e;
+    e.insert("hej");
+    CHECK_EQ(e.text(), std::string("hej"));
+    e.insert("\xc3\xa5");                 // å (2 bytes)
+    CHECK_EQ(e.cursor(), size_t(5));
+    e.left();                               // over the whole å
+    CHECK_EQ(e.cursor(), size_t(3));
+    e.insert("X");
+    CHECK_EQ(e.text(), std::string("hejX\xc3\xa5"));
+    e.end();
+    e.backspace();                          // removes å, not half of it
+    CHECK_EQ(e.text(), std::string("hejX"));
+    e.home();
+    e.del();
+    CHECK_EQ(e.text(), std::string("ejX"));
+    e.insert("a\nb\tc");                  // control characters dropped
+    CHECK_EQ(e.text(), std::string("abcejX"));
+    e.setText("ls -la /tmp");
+    e.killWord();                           // Ctrl+W
+    CHECK_EQ(e.text(), std::string("ls -la "));
+    e.wordLeft();
+    CHECK_EQ(e.cursor(), size_t(3));
+    e.killToEnd();                          // Ctrl+K
+    CHECK_EQ(e.text(), std::string("ls "));
+    e.killToStart();                        // Ctrl+U
+    CHECK_EQ(e.text(), std::string());
+    CHECK_EQ(e.cursor(), size_t(0));
+
+    // history: Up the newest first, Down back to what was typed
+    LineEdit h;
+    h.setHistory({"firefox", "xterm", "steam"});
+    h.insert("ga");
+    h.up();
+    CHECK_EQ(h.text(), std::string("steam"));
+    h.up();
+    h.up();
+    h.up();                                 // stays at the oldest
+    CHECK_EQ(h.text(), std::string("firefox"));
+    h.down();
+    CHECK_EQ(h.text(), std::string("xterm"));
+    h.down();
+    h.down();
+    CHECK_EQ(h.text(), std::string("ga"));  // what was typed
+    h.down();
+    CHECK_EQ(h.text(), std::string("ga"));
+
+    // completion: one match with a space, several to the prefix, then one by one
+    auto progs = [](const std::string &w, bool first) {
+        std::vector<std::string> all = first ? std::vector<std::string>{"gimp", "gkrellm", "gnome-terminal", "xterm"}
+                                             : std::vector<std::string>{"/tmp/", "/tmpfile"};
+        std::vector<std::string> o;
+        for (auto &a : all)
+            if (a.compare(0, w.size(), w) == 0)
+                o.push_back(a);
+        return o;
+    };
+    LineEdit c;
+    c.insert("xt");
+    c.complete(progs);
+    CHECK_EQ(c.text(), std::string("xterm "));
+    c.setText("gn");
+    c.complete(progs);
+    CHECK_EQ(c.text(), std::string("gnome-terminal "));
+    c.setText("g");
+    c.complete(progs);                       // gimp gkrellm gnome-terminal: no longer prefix
+    CHECK_EQ(c.text(), std::string("gimp")); // the first
+    c.complete(progs);
+    CHECK_EQ(c.text(), std::string("gkrellm"));
+    c.complete(progs);
+    c.complete(progs);
+    CHECK_EQ(c.text(), std::string("gimp")); // round again
+    c.setText("ls /tm");
+    c.complete(progs);                       // not the first word: files
+    CHECK_EQ(c.text(), std::string("ls /tmp"));
+    c.complete(progs);
+    CHECK_EQ(c.text(), std::string("ls /tmp/"));  // a directory: no space after it
+    LineEdit none;
+    none.insert("zz");
+    none.complete(progs);
+    CHECK_EQ(none.text(), std::string("zz"));
+
+    // runCompletions on a real directory
+    std::string d = "/tmp/fbwl-runcomp";
+    if (system(("rm -rf " + d + " && mkdir -p " + d + "/bin " + d + "/sub && touch " + d + "/bin/fbwltool " +
+                d + "/bin/fbwlnotexec " + d + "/file.txt && chmod +x " + d + "/bin/fbwltool").c_str()) == 0) {
+        auto r = runCompletions("fbwl", true, d + "/bin:/nonexistent");
+        CHECK_EQ(r.size(), size_t(1));       // only the executable
+        if (!r.empty())
+            CHECK_EQ(r[0], std::string("fbwltool"));
+        r = runCompletions(d + "/s", false, "");
+        CHECK(r.size() == 1 && r[0] == d + "/sub/");
+        r = runCompletions(d + "/fi", true, "");  // a first word with a '/': a file
+        CHECK(r.size() == 1 && r[0] == d + "/file.txt");
+    }
+}
+
 static void testInputConfig() {
     std::map<std::string, std::string> cfgv, envv;
     SettingLookup cfg = [&](const std::string &n) { auto it = cfgv.find(n); return it == cfgv.end() ? std::string() : it->second; };
@@ -851,6 +949,7 @@ int main() {
     testToolbarDim();
     testSlitLayout();
     testInputConfig();
+    testLineEdit();
     testNetWmIcon();
     testResourceDB();
     testColor();

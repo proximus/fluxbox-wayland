@@ -576,7 +576,7 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "kill" || t == "killwindow") {
             win("Kill", "Kill");
         } else if (t == "settitledialog") {
-            // needs a text input dialog, not available yet
+            win("Set Title", "SetTitleDialog");
         } else if (t == "sendto") {
             m.addSubmenu(label.empty() ? "Send To..." : label, windowMenuSendTo(s));
         } else if (t == "layer") {

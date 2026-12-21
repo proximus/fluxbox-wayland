@@ -31,6 +31,7 @@ class OutputManagement;
 class Remember;
 class Logind;
 class Slit;
+class TextDialog;
 class Toolbar;
 class Unmanaged;
 class ScreenIdle;
@@ -135,6 +136,8 @@ public:
     std::unique_ptr<Menu> rootMenu, windowMenu, workspaceMenu, clientMenu, customMenu;
     std::unique_ptr<Toolbar> toolbar;
     std::unique_ptr<Slit> slit; // X11 dock apps (nullptr with -no-slit)
+    std::unique_ptr<TextDialog> dialog; // the open text dialog (run, CommandDialog, ...)
+    void closeDialog(); // hides it now, deletes it a moment later (it may be the caller)
     std::unique_ptr<Remember> remember;
     std::unique_ptr<Background> background;
     std::unique_ptr<Ipc> ipc;

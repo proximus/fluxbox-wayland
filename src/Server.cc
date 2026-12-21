@@ -19,6 +19,7 @@
 #include "StringUtil.hh"
 #include "Logind.hh"
 #include "Slit.hh"
+#include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -196,6 +197,7 @@ Server::~Server() {
     trayMenu.reset();
     m_oneShotCommands.clear();
     keys.reset();
+    dialog.reset();
     toolbar.reset();
     slit.reset();
     background.reset();
@@ -931,6 +933,15 @@ void Server::loadXresources() {
         cmd += buf;
     }
     spawn(cmd);
+}
+
+void Server::closeDialog() {
+    if (!dialog)
+        return;
+    dialog->stop();
+    // not now: a dialog closes itself from its own key handling
+    TextDialog *d = dialog.release();
+    wl_event_loop_add_idle(loop, [](void *p) { delete static_cast<TextDialog *>(p); }, d);
 }
 
 void Server::reconfigure() {

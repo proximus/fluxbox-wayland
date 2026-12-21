@@ -5,6 +5,7 @@
 #include "Menu.hh"
 #include "Logind.hh"
 #include "Slit.hh"
+#include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Output.hh"
 #include "Tray.hh"
@@ -278,6 +279,13 @@ std::string Ipc::handle(const std::string &line) {
           << "\tstarts=" << s.lockStarts << "\tinhibitor=" << (s.logind && s.logind->holdingInhibitor())
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
+    }
+    if (cmd == "_dialog") {
+        // _dialog: the open text dialog (its title, text and cursor) or "closed"
+        if (!s.dialog)
+            return "closed\n";
+        return "open\ttitle=" + s.dialog->title() + "\ttext=" + s.dialog->edit().text() +
+               "\tcursor=" + std::to_string(s.dialog->edit().cursor()) + "\n";
     }
     if (cmd == "_logindlock") {
         // tests: what logind's Lock signal (loginctl lock-session) does.

@@ -17,6 +17,7 @@
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Slit.hh"
+#include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -554,6 +555,19 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
         ~PressGuard() { slot = 0; }
     } guard(m_keyInBinding, pressed ? xkeycode : 0);
 
+    // a text dialog has the keyboard: the key's symbol and the text it types
+    if (dialog) {
+        if (pressed) {
+            char buf[64] = {};
+            int n = xkb_state_key_get_utf8(state, xkeycode, buf, sizeof buf);
+            std::string text = n > 0 ? std::string(buf, std::min<int>(n, sizeof buf - 1)) : std::string();
+            m_consumedKeys.push_back(xkeycode);
+            dialog->keyPressed(xkeycode, nt > 0 ? tsyms[0] : sym, mods, text);
+            return true;
+        }
+        dialog->keyReleased(xkeycode);
+    }
+
     if (keyboardGrab) {
         uint32_t tsym = nt > 0 ? tsyms[0] : sym;
         if (pressed) {
@@ -875,6 +889,13 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
             lockScreen("a click while no lock screen runs");
         wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
         return;
+    }
+    // a text dialog: a click in it does nothing, one outside closes it
+    // (and acts on what is under the pointer, like with menus)
+    if (dialog && pressed) {
+        if (dialog->contains(cx, cy))
+            return;
+        closeDialog();
     }
 
     // --- active grabs --------------------------------------------------------------------

@@ -67,6 +67,7 @@ srcs = files(
   'src/WindowIcon.cc',
   'src/Slit.cc',
   'src/Logind.cc',
+  'src/TextDialog.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -91,6 +92,7 @@ core_srcs = files(
   'src/IconTheme.cc',
   'src/SlitLayout.cc',
   'src/InputConfig.cc',
+  'src/LineEdit.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

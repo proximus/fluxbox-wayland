@@ -12,6 +12,7 @@
 #include "Server.hh"
 #include "StringUtil.hh"
 #include "Slit.hh"
+#include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -349,6 +350,14 @@ const std::map<std::string, Factory> &factories() {
         return [a](Server &s, CmdContext &) {
             if (s.background && s.background->handleCommand(a))
                 return;
+            // fbrun (fluxbox' stock "Mod1 F2 :Exec fbrun") is an X11
+            // program: the built-in run dialog instead, in the style
+            std::string t = trim(a);
+            std::string prog = t.substr(0, t.find_first_of(" \t"));
+            if (baseName(prog) == "fbrun") {
+                openRunDialog(s);
+                return;
+            }
             s.spawn(a);
         };
     };
@@ -871,9 +880,21 @@ const std::map<std::string, Factory> &factories() {
             w->detachClient(c);
     });
 
-    // dialogs fluxbox implements with its own text input are not available yet
-    for (const char *n : {"commanddialog", "settitledialog", "setworkspacenamedialog",
-                          "setresourcevaluedialog", "markwindow", "gotomarkedwindow", "relabelbutton",
+    // text input dialogs (TextDialog)
+    f["rundialog"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { openRunDialog(s); }; };
+    f["commanddialog"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { openCommandDialog(s); };
+    };
+    f["settitledialog"] = win([](Server &s, Window *w, CmdContext &) { openSetTitleDialog(s, w); });
+    f["setworkspacenamedialog"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { openWorkspaceNameDialog(s); };
+    };
+    f["setresourcevaluedialog"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { openResourceDialog(s); };
+    };
+
+    // not available yet
+    for (const char *n : {"markwindow", "gotomarkedwindow", "relabelbutton",
                           "setxprop", "setfocusprotection", "clientpatterntest"}) {
         std::string name = n;
         f[name] = [name](const std::string &) -> Fn {
@@ -886,6 +907,16 @@ const std::map<std::string, Factory> &factories() {
 }
 
 } // namespace
+
+std::vector<std::string> commandNames() {
+    std::vector<std::string> out;
+    for (const auto &[name, f] : factories())
+        out.push_back(name);
+    for (const char *s : {"macrocmd", "togglecmd", "if", "delay", "foreach", "map"})
+        out.push_back(s);
+    std::sort(out.begin(), out.end());
+    return out;
+}
 
 bool isKnownCommand(const std::string &name) {
     static const char *special[] = {"macrocmd", "togglecmd", "if", "cond", "delay", "foreach", "map"};

@@ -142,6 +142,21 @@ session.screen0.resizeMargin: 16
 
 Choose Reconfigure in the menu (or log in again) after changing it.
 
+## Run dialog and text input dialogs
+
+`Exec fbrun` (fluxbox' stock `Mod1 F2 :Exec fbrun`; also `RunDialog`)
+opens a run dialog in the style's menu colours and font: type a command
+line and Enter (Escape or a click outside cancels). Tab completes the
+program from the `PATH`, later words and paths from the files (repeated Tab
+goes through several matches), Up and Down go through the history in
+`~/.fluxbox/fbrun_history` (the same file as fbrun's), and Ctrl+A, E, K, U, W
+edit like in a shell. The other dialogs work the same way:
+`CommandDialog` (a fluxbox command, Tab completes the command name),
+`SetTitleDialog` (also the window menu's `[settitledialog]`; empty gives the
+window its own title back), `SetWorkspaceNameDialog` (saved in `init`) and
+`SetResourceValueDialog` (`name value`, e.g.
+`session.screen0.toolbar.visible false`, saved and applied).
+
 ## Keyboard and mouse
 
 The keyboard layout comes from `session.keyboard.*` in `init-wayland`, else
@@ -384,9 +399,7 @@ Put such variables in `~/.fluxbox/startup-wayland.env`, which
 Not available (yet): XEmbed tray icons (see System tray), KDE dock apps
 in the slit (`slit.acceptKdeDockapps`), WindowMaker style dock apps that
 draw in an icon window (`wmclock`, most `wm*` programs),
-vertical toolbars, the text input dialogs (`CommandDialog`,
-`SetTitleDialog`, ...), `fbrun` (use fuzzel or similar for `Mod1 F2`),
-rounded corners. HDR is the next milestone (wlroots 0.19 provides
+vertical toolbars, rounded corners. HDR is the next milestone (wlroots 0.19 provides
 color-management-v1).
 
 Changing the style from the menu writes `session.styleFile` to `init` like
@@ -395,7 +408,7 @@ byte for byte.
 
 Without a `~/.fluxbox/keys` the built-in keys are fluxbox' stock keys file
 with three changes: `Mod1 F1` starts `$FLUXBOX_TERMINAL` (default foot),
-`Mod1 F2` starts `$FLUXBOX_RUN` (default fuzzel, fbrun is X11 only), and
+`Mod1 F2` starts `$FLUXBOX_RUN` (default: fbrun, the built-in run dialog), and
 dragging a window border or the handle resizes the window
 (`OnWindowBorder Move1 :StartResizing NearestCornerOrEdge`: near a corner
 both width and height, elsewhere only the nearest edge) instead of moving

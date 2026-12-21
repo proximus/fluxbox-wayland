@@ -219,7 +219,10 @@ check "OnTitlebar Control Mouse1 StartTabbing (target gained a tab)" "$([ "$newt
 I key Mod1+F1; sleep 0.8
 check "Mod1 F1       Exec x-terminal-emulator" "$(grep -c '^x-terminal-emulator $' $SHIMS/calls)" 1
 I key Mod1+F2; sleep 0.8
-check "Mod1 F2       Exec fbrun" "$(grep -c '^fbrun $' $SHIMS/calls)" 1
+# fbrun is the built-in run dialog (the X11 program is not started)
+check "Mod1 F2       Exec fbrun: the run dialog" "$($H remote _dialog | cut -f1-2)" "$(printf 'open\ttitle=Run')"
+check "              not the X11 fbrun" "$(grep -c '^fbrun' $SHIMS/calls)" 0
+I key Escape; sleep 0.3
 I keycode 176; sleep 0.5
 check "176           Exec amixer sset Master,0 1+" "$(grep -c '^amixer sset Master,0 1+$' $SHIMS/calls)" 1
 I keycode 174; sleep 0.5

@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace fbwl {
 
@@ -41,5 +42,6 @@ public:
 std::unique_ptr<Command> buildCommand(Server &s, const std::string &text);
 std::unique_ptr<Command> buildCommand(Server &s, const ParsedCommand &pc);
 bool isKnownCommand(const std::string &name);
+std::vector<std::string> commandNames(); // lower case, sorted (CommandDialog's completion)
 
 } // namespace fbwl

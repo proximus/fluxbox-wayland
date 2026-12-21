@@ -9,9 +9,9 @@
 namespace fbwl {
 
 const char *Keys::defaultKeys() {
-    // fluxbox' stock keys file (data/keys), with three changes for wayland:
-    // Mod1 F1/F2 start foot/fuzzel unless $FLUXBOX_TERMINAL/$FLUXBOX_RUN are
-    // set (fbrun is X11 only), and dragging a border or the handle resizes
+    // fluxbox' stock keys file (data/keys), with two changes for wayland:
+    // Mod1 F1 starts foot unless $FLUXBOX_TERMINAL is set (Mod1 F2's fbrun
+    // is the built-in run dialog, or $FLUXBOX_RUN), and dragging a border or the handle resizes
     // the window ("StartResizing NearestCornerOrEdge": from the corner near
     // a corner, otherwise from the nearest edge) instead of moving it.
     return R"(
@@ -48,7 +48,7 @@ Mod4 7 :Tab 7
 Mod4 8 :Tab 8
 Mod4 9 :Tab 9
 Mod1 F1 :Exec ${FLUXBOX_TERMINAL:-foot}
-Mod1 F2 :Exec ${FLUXBOX_RUN:-fuzzel}
+Mod1 F2 :Exec ${FLUXBOX_RUN:-fbrun}
 176 :Exec amixer sset Master,0 1+
 174 :Exec amixer sset Master,0 1-
 160 :Exec amixer sset Master,0 toggle
