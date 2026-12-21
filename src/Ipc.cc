@@ -334,8 +334,12 @@ std::string Ipc::handle(const std::string &line) {
         o << "visible=1\tgeom=" << b.x << "," << b.y << "," << b.width << "x" << b.height << "\t" << dim << "\n";
         return o.str();
     }
+    if (cmd == "_iconbar") {
+        // _iconbar: the iconbar's buttons in order: title, focused, min, x, w
+        return s.toolbar ? s.toolbar->describeIconbar() : std::string();
+    }
     if (cmd == "_trayicons") {
-        // _trayicons: the visible tray icons in the toolbar, key and x,y,WxH
+        // _trayicons: the visible tray icons in the toolbar, key, x,y,WxH and id
         return s.toolbar ? s.toolbar->describeTrayIcons() : std::string();
     }
     if (cmd == "_tray") {

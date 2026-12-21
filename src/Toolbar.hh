@@ -40,6 +40,8 @@ public:
     void motion(double lx, double ly);
     void leave();
     Window *windowAt(double lx, double ly) const; // iconbar button under the pointer
+    Client *clientAt(double lx, double ly) const; // its client (the tab, without {groups})
+    std::string describeIconbar() const;          // for the _iconbar query
     Tray::Item *trayItemAt(double lx, double ly) const; // system tray icon under the pointer
     std::string describeTrayIcons() const;               // for the _trayicons query
 
@@ -60,13 +62,22 @@ private:
         std::string name; // for custom buttons
         int x = 0, w = 0;
     };
+    // an iconbar button: a window (iconbar.mode with {groups}) or one of
+    // its clients (tabs) each
+    struct IconEntry {
+        Window *win;
+        Client *client;
+    };
     struct Icon {
         Window *win;
+        Client *client;
         int x, w;
     };
     void layoutTools();
     void render();
-    std::vector<Window *> iconWindows() const;
+    std::vector<IconEntry> iconEntries() const; // in iconbar order
+    std::string iconLabel(const IconEntry &e) const;
+    std::vector<Tray::Item *> trayItems() const; // visible, in systray.pinLeft/pinRight order
     int toolAt(double lx) const;
     std::string clockText() const;
     void setHidden(bool hidden);
@@ -88,6 +99,9 @@ private:
     bool m_top = false;    // placement at the top of the screen
     int m_pressedTool = -1;
     ClientPattern m_iconPattern;
+    bool m_iconGroups = true, m_iconStatic = true; // iconbar.mode {groups} {static}
+    std::string m_iconifiedPre = "( ", m_iconifiedPost = " )"; // iconbar.iconifiedPattern around %t
+    std::vector<std::string> m_pinLeft, m_pinRight;            // systray.pinLeft/pinRight, lower case
     std::string m_lastClock;
     wl_event_source *m_hideTimer = nullptr;
     // dimming: a black rectangle over it, its alpha faded

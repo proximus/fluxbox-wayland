@@ -92,6 +92,22 @@ kill $S1; sleep 0.8
 check "an item that exits goes away" "$($H remote _tray | grep -c "$(head -1 $CFG/item1.log | sed 's/registered //')")" 0
 check "and its icon" "$($H remote _trayicons | wc -l | tr -d ' ')" 1
 kill $S2 $S3 2>/dev/null
+
+# systray.pinLeft / pinRight: those first / last, by Id, in the order given
+./$B/tests/sni-item 30 --id alpha > $CFG/item4.log 2>&1 & S4=$!
+sleep 0.6
+./$B/tests/sni-item 30 --id beta > $CFG/item5.log 2>&1 & S5=$!
+sleep 0.6
+./$B/tests/sni-item 30 --id gamma > $CFG/item6.log 2>&1 & S6=$!
+sleep 1
+order() { $H remote _trayicons | cut -f3 | tr '\n' ' '; }
+check "the order they came in" "$(order)" "alpha beta gamma "
+$H remote "SetResourceValue session.screen0.systray.pinLeft gamma" >/dev/null
+$H remote "SetResourceValue session.screen0.systray.pinRight Alpha" >/dev/null; sleep 0.6
+check "pinLeft gamma, pinRight Alpha (any case)" "$(order)" "gamma beta alpha "
+$H remote "SetResourceValue session.screen0.systray.pinLeft beta, gamma" >/dev/null; sleep 0.6
+check "pinLeft beta, gamma: in that order" "$(order)" "beta gamma alpha "
+kill $S4 $S5 $S6 2>/dev/null; sleep 0.5
 P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
 $H remote Exit >/dev/null; sleep 1
 check "a clean exit with tray items" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0

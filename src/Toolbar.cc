@@ -68,8 +68,33 @@ void Toolbar::reconfigure() {
     wlr_scene_node_raise_to_top(&tree->node);
     std::string mode = c.scr("iconbar.mode", "{static groups} (workspace)");
     std::string rest;
-    braceGroups(mode, &rest);
+    // the options in braces, like fluxbox' FocusableList::parseArgs: none
+    // given means neither (a button per client, in focus order)
+    m_iconGroups = m_iconStatic = false;
+    for (const std::string &g : braceGroups(mode, &rest))
+        for (const std::string &o : splitWs(g)) {
+            std::string lo = toLower(o);
+            m_iconGroups |= lo == "groups";
+            m_iconStatic |= lo == "static";
+        }
     m_iconPattern.parse(rest.empty() ? "(workspace)" : rest);
+    // iconbar.iconifiedPattern: the text around a minimized window's title
+    std::string ip = c.scr("iconbar.iconifiedPattern", "( %t )");
+    size_t t = ip.find("%t");
+    m_iconifiedPre = t == std::string::npos ? std::string() : ip.substr(0, t);
+    m_iconifiedPost = t == std::string::npos ? std::string() : ip.substr(t + 2);
+    auto pins = [&](const char *res) {
+        std::vector<std::string> out;
+        std::string v = toLower(c.scr(res, ""));
+        for (char &ch : v)
+            if (ch == ',')
+                ch = ' ';
+        for (const std::string &n : splitWs(v))
+            out.push_back(n);
+        return out;
+    };
+    m_pinLeft = pins("systray.pinLeft");
+    m_pinRight = pins("systray.pinRight");
 
     m_tools.clear();
     std::string tools = c.scr("toolbar.tools", "prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock");
@@ -121,18 +146,99 @@ std::string Toolbar::clockText() const {
     return std::string(buf, n);
 }
 
-std::vector<Window *> Toolbar::iconWindows() const {
-    std::vector<Window *> out;
-    for (Window *w : m_server.windows) {
-        if (w->iconHidden || w->layer == Layer::Desktop)
-            continue;
-        Client *c = w->active();
-        if (c && c->skipTaskbar())
-            continue;
-        if (!m_iconPattern.empty() && !m_iconPattern.matches(w))
-            continue;
-        out.push_back(w);
+// The iconbar's buttons in fluxbox' order (FocusableList::getListFromOptions):
+// {static} the order the windows (clients) were created in, otherwise the
+// focus order, most recent first; {groups} a button per window (tab group),
+// otherwise one per client.
+std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
+    std::vector<Window *> order;
+    if (m_iconStatic) {
+        order.assign(m_server.windows.begin(), m_server.windows.end());
+    } else {
+        for (Window *w : m_server.focusOrder)
+            if (std::find(m_server.windows.begin(), m_server.windows.end(), w) != m_server.windows.end())
+                order.push_back(w);
+        for (Window *w : m_server.windows)
+            if (std::find(order.begin(), order.end(), w) == order.end())
+                order.push_back(w);
     }
+    std::vector<IconEntry> out;
+    for (Window *w : order) {
+        if (w->iconHidden || w->layer == Layer::Desktop || w->clients.empty())
+            continue;
+        if (m_iconGroups) {
+            Client *c = w->active();
+            if (c && c->skipTaskbar())
+                continue;
+            if (!m_iconPattern.empty() && !m_iconPattern.matches(w))
+                continue;
+            out.push_back({w, c});
+            continue;
+        }
+        // a button per client: the active tab first unless static
+        std::vector<Client *> cs(w->clients.begin(), w->clients.end());
+        if (!m_iconStatic) {
+            auto it = std::find(cs.begin(), cs.end(), w->active());
+            if (it != cs.end())
+                std::rotate(cs.begin(), it, it + 1);
+        }
+        for (Client *c : cs) {
+            if (c->skipTaskbar())
+                continue;
+            if (!m_iconPattern.empty() && !m_iconPattern.matches(w, c))
+                continue;
+            out.push_back({w, c});
+        }
+    }
+    if (m_iconStatic && !m_iconGroups)
+        std::stable_sort(out.begin(), out.end(), [](const IconEntry &a, const IconEntry &b) {
+            return a.client->creationOrder < b.client->creationOrder;
+        });
+    return out;
+}
+
+std::string Toolbar::iconLabel(const IconEntry &e) const {
+    // the window's title (with a SetTitle override) for its active client
+    std::string title = !e.client || e.client == e.win->active() ? e.win->title() : e.client->displayTitle();
+    if (e.win->minimized)
+        title = m_iconifiedPre + title + m_iconifiedPost;
+    return title;
+}
+
+// systray.pinLeft / pinRight: those first / last, in the order given; the
+// others in between as they came. fluxbox matches X11 class names; here
+// the StatusNotifierItem's id or title (case does not matter).
+std::vector<Tray::Item *> Toolbar::trayItems() const {
+    std::vector<Tray::Item *> all = m_server.tray ? m_server.tray->visibleItems() : std::vector<Tray::Item *>{};
+    if (m_pinLeft.empty() && m_pinRight.empty())
+        return all;
+    auto rank = [](const std::vector<std::string> &pins, const Tray::Item *it) {
+        std::string id = toLower(it->id), title = toLower(it->title);
+        for (size_t i = 0; i < pins.size(); ++i)
+            if (pins[i] == id || pins[i] == title)
+                return static_cast<int>(i);
+        return -1;
+    };
+    std::vector<std::pair<int, Tray::Item *>> left, right;
+    std::vector<Tray::Item *> mid;
+    for (Tray::Item *it : all) {
+        int l = rank(m_pinLeft, it), r = l < 0 ? rank(m_pinRight, it) : -1;
+        if (l >= 0)
+            left.push_back({l, it});
+        else if (r >= 0)
+            right.push_back({r, it});
+        else
+            mid.push_back(it);
+    }
+    auto by = [](const auto &a, const auto &b) { return a.first < b.first; };
+    std::stable_sort(left.begin(), left.end(), by);
+    std::stable_sort(right.begin(), right.end(), by);
+    std::vector<Tray::Item *> out;
+    for (auto &p : left)
+        out.push_back(p.second);
+    out.insert(out.end(), mid.begin(), mid.end());
+    for (auto &p : right)
+        out.push_back(p.second);
     return out;
 }
 
@@ -307,7 +413,7 @@ void Toolbar::render() {
                 // symbolic icons in the toolbar's text colour (the clock's)
                 const double fg[3] = {t.clockText.color.rf(), t.clockText.color.gf(), t.clockText.color.bf()};
                 int i = 0;
-                for (Tray::Item *item : m_server.tray->visibleItems()) {
+                for (Tray::Item *item : trayItems()) {
                     if (cairo_surface_t *ic = m_server.tray->iconFor(*item, px, fg)) {
                         double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
                         double f = std::min(side / iw, side / ih);
@@ -333,27 +439,73 @@ void Toolbar::render() {
                 break;
             }
             case ToolType::Iconbar: {
-                auto wins = iconWindows();
-                if (wins.empty()) {
+                auto entries = iconEntries();
+                if (entries.empty()) {
                     t.iconEmpty.render(cr, tx, ty, tool.w, inner_h, scale);
                     break;
                 }
-                int n = static_cast<int>(wins.size());
+                int n = static_cast<int>(entries.size());
                 std::string align = toLower(m_server.config.scr("iconbar.alignment", "Relative"));
+                bool relative = align == "relative" || align == "relativesmart";
                 int iw = m_server.config.scrInt("iconbar.iconWidth", 128);
-                int each = align == "relative" ? tool.w / n : std::min(iw, tool.w / n);
+                int each = relative ? tool.w / n : std::min(iw, tool.w / n);
                 int start = tx;
                 if (align == "right")
                     start = tx + tool.w - each * n;
                 int pad = std::max(0, m_server.config.scrInt("iconbar.iconTextPadding", 10));
                 bool use_pixmap = m_server.config.scrBool("iconbar.usePixmap", true);
-                if (align != "relative" && start > tx)
+                std::vector<std::string> labels;
+                for (const IconEntry &e : entries)
+                    labels.push_back(iconLabel(e));
+                // the buttons' widths: equal, or with RelativeSmart in
+                // proportion to what each needs, the greedy ones shrunk
+                // first (fluxbox' FbTk::Container::repositionItems)
+                std::vector<int> widths(n, each);
+                if (align == "relativesmart") {
+                    std::vector<long> demand(n);
+                    long total = 0;
+                    for (int i = 0; i < n; ++i) {
+                        const TextStyle &ts = entries[i].win == m_server.focused ? t.iconFocusedText : t.iconUnfocusedText;
+                        demand[i] = ts.font.textWidth(labels[i]) + pad + 4 + (use_pixmap ? inner_h : 0);
+                        total += demand[i];
+                    }
+                    long overhead = total - tool.w;
+                    if (total > 0 && overhead > n) {
+                        overhead += n;
+                        long mean = total / n, thresh = 3 * mean / 2, greed = 0;
+                        for (long d : demand)
+                            if (d > thresh)
+                                greed += d;
+                        if (greed > 0)
+                            for (long &d : demand)
+                                if (d > thresh) {
+                                    long cut = d * overhead / greed;
+                                    long nd = d > mean + cut ? d - cut : mean;
+                                    total -= d - nd;
+                                    d = nd;
+                                }
+                    }
+                    if (total > 0) {
+                        int used = 0;
+                        for (int i = 0; i < n; ++i) {
+                            widths[i] = static_cast<int>(demand[i] * tool.w / total);
+                            used += widths[i];
+                        }
+                        // the rounding rest, a pixel each from the left like fluxbox
+                        for (int i = 0; used < tool.w; i = (i + 1) % n, ++used)
+                            ++widths[i];
+                    }
+                } else if (relative) {
+                    widths[n - 1] = tool.w - each * (n - 1);
+                }
+                if (!relative && start > tx)
                     t.iconEmpty.render(cr, tx, ty, start - tx, inner_h, scale);
+                int ix = start;
                 for (int i = 0; i < n; ++i) {
-                    Window *w = wins[i];
-                    int ix = start + i * each;
-                    int iwid = (align == "relative" && i == n - 1) ? tx + tool.w - ix : each;
-                    bool foc = w == m_server.focused;
+                    Window *w = entries[i].win;
+                    Client *cl = entries[i].client;
+                    int iwid = widths[i];
+                    bool foc = w == m_server.focused && (m_iconGroups || cl == w->active());
                     (foc ? t.iconFocused : t.iconUnfocused).render(cr, ix, ty, iwid, inner_h, scale);
                     if (t.iconBorderWidth > 0) {
                         cairo_set_source_rgb(cr, t.iconBorderColor.rf(), t.iconBorderColor.gf(), t.iconBorderColor.bf());
@@ -363,9 +515,7 @@ void Toolbar::render() {
                         cairo_stroke(cr);
                     }
                     const TextStyle &ts = foc ? t.iconFocusedText : t.iconUnfocusedText;
-                    std::string title = w->title();
-                    if (w->minimized)
-                        title = "(" + title + ")";
+                    const std::string &title = labels[i];
                     // the window's icon on the left (iconbar.usePixmap)
                     int text_x = ix, text_w = iwid;
                     if (use_pixmap && iwid >= 2 * inner_h) {
@@ -373,17 +523,19 @@ void Toolbar::render() {
                         int side = inner_h - 2 * m;
                         int left = std::max(m, t.iconBorderWidth + 1);
                         if (side >= 4)
-                            if (cairo_surface_t *ic = w->icon(static_cast<int>(std::lround(side * scale)))) {
+                            if (cairo_surface_t *ic = cl ? cl->icon(static_cast<int>(std::lround(side * scale)))
+                                                         : w->icon(static_cast<int>(std::lround(side * scale)))) {
                                 paintIcon(cr, ic, ix + left, ty + m, side);
                                 text_x += left + side;
                                 text_w -= left + side;
                             }
                     }
                     ts.font.drawInBox(cr, title, text_x, ty, text_w, inner_h, ts.justify, ts.color, pad / 2 + 2);
-                    m_icons.push_back({w, ix, iwid});
+                    m_icons.push_back({w, cl, ix, iwid});
+                    ix += iwid;
                 }
-                if (align == "left" && start + each * n < tx + tool.w)
-                    t.iconEmpty.render(cr, start + each * n, ty, tx + tool.w - (start + each * n), inner_h, scale);
+                if (align == "left" && ix < tx + tool.w)
+                    t.iconEmpty.render(cr, ix, ty, tx + tool.w - ix, inner_h, scale);
                 break;
             }
             default:
@@ -486,7 +638,7 @@ Tray::Item *Toolbar::trayItemAt(double lx, double ly) const {
     int bw = m_server.theme.toolbar.borderWidth, bev = m_server.theme.toolbar.bevelWidth;
     int inner_h = std::max(1, m_h - 2 * bev);
     int i = static_cast<int>((lx - m_x - bw - m_tools[ti].x) / inner_h);
-    auto items = m_server.tray->visibleItems();
+    auto items = trayItems();
     return i >= 0 && i < static_cast<int>(items.size()) ? items[i] : nullptr;
 }
 
@@ -500,10 +652,10 @@ std::string Toolbar::describeTrayIcons() const {
         if (tool.type != ToolType::SystemTray || tool.w <= 0)
             continue;
         int i = 0;
-        for (Tray::Item *item : m_server.tray->visibleItems()) {
+        for (Tray::Item *item : trayItems()) {
             int x = m_x + bw + tool.x + i * inner_h, y = m_y + bw + bev;
             out += item->key + "\t" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(inner_h) +
-                   "x" + std::to_string(inner_h) + "\n";
+                   "x" + std::to_string(inner_h) + "\t" + item->id + "\n";
             ++i;
         }
     }
@@ -519,6 +671,32 @@ Window *Toolbar::windowAt(double lx, double ly) const {
         if (x >= ic.x && x < ic.x + ic.w)
             return ic.win;
     return nullptr;
+}
+
+Client *Toolbar::clientAt(double lx, double ly) const {
+    if (!contains(lx, ly))
+        return nullptr;
+    int bw = m_server.theme.toolbar.borderWidth;
+    double x = lx - m_x - bw;
+    for (const Icon &ic : m_icons)
+        if (x >= ic.x && x < ic.x + ic.w)
+            return ic.client;
+    return nullptr;
+}
+
+// _iconbar: the buttons in order: title, focused, minimized, x and width
+std::string Toolbar::describeIconbar() const {
+    std::string out;
+    if (!m_visible)
+        return out;
+    int bw = m_server.theme.toolbar.borderWidth;
+    for (const Icon &ic : m_icons) {
+        bool foc = ic.win == m_server.focused && (m_iconGroups || ic.client == ic.win->active());
+        out += iconLabel({ic.win, ic.client}) + "\tfocused=" + (foc ? "1" : "0") +
+               "\tmin=" + (ic.win->minimized ? "1" : "0") + "\tx=" + std::to_string(m_x + bw + ic.x) +
+               "\tw=" + std::to_string(ic.w) + "\n";
+    }
+    return out;
 }
 
 bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
@@ -572,11 +750,18 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         Window *w = windowAt(lx, ly);
         if (!w)
             return true;
+        Client *c = clientAt(lx, ly);
         if (btn == 1) {
-            if (w->minimized || w != m_server.focused)
+            // a button of a tab that is not the active one (without
+            // {groups}): show and focus that tab
+            bool other_tab = c && c != w->active();
+            if (w->minimized || w != m_server.focused || other_tab) {
+                if (other_tab)
+                    w->activateClient(c);
                 w->deiconify(true);
-            else
+            } else {
                 w->iconify();
+            }
         } else if (btn == 3) {
             m_server.showWindowMenu(w, static_cast<int>(lx), static_cast<int>(ly), false);
         } else if (btn == 2) {

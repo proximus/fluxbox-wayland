@@ -3,7 +3,7 @@
 //   Activate X Y | SecondaryActivate X Y | ContextMenu X Y | Scroll D ORIENTATION
 //   AboutToShow ID | Event ID TYPE
 //
-//   sni-item SECONDS [--no-activate] [--activate-error NAME] [--status STATUS] [--icon NAME]
+//   sni-item SECONDS [--no-activate] [--activate-error NAME] [--status STATUS] [--icon NAME] [--id ID]
 //
 // --no-activate: no Activate method (like AppIndicator items, which only
 // have a menu). --activate-error: Activate answers with that D-Bus error
@@ -21,6 +21,7 @@
 
 static const char *status = "Active";
 static const char *icon_name = "";
+static const char *item_id = "fbwltest"; // --id: the Id property (systray.pinLeft/pinRight)
 static const char *activate_error = NULL;
 
 static int prop_str(sd_bus *bus, const char *path, const char *iface, const char *prop, sd_bus_message *reply,
@@ -29,7 +30,7 @@ static int prop_str(sd_bus *bus, const char *path, const char *iface, const char
     if (!strcmp(prop, "Category"))
         v = "ApplicationStatus";
     else if (!strcmp(prop, "Id"))
-        v = "fbwltest";
+        v = item_id;
     else if (!strcmp(prop, "Title"))
         v = "FBWL Test";
     else if (!strcmp(prop, "Status"))
@@ -237,6 +238,8 @@ int main(int argc, char **argv) {
             status = argv[++i];
         else if (!strcmp(argv[i], "--icon") && i + 1 < argc)
             icon_name = argv[++i];
+        else if (!strcmp(argv[i], "--id") && i + 1 < argc)
+            item_id = argv[++i];
     }
     sd_bus *bus = NULL;
     if (sd_bus_open_user(&bus) < 0) {
