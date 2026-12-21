@@ -13,6 +13,28 @@ this day. I couldn't find any Wayland or HDR support for fluxbox, so I tried
 a couple of other window managers, but they were too fancy-pancy and I kept
 going back to fluxbox. So this project brings fluxbox to Wayland instead.
 
+## Screenshots
+
+Four of the bundled fluxbox styles: a tab group (htop and a keys file),
+an X11 program through XWayland, gkrellm in the slit, the root menu and the
+toolbar with workspace name, iconbar and clock.
+
+<table>
+<tr>
+<td width="50%"><a href="docs/screenshots/BlueNight.png"><img src="docs/screenshots/BlueNight.png" alt="BlueNight style" width="100%"></a></td>
+<td width="50%"><a href="docs/screenshots/Emerge.png"><img src="docs/screenshots/Emerge.png" alt="Emerge style" width="100%"></a></td>
+</tr>
+<tr><td>BlueNight</td><td>Emerge</td></tr>
+<tr>
+<td width="50%"><a href="docs/screenshots/zimek_darkblue.png"><img src="docs/screenshots/zimek_darkblue.png" alt="zimek_darkblue style" width="100%"></a></td>
+<td width="50%"><a href="docs/screenshots/Flux.png"><img src="docs/screenshots/Flux.png" alt="Flux style" width="100%"></a></td>
+</tr>
+<tr><td>zimek_darkblue</td><td>Flux</td></tr>
+</table>
+
+They are made in a headless session by `scripts/screenshots.sh`, so they
+show what the current code draws.
+
 ## What it does
 
 On Wayland the window manager *is* the display server, so fluxbox cannot be
