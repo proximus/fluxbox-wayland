@@ -193,12 +193,10 @@ void Logind::lockRequested() {
 void Logind::setLockedHint(bool locked) {
     if (!m_bus || m_session.empty())
         return;
-    sd_bus_slot *slot = nullptr;
-    if (sd_bus_call_method_async(m_bus, &slot, kLogind, m_session.c_str(), "org.freedesktop.login1.Session",
-                                 "SetLockedHint", nullptr, nullptr, "b", locked ? 1 : 0) >= 0) {
-        sd_bus_slot_set_floating(slot, 1);
-        sd_bus_slot_unref(slot);
-    }
+    // No callback and no slot: sd-bus sends it as "no reply expected". With a slot but no callback, sd-bus
+    // registers a reply handler that is NULL and calls it when logind answers (a crash on every screen lock).
+    sd_bus_call_method_async(m_bus, nullptr, kLogind, m_session.c_str(), "org.freedesktop.login1.Session",
+                             "SetLockedHint", nullptr, nullptr, "b", locked ? 1 : 0);
     wl_event_loop_add_idle(m_server.loop, [](void *d) { static_cast<Logind *>(d)->process(); }, this);
 }
 
