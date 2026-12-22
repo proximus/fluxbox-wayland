@@ -23,6 +23,7 @@
 #include "Toolbar.hh"
 #include "Window.hh"
 
+#include <xkbcommon/xkbcommon-compose.h>
 #include <algorithm>
 #include <csignal>
 #include <cmath>
@@ -155,6 +156,29 @@ struct Server::SessionLock {
 
 Server::Server() { g_server = this; }
 
+// the compose table for the locale the session runs in, like GTK and
+// terminals use for dead keys; C.UTF-8 (en_US.UTF-8's table) without one
+xkb_compose_table *Server::composeTable() {
+    if (m_composeLoaded)
+        return m_composeTable;
+    m_composeLoaded = true;
+    const char *loc = nullptr;
+    for (const char *v : {"LC_ALL", "LC_CTYPE", "LANG"})
+        if ((loc = getenv(v)) && *loc)
+            break;
+    if (!loc || !*loc)
+        loc = "C";
+    xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    if (!ctx)
+        return nullptr;
+    m_composeTable = xkb_compose_table_new_from_locale(ctx, loc, XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (!m_composeTable)
+        m_composeTable = xkb_compose_table_new_from_locale(ctx, "C.UTF-8", XKB_COMPOSE_COMPILE_NO_FLAGS);
+    xkb_context_unref(ctx); // the table keeps what it needs
+    wlr_log(WLR_INFO, "compose (dead keys) for text dialogs: %s", m_composeTable ? loc : "none");
+    return m_composeTable;
+}
+
 Server::~Server() {
     // the session's D-Bus/systemd environment must not keep pointing at our
     // display once we are gone (the next session may be X11)
@@ -198,6 +222,8 @@ Server::~Server() {
     m_oneShotCommands.clear();
     keys.reset();
     dialog.reset();
+    if (m_composeTable)
+        xkb_compose_table_unref(m_composeTable);
     toolbar.reset();
     slit.reset();
     background.reset();

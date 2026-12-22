@@ -281,11 +281,14 @@ std::string Ipc::handle(const std::string &line) {
         return o.str();
     }
     if (cmd == "_dialog") {
-        // _dialog: the open text dialog (its title, text and cursor) or "closed"
+        // _dialog: the open text dialog (its title, text, cursor, prompt, the
+        // hint while it shows, position) or "closed"
         if (!s.dialog)
             return "closed\n";
         return "open\ttitle=" + s.dialog->title() + "\ttext=" + s.dialog->edit().text() +
-               "\tcursor=" + std::to_string(s.dialog->edit().cursor()) + "\n";
+               "\tcursor=" + std::to_string(s.dialog->edit().cursor()) + "\tprompt=" + s.dialog->prompt() +
+               "\thint=" + (s.dialog->hintShown() ? s.dialog->hint() : std::string()) +
+               "\tx=" + std::to_string(s.dialog->x()) + "\ty=" + std::to_string(s.dialog->y()) + "\n";
     }
     if (cmd == "_logindlock") {
         // tests: what logind's Lock signal (loginctl lock-session) does.

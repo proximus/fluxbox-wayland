@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+struct xkb_compose_table;
+
 namespace fbwl {
 
 class Background;
@@ -137,6 +139,9 @@ public:
     std::unique_ptr<Toolbar> toolbar;
     std::unique_ptr<Slit> slit; // X11 dock apps (nullptr with -no-slit)
     std::unique_ptr<TextDialog> dialog; // the open text dialog (run, CommandDialog, ...)
+    // the compose table of the locale (dead keys, Compose sequences,
+    // ~/.XCompose) for what is typed into text dialogs; null without one
+    xkb_compose_table *composeTable();
     void closeDialog(); // hides it now, deletes it a moment later (it may be the caller)
     std::unique_ptr<Remember> remember;
     std::unique_ptr<Background> background;
@@ -375,6 +380,8 @@ private:
     uint32_t m_keyInBinding = 0;           // the key press being handled by a binding now
     Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
+    xkb_compose_table *m_composeTable = nullptr;
+    bool m_composeLoaded = false;
     bool m_menusStale = false;             // config reloaded while a menu was open
     wl_event_source *m_hiddenFrameTimer = nullptr;
     struct ModeTrial {

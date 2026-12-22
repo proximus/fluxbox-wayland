@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
 I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+# a virtual keyboard with dead keys at levels it can reach (us intl:
+# ` and ~ on the grave key, ' the acute)
+Iintl() { . /tmp/fbwl-headless.env; XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 dlg() { $H remote _dialog | tr '\t' '\n' | sed -n "s/^$1=//p"; }
@@ -28,8 +31,15 @@ PATH=$CFG/bin:$PATH FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; 
 check "no dialog at first" "$(state)" closed
 I key Mod1+F2; sleep 0.4
 check "Mod1 F2 (Exec fbrun): the run dialog" "$(state) $(dlg title)" "open Run"
+check "the run dialog's prompt" "$(dlg prompt)" '$ '
+check "and its hint while the line is empty" "$(dlg hint)" "program or command line, Tab completes"
+# dragging its title moves it (like fluxbox' TextDialog); it stays open
+x0=$(dlg x); y0=$(dlg y)
+I drag $((x0 + 40)) $((y0 + 6)) $((x0 + 240)) $((y0 + 106)); sleep 0.3
+check "dragging the title moves it" "$(state) $(( $(dlg x) - x0 )),$(( $(dlg y) - y0 ))" "open 200,100"
 I type fbwltes key Tab; sleep 0.2
 check "Tab completes the program" "$(dlg text)" "fbwltestprog "
+check "the hint is gone once there is text" "$(dlg hint)" ""
 I type hello key Return; sleep 0.6
 check "Enter runs it" "$(cat $CFG/ran 2>/dev/null)" hello
 check "and closes the dialog" "$(state)" closed
@@ -46,6 +56,11 @@ $H remote RunDialog >/dev/null; sleep 0.3
 I type xyz; sleep 1.5
 check "a released key does not repeat" "$(dlg text)" xyz
 I key Control+u; sleep 0.2
+# dead keys, as typed with a Swedish keyboard's ~ (AltGr+¨, Space)
+Iintl key dead_tilde key space key dead_acute key e; sleep 0.3
+check "dead keys: ~ and é" "$(dlg text)" "~é"
+check "and the dead key alone types nothing" "$(Iintl key dead_tilde; sleep 0.2; dlg text)" "~é"
+Iintl key space key Control+u; sleep 0.2
 I type abcd key Left key Left key BackSpace; sleep 0.2
 check "Left, Backspace" "$(dlg text) $(dlg cursor)" "acd 1"
 I key Control+e type x key Control+a key Delete; sleep 0.2
@@ -67,6 +82,7 @@ check "a click outside closes it" "$(state)" closed
 # --- CommandDialog: fluxbox commands, Tab completes the name
 $H remote CommandDialog >/dev/null; sleep 0.3
 check "CommandDialog" "$(dlg title)" Command
+check "CommandDialog's prompt and hint" "$(dlg prompt)|$(dlg hint)" ": |fluxbox command, e.g. Workspace 2 (Tab completes)"
 I type workspacem key Tab; sleep 0.2
 check "Tab completes the command" "$(dlg text)" "workspacemenu "
 I key Control+u type "Workspace 3" key Return; sleep 0.4

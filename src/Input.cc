@@ -566,7 +566,11 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
             int n = xkb_state_key_get_utf8(state, xkeycode, buf, sizeof buf);
             std::string text = n > 0 ? std::string(buf, std::min<int>(n, sizeof buf - 1)) : std::string();
             m_consumedKeys.push_back(xkeycode);
-            dialog->keyPressed(xkeycode, nt > 0 ? tsyms[0] : sym, mods, text);
+            uint32_t dsym = nt > 0 ? tsyms[0] : sym;
+            // dead keys (~ on a Swedish keyboard: AltGr+¨ then Space) and
+            // Compose sequences, as clients do it
+            if (dialog->compose(dsym, text))
+                dialog->keyPressed(xkeycode, dsym, mods, text);
             return true;
         }
     }
@@ -644,6 +648,10 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     double cx = cursor->x, cy = cursor->y;
     if (dragTree)
         wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cx), static_cast<int>(cy));
+    if (dialog && dialog->moving()) {
+        dialog->moveTo(cx, cy);
+        return;
+    }
 
     switch (m_grab.mode) {
     case Grab::Move: {
@@ -901,11 +909,19 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
         wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
         return;
     }
-    // a text dialog: a click in it does nothing, one outside closes it
+    // a text dialog: dragging its title moves it (like fluxbox'
+    // TextDialog), another click in it does nothing, one outside closes it
     // (and acts on what is under the pointer, like with menus)
+    if (dialog && !pressed && dialog->moving()) {
+        dialog->endMove();
+        return;
+    }
     if (dialog && pressed) {
-        if (dialog->contains(cx, cy))
+        if (dialog->contains(cx, cy)) {
+            if (button == 1 && dialog->onTitle(cx, cy))
+                dialog->startMove(cx, cy);
             return;
+        }
         closeDialog();
     }
 

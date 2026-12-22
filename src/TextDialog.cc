@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <xkbcommon/xkbcommon-compose.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace fbwl {
@@ -34,6 +35,8 @@ TextDialog::TextDialog(Server &s, Options o) : m_server(s), m_opt(std::move(o)) 
                 h.push_back(line);
         m_edit.setHistory(h);
     }
+    if (xkb_compose_table *table = s.composeTable())
+        m_compose = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
     m_repeat = wl_event_loop_add_timer(s.loop, [](void *d) -> int {
         auto *t = static_cast<TextDialog *>(d);
         if (!t->m_repeatKey)
@@ -52,6 +55,8 @@ TextDialog::TextDialog(Server &s, Options o) : m_server(s), m_opt(std::move(o)) 
 TextDialog::~TextDialog() {
     if (m_repeat)
         wl_event_source_remove(m_repeat);
+    if (m_compose)
+        xkb_compose_state_unref(m_compose);
     m_image.reset();
     wlr_scene_node_destroy(&m_tree->node);
 }
@@ -73,6 +78,32 @@ void TextDialog::place() {
 bool TextDialog::contains(double lx, double ly) const {
     int bw = m_server.theme.menu.borderWidth;
     return lx >= m_x && lx < m_x + m_w + 2 * bw && ly >= m_y && ly < m_y + m_h + 2 * bw;
+}
+
+bool TextDialog::onTitle(double lx, double ly) const {
+    int bw = m_server.theme.menu.borderWidth;
+    return contains(lx, ly) && ly < m_y + bw + m_server.theme.menu.effectiveTitleHeight();
+}
+
+void TextDialog::startMove(double lx, double ly) {
+    m_moving = true;
+    m_moveDX = lx - m_x;
+    m_moveDY = ly - m_y;
+}
+
+void TextDialog::moveTo(double lx, double ly) {
+    int nx = static_cast<int>(std::lround(lx - m_moveDX)), ny = static_cast<int>(std::lround(ly - m_moveDY));
+    // keep its title on the screen so it can be dragged back
+    wlr_box lb;
+    wlr_output_layout_get_box(m_server.outputLayout, nullptr, &lb);
+    if (lb.width > 0 && lb.height > 0) {
+        int th = m_server.theme.menu.effectiveTitleHeight();
+        nx = std::clamp(nx, lb.x - m_w + 40, lb.x + lb.width - 40);
+        ny = std::clamp(ny, lb.y, lb.y + lb.height - th);
+    }
+    m_x = nx;
+    m_y = ny;
+    wlr_scene_node_set_position(&m_tree->node, m_x, m_y);
 }
 
 void TextDialog::render() {
@@ -98,15 +129,32 @@ void TextDialog::render() {
         int pad = t.bevelWidth + 6;
         int boxW = m_w - 2 * pad;
         const std::string &text = m_edit.text();
-        int curX = f.textWidth(text.substr(0, m_edit.cursor()));
-        int shift = std::max(0, curX - boxW + 2);
-        cairo_save(cr);
-        cairo_rectangle(cr, bw + pad, ey, boxW, eh);
-        cairo_clip(cr);
         double ty = ey + (eh - f.height()) / 2.0;
-        f.draw(cr, text, bw + pad - shift, ty, c);
+        // the prompt stays at the left; the text after it scrolls
+        int promptW = m_opt.prompt.empty() ? 0 : f.textWidth(m_opt.prompt);
+        if (promptW > 0) {
+            cairo_save(cr);
+            cairo_rectangle(cr, bw + pad, ey, boxW, eh);
+            cairo_clip(cr);
+            f.draw(cr, m_opt.prompt, bw + pad, ty, c);
+            cairo_restore(cr);
+        }
+        int tx = bw + pad + promptW, tw = std::max(1, boxW - promptW);
+        int curX = f.textWidth(text.substr(0, m_edit.cursor()));
+        int shift = std::max(0, curX - tw + 2);
+        cairo_save(cr);
+        cairo_rectangle(cr, tx, ey, tw, eh);
+        cairo_clip(cr);
+        if (text.empty() && !m_opt.hint.empty()) {
+            // the hint, faint, until something is typed
+            cairo_push_group(cr);
+            f.draw(cr, m_opt.hint, tx + 2, ty, c);
+            cairo_pop_group_to_source(cr);
+            cairo_paint_with_alpha(cr, 0.45);
+        }
+        f.draw(cr, text, tx - shift, ty, c);
         // the cursor
-        double cx = std::floor(bw + pad - shift + curX) + 0.5;
+        double cx = std::floor(tx - shift + curX) + 0.5;
         cairo_set_source_rgb(cr, c.rf(), c.gf(), c.bf());
         cairo_set_line_width(cr, 1.0);
         cairo_move_to(cr, cx, ty);
@@ -136,6 +184,29 @@ void TextDialog::keyPressed(uint32_t keycode, uint32_t sym, unsigned mods, const
         }
     }
     handle(sym, mods, utf8); // may close (and delete) the dialog: last
+}
+
+bool TextDialog::compose(uint32_t &sym, std::string &utf8) {
+    if (!m_compose || xkb_compose_state_feed(m_compose, sym) != XKB_COMPOSE_FEED_ACCEPTED)
+        return true; // no table, or a modifier: as it is
+    switch (xkb_compose_state_get_status(m_compose)) {
+    case XKB_COMPOSE_COMPOSING:
+        return false; // e.g. the dead tilde, waiting for the next key
+    case XKB_COMPOSE_COMPOSED: {
+        char buf[64] = {};
+        int n = xkb_compose_state_get_utf8(m_compose, buf, sizeof buf);
+        utf8 = n > 0 ? std::string(buf, std::min<int>(n, sizeof buf - 1)) : std::string();
+        sym = xkb_compose_state_get_one_sym(m_compose);
+        xkb_compose_state_reset(m_compose);
+        return true;
+    }
+    case XKB_COMPOSE_CANCELLED:
+        xkb_compose_state_reset(m_compose);
+        return false; // a sequence that leads nowhere types nothing, as in GTK
+    case XKB_COMPOSE_NOTHING:
+        break;
+    }
+    return true;
 }
 
 void TextDialog::keyReleased(uint32_t keycode) {
@@ -238,6 +309,8 @@ void showDialog(Server &s, TextDialog::Options o) {
 void openRunDialog(Server &s) {
     TextDialog::Options o;
     o.title = "Run";
+    o.prompt = "$ ";
+    o.hint = "program or command line, Tab completes";
     // fbrun's own history file, shared with X11 fluxbox
     o.historyFile = s.fluxboxDir() + "/fbrun_history";
     o.completer = [](const std::string &word, bool first) {
@@ -259,6 +332,8 @@ void openRunDialog(Server &s) {
 void openCommandDialog(Server &s) {
     TextDialog::Options o;
     o.title = "Command";
+    o.prompt = ": ";
+    o.hint = "fluxbox command, e.g. Workspace 2 (Tab completes)";
     o.completer = [](const std::string &word, bool first) {
         std::vector<std::string> out;
         if (!first)
@@ -284,6 +359,7 @@ void openSetTitleDialog(Server &s, Window *w) {
     TextDialog::Options o;
     o.title = "Set Title";
     o.text = w->title();
+    o.hint = "empty: the window's own title";
     o.accept = [&s, w](const std::string &line) {
         if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
             return; // closed meanwhile
@@ -300,6 +376,7 @@ void openWorkspaceNameDialog(Server &s) {
     int ws = s.currentWorkspace;
     o.title = "Workspace Name";
     o.text = s.workspaceName(ws);
+    o.hint = "the name of this workspace";
     o.accept = [&s, ws](const std::string &line) {
         if (trim(line).empty() || ws >= s.workspaceCount)
             return;
@@ -312,6 +389,7 @@ void openWorkspaceNameDialog(Server &s) {
 void openResourceDialog(Server &s) {
     TextDialog::Options o;
     o.title = "Set Resource Value";
+    o.hint = "name value, e.g. session.screen0.toolbar.visible false";
     o.accept = [&s](const std::string &line) {
         std::string l = trim(line);
         size_t sp = l.find_first_of(" \t");

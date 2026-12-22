@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+struct xkb_compose_state;
+
 namespace fbwl {
 
 class TextDialog {
@@ -22,6 +24,8 @@ public:
     struct Options {
         std::string title;                       // "Run", "Command", "Set Title", ...
         std::string text;                        // what it starts with
+        std::string prompt;                      // shown before the text ("$ ", ": ")
+        std::string hint;                        // greyed out while the line is empty
         std::function<void(const std::string &)> accept;
         LineEdit::Completer completer;           // Tab (none: Tab does nothing)
         std::string historyFile;                 // read at open, the accepted line added at the end
@@ -36,7 +40,21 @@ public:
     // types; a release (keycode) ends a key repeat
     void keyPressed(uint32_t keycode, uint32_t sym, unsigned mods, const std::string &utf8);
     void keyReleased(uint32_t keycode);
+    // dead keys and Compose: false while a key is part of a sequence (it
+    // types nothing); when a sequence is done, its text and keysym
+    bool compose(uint32_t &sym, std::string &utf8);
     bool contains(double lx, double ly) const;
+    // moved by dragging its title, like fluxbox' TextDialog
+    bool onTitle(double lx, double ly) const;
+    void startMove(double lx, double ly);
+    void moveTo(double lx, double ly);
+    void endMove() { m_moving = false; }
+    bool moving() const { return m_moving; }
+    int x() const { return m_x; }
+    int y() const { return m_y; }
+    bool hintShown() const { return m_edit.text().empty() && !m_opt.hint.empty(); }
+    const std::string &hint() const { return m_opt.hint; }
+    const std::string &prompt() const { return m_opt.prompt; }
     void stop(); // hidden and quiet, before it is deleted
     const std::string &title() const { return m_opt.title; }
     const LineEdit &edit() const { return m_edit; }
@@ -56,8 +74,11 @@ private:
     wlr_scene_tree *m_tree = nullptr;
     std::unique_ptr<SceneImage> m_image;
     int m_x = 0, m_y = 0, m_w = 0, m_h = 0;
+    bool m_moving = false;
+    double m_moveDX = 0, m_moveDY = 0; // pointer - dialog position at the press
     // key repeat (keys the dialog gets are not repeated by clients)
     wl_event_source *m_repeat = nullptr;
+    xkb_compose_state *m_compose = nullptr;
     uint32_t m_repeatKey = 0, m_repeatSym = 0;
     unsigned m_repeatMods = 0;
     std::string m_repeatText;
