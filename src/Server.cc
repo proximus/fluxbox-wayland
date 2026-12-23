@@ -625,6 +625,15 @@ void Server::initProtocols() {
         Client *c = ev->surface ? static_cast<Client *>(ev->surface->data) : nullptr;
         if (c && c->window && c->window != focused && wlr_xdg_surface_try_from_wlr_surface(ev->surface))
             c->window->setUrgent(true);
+        // session.bellCommand (a sound, e.g. paplay ...), for every bell, at
+        // most every 200 ms (a program ringing in a loop)
+        std::string cmd = trim(config.str("session.bellCommand", ""));
+        uint32_t now = nowMsec();
+        if (!cmd.empty() && (!m_bellRung || uint32_t(now - m_lastBellMs) >= 200u)) {
+            m_bellRung = true;
+            m_lastBellMs = now;
+            spawn(cmd);
+        }
     });
 
     cursorShape = wlr_cursor_shape_manager_v1_create(display, 1);

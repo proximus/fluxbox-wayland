@@ -2,7 +2,7 @@
 # urgency.sh - windows that want attention flash their titlebar and iconbar
 # button (session.screen0.demandsAttentionTimeout) until they get the focus:
 # an activation without a trusted token, a program's bell, X11's urgency
-# hint; (urgent=yes) patterns match them. Focus protection ([FocusProtection]
+# hint; (urgent=yes) patterns match them. session.bellCommand runs on a bell. Focus protection ([FocusProtection]
 # in the apps file, SetFocusProtection: Deny, Refuse, Lock, Gain) and
 # noFocusWhileTypingDelay keep the focus where it is.
 cd "$(dirname "$0")/.."
@@ -74,6 +74,16 @@ kill -USR2 $P1; sleep 0.4
 check "the bell: urgent" "$(wfield one urgent) $(focused)" "1 two"
 clickwin one
 check "clicked: not urgent" "$(wfield one urgent)" 0
+# session.bellCommand: for every bell (also of the focused window), at most every 200 ms
+printf 'session.bellCommand: sh -c "echo rung >> %s/bells"\n' $CFG > $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.3
+kill -USR2 $P1; sleep 0.05; kill -USR2 $P1; sleep 0.5
+check "session.bellCommand: run, not twice within 200 ms" "$(cat $CFG/bells 2>/dev/null | wc -l)" 1
+kill -USR2 $P1; sleep 0.5
+check "and again later" "$(cat $CFG/bells 2>/dev/null | wc -l)" 2
+check "the focused window's bell: no attention" "$(wfield one urgent)" 0
+: > $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.3
 
 # X11: the urgency hint (xterm's bellIsUrgent)
 X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
