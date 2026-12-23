@@ -234,6 +234,18 @@ public:
             auto *ev = static_cast<wlr_xwayland_minimize_event *>(data);
             handleRequestMinimize(ev->minimize);
         });
+        // wants attention: the urgency hint set (not while it stays set) or
+        // _NET_WM_STATE_DEMANDS_ATTENTION
+        m_setHints.connect(&xs->events.set_hints, [this](void *) {
+            bool u = urgencyHint();
+            if (u && !m_lastUrgency && window)
+                window->setUrgent(true);
+            m_lastUrgency = u;
+        });
+        m_reqAttention.connect(&xs->events.request_demands_attention, [this](void *) {
+            if (window)
+                window->setUrgent(m_xs->demands_attention || urgencyHint());
+        });
         m_reqActivate.connect(&xs->events.request_activate, [this](void *) {
             XTRACE(m_xs, "request activate%s", window && server.focused == window && window->active() == this
                                                    ? " (already focused: ignored)" : "");
@@ -455,6 +467,11 @@ public:
         return static_cast<Client *>(m_xs->parent->data);
     }
     bool isModal() const override { return m_xs->modal && m_xs->parent; }
+    bool wantsAttention() const override { return m_xs->demands_attention || urgencyHint(); }
+    void attentionNoticed() override {
+        if (m_xs->demands_attention)
+            wlr_xwayland_surface_set_demands_attention(m_xs, false);
+    }
     bool isDialog() const override {
         return m_xs->modal || m_xs->parent ||
                wlr_xwayland_surface_has_window_type(m_xs, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
@@ -508,9 +525,7 @@ private:
                 window->setFullscreen(true);
             if (m_xs->above)
                 window->setLayer(Layer::Top);
-            wlr_xwayland_icccm_input_model model = wlr_xwayland_surface_icccm_input_model(m_xs);
-            if (model != WLR_ICCCM_INPUT_MODEL_NONE)
-                server.focusWindow(window, true);
+            // the focus: Server::addWindow (focusNewWindows, focus protection)
         }
     }
     void onUnmap() {
@@ -540,6 +555,8 @@ private:
         m_reqFullscreen.disconnect();
         m_reqMinimize.disconnect();
         m_reqActivate.disconnect();
+        m_setHints.disconnect();
+        m_reqAttention.disconnect();
         m_reqClose.disconnect();
         m_focusIn.disconnect();
         m_reqSticky.disconnect();
@@ -564,7 +581,9 @@ private:
     Listener m_associate, m_dissociate, m_map, m_unmap, m_commit, m_reqConfigure, m_reqMove,
         m_reqResize, m_reqMaximize, m_reqFullscreen, m_reqMinimize, m_reqActivate, m_reqClose,
         m_reqSticky, m_reqShaded, m_reqAbove, m_reqBelow, m_setTitle, m_setClass,
-        m_setDecorations, m_destroy, m_focusIn;
+        m_setDecorations, m_destroy, m_focusIn, m_setHints, m_reqAttention;
+    bool m_lastUrgency = false;
+    bool urgencyHint() const { return m_xs->hints && (m_xs->hints->flags & XCB_ICCCM_WM_HINT_X_URGENCY); }
 };
 
 } // namespace

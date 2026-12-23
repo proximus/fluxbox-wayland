@@ -10,6 +10,7 @@
 #include "MenuFile.hh"
 #include "IconTheme.hh"
 #include "ClipboardPolicy.hh"
+#include "FocusProtection.hh"
 #include "IdlePolicy.hh"
 #include "InputConfig.hh"
 #include "Image.hh"
@@ -369,6 +370,16 @@ static void testIconTheme() {
     CHECK(isSymbolicIcon("/x/audio-volume-high-symbolic.svg") && !isSymbolicIcon("/x/net.png"));
     if (system(("rm -rf " + b).c_str()) != 0) {
     }
+}
+
+static void testFocusProtection() {
+    CHECK_EQ(parseFocusProtection("Deny"), unsigned(FocusProtect::Deny));
+    CHECK_EQ(parseFocusProtection("gain, lock"), unsigned(FocusProtect::Gain | FocusProtect::Lock));
+    CHECK_EQ(parseFocusProtection("Gain Refuse"), unsigned(FocusProtect::Refuse)); // the last of the two
+    CHECK_EQ(parseFocusProtection("lock none deny"), unsigned(FocusProtect::Deny));
+    CHECK_EQ(parseFocusProtection("bogus"), 0u);
+    CHECK(focusProtectionName(FocusProtect::Refuse | FocusProtect::Lock) == "refuse,lock");
+    CHECK(focusProtectionName(0) == "none");
 }
 
 static void testClipboardPolicy() {
@@ -965,6 +976,7 @@ int main() {
     testResizeDirection();
     testKeyboardConfig();
     testOutputModes();
+    testFocusProtection();
     testClipboardPolicy();
     testIdlePolicy();
     testIconTheme();

@@ -107,6 +107,7 @@ public:
     wlr_xdg_decoration_manager_v1 *xdgDecoMgr = nullptr;
     wlr_server_decoration_manager *kdeDecoMgr = nullptr;
     wlr_xdg_activation_v1 *xdgActivation = nullptr;
+    wlr_xdg_system_bell_v1 *systemBell = nullptr;
     wlr_pointer_constraints_v1 *pointerConstraints = nullptr;
     wlr_relative_pointer_manager_v1 *relativePointer = nullptr;
     wlr_idle_notifier_v1 *idleNotifier = nullptr;
@@ -205,6 +206,13 @@ public:
     void addWindow(Window *w);
     void removeWindow(Window *w);
     void focusWindow(Window *w, bool raise = false);
+    // whether w may take the focus from the focused window (a new window, or
+    // its own request): not with focus protection Deny on it or Lock on the
+    // focused one, nor while typing (noFocusWhileTypingDelay); its own
+    // dialogs and their parent always
+    bool focusRequestAllowed(Window *w) const;
+    // a request by w for the focus (activation): the focus, or urgent if not allowed
+    void requestFocus(Window *w, Client *c = nullptr);
     void focusLayer(LayerSurface *l);
     void unfocus();
     void revertFocus(); // focus the next best window after the focused one went away
@@ -383,6 +391,8 @@ private:
 
     std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
     uint32_t m_keyInBinding = 0;           // the key press being handled by a binding now
+    uint32_t m_lastKeyPressMs = 0;         // for noFocusWhileTypingDelay
+    bool m_typed = false;                  // a key was pressed at all
     Client *m_activatedClient = nullptr;   // last client told it is activated
     bool m_cycling = false;                // MRU focus cycling in progress
     xkb_compose_table *m_composeTable = nullptr;
@@ -415,7 +425,7 @@ private:
         m_newLayerSurface, m_newXdgDecoration, m_newKdeDecoration, m_xwlReady, m_xwlNewSurface,
         m_cursorMotion, m_cursorMotionAbs, m_cursorButton, m_cursorAxis, m_cursorFrame,
         m_requestCursor, m_requestSetSelection, m_requestSetPrimary, m_requestStartDrag,
-        m_startDrag, m_activationRequest, m_newConstraint, m_inhibitCreate, m_newLock,
+        m_startDrag, m_activationRequest, m_systemBell, m_newConstraint, m_inhibitCreate, m_newLock,
         m_newVirtualKeyboard, m_newVirtualPointer, m_cursorShapeRequest, m_outputPowerSetMode,
         m_backendDestroy, m_xCursorCommit, m_xCursorDestroy, m_newSurface;
     // an X11 cursor image (X11 pixels), shown at 1/xScale like X11 windows

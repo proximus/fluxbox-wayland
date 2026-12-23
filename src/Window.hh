@@ -49,6 +49,9 @@ public:
     NodeTag tag;
     uint64_t creationOrder = 0;
     uint32_t m_shownAtMs = 0; // when it was mapped (a parent named soon after places it again)
+    wl_event_source *m_flashTimer = nullptr;
+    bool m_flashOn = false;
+    void flash(); // one step of the flashing
 
     // --- clients / tabs ------------------------------------------------------
     std::vector<Client *> clients;
@@ -88,7 +91,10 @@ public:
     bool fullscreen = false;
     bool focusHidden = false;  // skip in focus cycling
     bool iconHidden = false;   // hide from the iconbar
-    bool urgent = false;
+    bool urgent = false;             // wants attention: flashes until it has the focus
+    unsigned focusProtection = 0;    // FocusProtect bits (apps file, SetFocusProtection)
+    void setUrgent(bool on);
+    bool flashOn() const { return m_flashOn; } // shown in the focused look now (flashing)
     int workspace = 0;
     Layer layer = Layer::Normal;
     Layer layerBeforeFullscreen = Layer::Normal;

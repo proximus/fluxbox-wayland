@@ -1,6 +1,8 @@
 // Commands.cc - executable fluxbox commands.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Commands.hh"
+
+#include "FocusProtection.hh"
 #include "Background.hh"
 #include "Client.hh"
 #include "ClientPattern.hh"
@@ -913,13 +915,18 @@ const std::map<std::string, Factory> &factories() {
     f["setworkspacenamedialog"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) { openWorkspaceNameDialog(s); };
     };
+    // SetFocusProtection gain|refuse|deny|lock|none (combined): the window's [FocusProtection]
+    f["setfocusprotection"] = [](const std::string &a) -> Fn {
+        unsigned bits = parseFocusProtection(a);
+        return onWindow([bits](Server &, Window *w, CmdContext &) { w->focusProtection = bits; });
+    };
     f["setresourcevaluedialog"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) { openResourceDialog(s); };
     };
 
     // not available yet
     for (const char *n : {"markwindow", "gotomarkedwindow", "relabelbutton",
-                          "setxprop", "setfocusprotection", "clientpatterntest"}) {
+                          "setxprop", "clientpatterntest"}) {
         std::string name = n;
         f[name] = [name](const std::string &) -> Fn {
             return [name](Server &, CmdContext &) {

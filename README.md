@@ -447,6 +447,14 @@ draw in an icon window (`wmclock`, most `wm*` programs),
 vertical toolbars, rounded corners. HDR is the next milestone (wlroots 0.19 provides
 color-management-v1).
 
+A Wayland program may only take the focus with a token from input in a
+focused program (xdg-activation: a link clicked in a terminal opens Firefox
+in front); without one, and for a program's bell (xdg-system-bell), its
+window wants attention like an X11 urgent window: its titlebar and iconbar
+button flash (`session.screen0.demandsAttentionTimeout`) until it gets the
+focus. Focus protection (`[FocusProtection]`, `SetFocusProtection`) and
+`noFocusWhileTypingDelay` work as in fluxbox, for X11 and Wayland programs.
+
 Changing the style from the menu writes `session.styleFile` to `init` like
 fluxbox does; only changed lines are rewritten, the rest of the file is kept
 byte for byte.

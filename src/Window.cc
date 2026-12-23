@@ -59,6 +59,8 @@ Window::Window(Server &s, Client *first) : server(s) {
 }
 
 Window::~Window() {
+    if (m_flashTimer)
+        wl_event_source_remove(m_flashTimer);
     for (Client *c : clients) {
         if (c->tree)
             wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
@@ -355,6 +357,8 @@ void Window::setFocused(bool on) {
     if (focusedState == on)
         return;
     focusedState = on;
+    if (on && urgent)
+        setUrgent(false); // noticed
     for (Client *c : clients)
         c->setActivated(on && c == active());
     applyGeometry(); // border width may differ between focus states
@@ -626,6 +630,50 @@ Window *Window::transientParent() const {
         return nullptr;
     Client *p = c->transientFor();
     return p ? p->window : nullptr;
+}
+
+// fluxbox' AttentionNoticeHandler: the titlebar and the iconbar button
+// switch between the focused and the unfocused look every
+// demandsAttentionTimeout ms (0: the focused look, no flashing) until the
+// window has the focus
+void Window::setUrgent(bool on) {
+    if (on && focusedState)
+        return;
+    if (urgent == on)
+        return;
+    urgent = on;
+    m_flashOn = on;
+    if (on) {
+        if (!m_flashTimer)
+            m_flashTimer = wl_event_loop_add_timer(server.loop, [](void *d) {
+                static_cast<Window *>(d)->flash();
+                return 0;
+            }, this);
+        int ms = server.config.scrInt("demandsAttentionTimeout", 500);
+        if (ms > 0)
+            wl_event_source_timer_update(m_flashTimer, ms);
+    } else {
+        if (m_flashTimer)
+            wl_event_source_timer_update(m_flashTimer, 0);
+        for (Client *c : clients)
+            c->attentionNoticed();
+    }
+    frame->render();
+    if (server.toolbar)
+        server.toolbar->update();
+    server.notifyWindowChanged(this);
+}
+
+void Window::flash() {
+    if (!urgent)
+        return;
+    m_flashOn = !m_flashOn;
+    frame->render();
+    if (server.toolbar)
+        server.toolbar->update();
+    int ms = server.config.scrInt("demandsAttentionTimeout", 500);
+    if (ms > 0)
+        wl_event_source_timer_update(m_flashTimer, ms);
 }
 
 Window *Window::modalChild() const {

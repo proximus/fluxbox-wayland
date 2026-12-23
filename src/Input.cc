@@ -512,6 +512,10 @@ void Server::setKeyMode(const std::string &mode) {
 bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
     uint32_t xkeycode = ev->keycode + 8;
     bool pressed = ev->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    if (pressed) {
+        m_lastKeyPressMs = nowMsec();
+        m_typed = true;
+    }
     xkb_state *state = k->kb->xkb_state;
 
     // VT switching always works

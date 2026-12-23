@@ -70,6 +70,16 @@ foreach xml : ['unstable/xdg-foreign/xdg-foreign-unstable-v1.xml', 'unstable/xdg
   endforeach
 endforeach
 executable('dialog-client', 'dialog-client.c', dialog_protos, xdg_client_protos, dependencies: [wayland_c])
+# a window that asks for the focus or rings the bell, for tests/urgency.sh
+activate_protos = []
+foreach xml : ['staging/xdg-activation/xdg-activation-v1.xml', 'staging/xdg-system-bell/xdg-system-bell-v1.xml']
+  foreach kind : ['client-header', 'private-code']
+    activate_protos += custom_target(xml.underscorify() + '_' + kind.underscorify(), input: wl_protocol_dir / xml,
+      output: kind == 'client-header' ? '@BASENAME@-client-protocol.h' : '@BASENAME@-client-protocol.c',
+      command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
+  endforeach
+endforeach
+executable('activate-client', 'activate-client.c', activate_protos, xdg_client_protos, dependencies: [wayland_c])
 # an X11 window with a _NET_WM_ICON for tests/icons.sh
 executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh

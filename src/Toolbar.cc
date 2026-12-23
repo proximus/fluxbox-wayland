@@ -505,7 +505,7 @@ void Toolbar::render() {
                     Window *w = entries[i].win;
                     Client *cl = entries[i].client;
                     int iwid = widths[i];
-                    bool foc = w == m_server.focused && (m_iconGroups || cl == w->active());
+                    bool foc = (w == m_server.focused && (m_iconGroups || cl == w->active())) || w->flashOn();
                     (foc ? t.iconFocused : t.iconUnfocused).render(cr, ix, ty, iwid, inner_h, scale);
                     if (t.iconBorderWidth > 0) {
                         cairo_set_source_rgb(cr, t.iconBorderColor.rf(), t.iconBorderColor.gf(), t.iconBorderColor.bf());

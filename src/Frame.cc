@@ -188,7 +188,7 @@ void Frame::setPressedButton(int index) {
 
 void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
     const WindowTheme &th = m_win.server.theme.window;
-    bool f = m_win.focusedState;
+    bool f = m_win.focusedState || m_win.flashOn();
     const WindowFocusTheme &ft = f ? th.focus : th.unfocus;
 
     ft.title.render(cr, 0, 0, W, H, scale);

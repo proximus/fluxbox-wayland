@@ -8,6 +8,7 @@
 // app for the slit (WM_HINTS initial state Withdrawn, like gkrellm -w), WxH
 // big (default 64x64), and asks for a new size when it gets SIGUSR1 (twice
 // as high). The window itself is grey. Prints the window id ("0x...").
+// SIGUSR2 sets the urgency hint (WM_HINTS UrgencyHint, like xterm's bell).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include <signal.h>
 #include <stdio.h>
@@ -23,8 +24,9 @@ static xcb_atom_t atom(xcb_connection_t *c, const char *name) {
     return a;
 }
 
-static volatile sig_atomic_t grow;
+static volatile sig_atomic_t grow, urgent;
 static void on_usr1(int sig) { grow = 1; }
+static void on_usr2(int sig) { urgent = 1; }
 
 int main(int argc, char **argv) {
     double seconds = argc > 1 ? atof(argv[1]) : 5;
@@ -35,6 +37,7 @@ int main(int argc, char **argv) {
     if (dock && argc > 4)
         sscanf(argv[4], "%dx%d", &w, &h);
     signal(SIGUSR1, on_usr1);
+    signal(SIGUSR2, on_usr2);
     xcb_connection_t *c = xcb_connect(NULL, NULL);
     if (xcb_connection_has_error(c))
         return 1;
@@ -79,6 +82,13 @@ int main(int argc, char **argv) {
             h *= 2;
             uint32_t size[] = {(uint32_t)w, (uint32_t)h};
             xcb_configure_window(c, win, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
+            xcb_flush(c);
+        }
+        if (urgent) {
+            urgent = 0;
+            // WM_HINTS: flags InputHint | UrgencyHint, input True
+            uint32_t hints[9] = {1 | 256, 1, 0, 0, 0, 0, 0, 0, 0};
+            xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, XCB_ATOM_WM_HINTS, XCB_ATOM_WM_HINTS, 32, 9, hints);
             xcb_flush(c);
         }
         if (xcb_connection_has_error(c))

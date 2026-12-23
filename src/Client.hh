@@ -78,6 +78,9 @@ public:
     virtual bool isDialog() const { return false; }
     // a modal dialog of its parent (transientFor): the parent's focus goes to it
     virtual bool isModal() const { return false; }
+    // its window got the focus after wanting attention (X11: drop _NET_WM_STATE_DEMANDS_ATTENTION)
+    virtual void attentionNoticed() {}
+    virtual bool wantsAttention() const { return false; } // X11: urgent when it is shown
     virtual bool isSplash() const { return false; }
     virtual bool isDock() const { return false; }
     // an X11 dock app (starts withdrawn, like gkrellm -w): for the slit

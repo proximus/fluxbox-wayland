@@ -100,6 +100,9 @@ void Client::handleMap() {
     if (Window *target = server.remember->groupTarget(this)) {
         target->attachClient(this, false);
         target->updateVisibility();
+        if (target->isVisible() && server.config.scrBool("focusNewWindows", true) &&
+            server.focusRequestAllowed(target))
+            server.focusWindow(target, true);
         return;
     }
     Window *w = new Window(server, this);
@@ -173,14 +176,7 @@ void Client::handleRequestActivate() {
     if (server.focused == window && window->active() == this && !window->minimized &&
         window->onWorkspace(server.currentWorkspace))
         return;
-    window->activateClient(this);
-    if (window->minimized)
-        window->deiconify(true);
-    else {
-        if (!window->onWorkspace(server.currentWorkspace))
-            server.setWorkspace(window->workspace);
-        server.focusWindow(window, true);
-    }
+    server.requestFocus(window, this);
 }
 
 void Client::handleDestroy() {

@@ -14,6 +14,7 @@
 #include "Output.hh"
 #include "ScreenIdle.hh"
 #include "Clipboard.hh"
+#include "FocusProtection.hh"
 #include "Tooltip.hh"
 #include "Tray.hh"
 #include "OutputManagement.hh"
@@ -263,7 +264,7 @@ Server::~Server() {
                         &m_newLayerSurface, &m_newXdgDecoration, &m_newKdeDecoration, &m_xwlReady,
                         &m_xwlNewSurface, &m_cursorMotion, &m_cursorMotionAbs, &m_cursorButton,
                         &m_cursorAxis, &m_cursorFrame, &m_requestCursor, &m_requestSetSelection,
-                        &m_requestSetPrimary, &m_requestStartDrag, &m_startDrag, &m_activationRequest,
+                        &m_requestSetPrimary, &m_requestStartDrag, &m_startDrag, &m_activationRequest, &m_systemBell,
                         &m_newConstraint, &m_inhibitCreate, &m_newLock, &m_newVirtualKeyboard,
                         &m_newVirtualPointer, &m_cursorShapeRequest, &m_outputPowerSetMode,
                         &m_backendDestroy, &m_xCursorCommit, &m_xCursorDestroy, &m_newSurface,
@@ -607,13 +608,23 @@ void Server::initProtocols() {
         if (wlr_xdg_surface_try_from_wlr_surface(ev->surface) == nullptr)
             return;
         Window *w = c->window;
-        if (w->minimized)
-            w->deiconify(true);
-        else {
-            if (!w->onWorkspace(currentWorkspace))
-                setWorkspace(w->workspace);
-            focusWindow(w, true);
+        // wlroots checked the serial of a token with a seat (input of a
+        // focused program): that may give the focus; without, it only
+        // wants attention (like sway)
+        if (!ev->token || !ev->token->seat) {
+            if (w != focused)
+                w->setUrgent(true);
+            return;
         }
+        requestFocus(w, c);
+    });
+    // a program's bell (foot, GTK): its window wants attention
+    systemBell = wlr_xdg_system_bell_v1_create(display, 1);
+    m_systemBell.connect(&systemBell->events.ring, [this](void *d) {
+        auto *ev = static_cast<wlr_xdg_system_bell_v1_ring_event *>(d);
+        Client *c = ev->surface ? static_cast<Client *>(ev->surface->data) : nullptr;
+        if (c && c->window && c->window != focused && wlr_xdg_surface_try_from_wlr_surface(ev->surface))
+            c->window->setUrgent(true);
     });
 
     cursorShape = wlr_cursor_shape_manager_v1_create(display, 1);
@@ -1140,12 +1151,23 @@ void Server::addWindow(Window *w) {
     if (min) {
         w->iconify();
     } else if (w->onWorkspace(currentWorkspace)) {
-        bool focus_new = config.scrBool("focusNewWindows", true);
-        if (focus_new || w->isTransient() || !focused)
+        // fluxbox: focusNewWindows, or Gain; not with Refuse; then if the
+        // focused window lets it (FluxboxWindow::focusRequestFromClient)
+        bool focus_new = config.scrBool("focusNewWindows", true) || w->isTransient() || !focused;
+        if (w->focusProtection & FocusProtect::Gain)
+            focus_new = true;
+        if (w->focusProtection & FocusProtect::Refuse)
+            focus_new = false;
+        if (focus_new && focusRequestAllowed(w)) {
             focusWindow(w, true);
-        else
+        } else {
             w->raise();
+            if (focus_new)
+                w->setUrgent(true); // it wanted the focus
+        }
     }
+    if (focused != w && w->active() && w->active()->wantsAttention())
+        w->setUrgent(true);
     if (toolbar)
         toolbar->update();
     pointerFocusUpdate();
@@ -1203,6 +1225,51 @@ void Server::setKeyboardFocus(wlr_surface *surface) {
             wlr_pointer_constraints_v1_constraint_for_surface(pointerConstraints, surface, seat);
         if (c)
             wlr_pointer_constraint_v1_send_activated(c);
+    }
+}
+
+static Window *rootOf(Window *w) {
+    for (int i = 0; w && i < 16; ++i) {
+        Window *p = w->transientParent();
+        if (!p || p == w)
+            break;
+        w = p;
+    }
+    return w;
+}
+
+bool Server::focusRequestAllowed(Window *w) const {
+    if (!w)
+        return false;
+    if (w->focusProtection & FocusProtect::Deny)
+        return false;
+    Window *cur = focused;
+    if (!cur || cur == w || rootOf(cur) == rootOf(w))
+        return true;
+    if (cur->focusProtection & FocusProtect::Lock)
+        return false;
+    int delay = config.scrInt("noFocusWhileTypingDelay", 0);
+    if (delay > 0 && m_typed && uint32_t(nowMsec() - m_lastKeyPressMs) < uint32_t(delay))
+        return false;
+    return true;
+}
+
+void Server::requestFocus(Window *w, Client *c) {
+    if (!w)
+        return;
+    if (!focusRequestAllowed(w)) {
+        wlr_log(WLR_DEBUG, "focus request of '%s' refused: it wants attention", w->title().c_str());
+        w->setUrgent(true);
+        return;
+    }
+    if (c)
+        w->activateClient(c);
+    if (w->minimized)
+        w->deiconify(true);
+    else {
+        if (!w->onWorkspace(currentWorkspace))
+            setWorkspace(w->workspace);
+        focusWindow(w, true);
     }
 }
 

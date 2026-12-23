@@ -1,6 +1,8 @@
 // Remember.cc - applies the fluxbox "apps" file to new windows.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Remember.hh"
+
+#include "FocusProtection.hh"
 #include "Client.hh"
 #include "Output.hh"
 #include "Server.hh"
@@ -151,6 +153,8 @@ void Remember::apply(Client *c, Window *w) {
             w->customAlpha = true;
         }
     }
+    if (const AppProperty *p = a.find("focusprotection"))
+        w->focusProtection = parseFocusProtection(p->value);
     if (const AppProperty *p = a.find("focushidden"))
         w->focusHidden = yes(p->value);
     if (const AppProperty *p = a.find("iconhidden"))

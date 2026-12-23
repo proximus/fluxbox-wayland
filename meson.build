@@ -92,6 +92,7 @@ core_srcs = files(
   'src/ResizeDirection.cc',
   'src/IdlePolicy.cc',
   'src/ClipboardPolicy.cc',
+  'src/FocusProtection.cc',
   'src/IconTheme.cc',
   'src/SlitLayout.cc',
   'src/InputConfig.cc',

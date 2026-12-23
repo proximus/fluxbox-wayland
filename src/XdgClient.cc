@@ -18,11 +18,7 @@ public:
         tree->node.data = nullptr;
 
         wlr_surface *surf = t->base->surface;
-        m_map.connect(&surf->events.map, [this](void *) {
-            handleMap();
-            if (window)
-                server.focusWindow(window, true);
-        });
+        m_map.connect(&surf->events.map, [this](void *) { handleMap(); }); // Server::addWindow focuses
         m_unmap.connect(&surf->events.unmap, [this](void *) { handleUnmap(); });
         m_commit.connect(&surf->events.commit, [this](void *) {
             if (m_top->base->initial_commit) {
