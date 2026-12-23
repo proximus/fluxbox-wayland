@@ -541,6 +541,14 @@ bool Server::init(const Options &o) {
 
 void Server::initProtocols() {
     xdgShell = wlr_xdg_shell_create(display, 5);
+    // a dialog of another program (portals, Flatpak) names its parent with
+    // xdg-foreign (wlroots sets it as the toplevel's parent), and says it is
+    // modal with xdg-dialog (Client::isModal)
+    if (wlr_xdg_foreign_registry *reg = wlr_xdg_foreign_registry_create(display)) {
+        wlr_xdg_foreign_v1_create(display, reg);
+        wlr_xdg_foreign_v2_create(display, reg);
+    }
+    wlr_xdg_wm_dialog_v1_create(display, 1);
     m_newXdgToplevel.connect(&xdgShell->events.new_toplevel,
                              [this](void *d) { onNewXdgToplevel(static_cast<wlr_xdg_toplevel *>(d)); });
     m_newXdgPopup.connect(&xdgShell->events.new_popup,
@@ -1207,6 +1215,16 @@ void Server::focusWindow(Window *w, bool raise) {
     }
     if (std::find(windows.begin(), windows.end(), w) == windows.end())
         return;
+    // a window with a modal dialog: the dialog gets the focus (raising the
+    // parent raises its dialogs too); a dialog of the dialog in turn
+    for (int depth = 0; depth < 8; ++depth) {
+        Window *m = w->modalChild();
+        if (!m || !m->onWorkspace(currentWorkspace))
+            break;
+        if (raise)
+            w->raise();
+        w = m;
+    }
     if (raise)
         w->raise();
     if (focused != w) {

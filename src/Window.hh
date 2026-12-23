@@ -48,6 +48,7 @@ public:
     std::unique_ptr<Frame> frame;
     NodeTag tag;
     uint64_t creationOrder = 0;
+    uint32_t m_shownAtMs = 0; // when it was mapped (a parent named soon after places it again)
 
     // --- clients / tabs ------------------------------------------------------
     std::vector<Client *> clients;
@@ -135,6 +136,8 @@ public:
     bool hasBorder() const { return (deco & DECO_BORDER) && !fullscreen; }
     bool isTransient() const;
     Window *transientParent() const;
+    Window *modalChild() const; // a shown modal dialog of this window (it gets the focus instead)
+    void parentChanged();       // its client named a parent after it was shown (xdg-foreign)
 
     // interactive resize anchoring
     uint32_t resizeEdges = 0;

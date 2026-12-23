@@ -59,6 +59,17 @@ foreach kind : ['client-header', 'private-code']
     command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
 endforeach
 executable('clip-client', 'clip-client.c', clip_protos, xdg_client_protos, dependencies: [wayland_c])
+# a parent and its dialog in two programs (xdg-foreign, xdg-dialog) for tests/xdgdialog.sh
+dialog_protos = []
+foreach xml : ['unstable/xdg-foreign/xdg-foreign-unstable-v1.xml', 'unstable/xdg-foreign/xdg-foreign-unstable-v2.xml',
+               'staging/xdg-dialog/xdg-dialog-v1.xml']
+  foreach kind : ['client-header', 'private-code']
+    dialog_protos += custom_target(xml.underscorify() + '_' + kind.underscorify(), input: wl_protocol_dir / xml,
+      output: kind == 'client-header' ? '@BASENAME@-client-protocol.h' : '@BASENAME@-client-protocol.c',
+      command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
+  endforeach
+endforeach
+executable('dialog-client', 'dialog-client.c', dialog_protos, xdg_client_protos, dependencies: [wayland_c])
 # an X11 window with a _NET_WM_ICON for tests/icons.sh
 executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh

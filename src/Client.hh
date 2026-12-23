@@ -76,6 +76,8 @@ public:
     virtual SizeHints sizeHints() const = 0;
     virtual Client *transientFor() const = 0;
     virtual bool isDialog() const { return false; }
+    // a modal dialog of its parent (transientFor): the parent's focus goes to it
+    virtual bool isModal() const { return false; }
     virtual bool isSplash() const { return false; }
     virtual bool isDock() const { return false; }
     // an X11 dock app (starts withdrawn, like gkrellm -w): for the slit

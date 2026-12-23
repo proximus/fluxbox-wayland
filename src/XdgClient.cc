@@ -91,7 +91,7 @@ public:
         });
         m_setParent.connect(&t->events.set_parent, [this](void *) {
             if (window)
-                server.restack();
+                window->parentChanged();
         });
     }
 
@@ -146,6 +146,10 @@ public:
         h.maxW = m_top->current.max_width;
         h.maxH = m_top->current.max_height;
         return h;
+    }
+    bool isModal() const override {
+        wlr_xdg_dialog_v1 *d = wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(m_top);
+        return d && d->modal && m_top->parent;
     }
     Client *transientFor() const override {
         if (!m_top->parent)

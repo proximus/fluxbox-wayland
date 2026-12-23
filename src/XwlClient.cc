@@ -454,6 +454,7 @@ public:
             return nullptr;
         return static_cast<Client *>(m_xs->parent->data);
     }
+    bool isModal() const override { return m_xs->modal && m_xs->parent; }
     bool isDialog() const override {
         return m_xs->modal || m_xs->parent ||
                wlr_xwayland_surface_has_window_type(m_xs, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||

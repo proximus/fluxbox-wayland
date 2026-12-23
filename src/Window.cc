@@ -4,6 +4,7 @@
 #include "Client.hh"
 #include "ForeignToplevel.hh"
 #include "Output.hh"
+#include "Placement.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 
@@ -36,6 +37,7 @@ unsigned parseDeco(const std::string &s_in, unsigned def) {
 }
 
 Window::Window(Server &s, Client *first) : server(s) {
+    m_shownAtMs = s.nowMsec();
     static uint64_t counter = 0;
     creationOrder = ++counter;
     tag = {NodeTag::Window, this};
@@ -624,6 +626,34 @@ Window *Window::transientParent() const {
         return nullptr;
     Client *p = c->transientFor();
     return p ? p->window : nullptr;
+}
+
+Window *Window::modalChild() const {
+    for (Window *o : server.windows)
+        if (o != this && o->transientParent() == this && !o->minimized && o->active() && o->active()->isModal())
+            return o;
+    return nullptr;
+}
+
+void Window::parentChanged() {
+    Window *p = transientParent();
+    if (p && p != this) {
+        // like a dialog that had it from the start: the parent's workspace
+        // and layer, and centred over it if it was only just shown
+        if (workspace != p->workspace || sticky != p->sticky) {
+            sticky = p->sticky;
+            setWorkspace(p->workspace);
+            if (server.focused == this && !isVisible())
+                server.revertFocus();
+        }
+        if (layer != p->layer)
+            setLayer(p->layer);
+        if (uint32_t(server.nowMsec() - m_shownAtMs) < 1000u)
+            placeWindow(server, this);
+    }
+    server.restack();
+    if (server.focused == p && p && p->modalChild() == this)
+        server.focusWindow(this, true);
 }
 
 } // namespace fbwl
