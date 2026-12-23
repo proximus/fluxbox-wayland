@@ -14,6 +14,7 @@
 #include "Output.hh"
 #include "ScreenIdle.hh"
 #include "Clipboard.hh"
+#include "Tooltip.hh"
 #include "Tray.hh"
 #include "OutputManagement.hh"
 #include "Remember.hh"
@@ -208,6 +209,9 @@ Server::~Server() {
     // when the object is destroyed, so the order below matters.
     screenIdle.reset(); // its timer and listeners on idle-inhibit
     clipboard.reset();  // its listeners on the seat, its own selection source
+    if (m_tooltipIdle)
+        wl_event_source_remove(m_tooltipIdle);
+    tooltip.reset();    // its timer and scene node
     logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
@@ -474,6 +478,7 @@ bool Server::init(const Options &o) {
 
     loadConfig();
     clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
+    tooltip = std::make_unique<Tooltip>(*this);
 
     const char *sock = wl_display_add_socket_auto(display);
     if (!sock) {
@@ -798,6 +803,8 @@ void Server::loadConfig() {
         logind->reconfigure();     // lockBeforeSleep
     if (clipboard)
         clipboard->reconfigure();  // session.clipboard.*
+    if (tooltip)
+        tooltip->reconfigure();    // tooltipDelay
     applyInputSettings();          // session.keyboard.*, session.pointer.*, session.touchpad.*
 
     if (!toolbar)

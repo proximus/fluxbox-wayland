@@ -19,6 +19,7 @@
 #include "Slit.hh"
 #include "TextDialog.hh"
 #include "Toolbar.hh"
+#include "Tooltip.hh"
 #include "Window.hh"
 
 extern "C" {
@@ -644,8 +645,55 @@ void Server::pointerFocusUpdate() {
     processCursorMotion(nowMsec(), false);
 }
 
+// a tooltip for what is under the pointer: a cut off iconbar button (the
+// toolbar on top there) or tab; nothing while a grab or a menu has it
+static void updateTooltip(Server &s, const Hit &h, double cx, double cy) {
+    if (!s.tooltip)
+        return;
+    const void *key = nullptr;
+    int kind = 0;
+    std::string text;
+    if (!s.locked) {
+        if (s.toolbar && (toolbarOnTop(s, cx, cy) || (h.tag && h.tag->kind == NodeTag::Toolbar))) {
+            if (s.toolbar->tooltipAt(cx, cy, key, text))
+                kind = 1;
+        } else if (h.win && !h.surface && h.win->frame && h.frame.part == FramePart::Label && h.frame.tab >= 0 &&
+                   h.frame.tab < static_cast<int>(h.win->frame->tabs.size())) {
+            const Frame::TabPos &tp = h.win->frame->tabs[h.frame.tab];
+            if (tp.cut) {
+                key = h.frame.tab < static_cast<int>(h.win->clients.size())
+                          ? static_cast<const void *>(h.win->clients[h.frame.tab])
+                          : h.win;
+                kind = 2;
+                text = tp.text;
+            }
+        }
+    }
+    s.tooltip->hover(key, kind, text);
+}
+
+void Server::refreshTooltipSoon() {
+    if (!tooltip || m_tooltipIdle)
+        return;
+    m_tooltipIdle = wl_event_loop_add_idle(loop, [](void *d) {
+        auto *s = static_cast<Server *>(d);
+        s->m_tooltipIdle = nullptr;
+        if (s->m_grab.mode == Grab::None && !s->openMenu())
+            updateTooltip(*s, hitTest(*s, s->cursor->x, s->cursor->y), s->cursor->x, s->cursor->y);
+    }, this);
+}
+
 void Server::processCursorMotion(uint32_t time, bool from_device) {
     double cx = cursor->x, cy = cursor->y;
+    // no tooltip unless the end of this sets one (grabs, menus, dialogs return early)
+    struct TooltipOff {
+        Server &s;
+        bool keep = false;
+        ~TooltipOff() {
+            if (!keep && s.tooltip)
+                s.tooltip->hover(nullptr, 0, {});
+        }
+    } tipOff{*this};
     if (dragTree)
         wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cx), static_cast<int>(cy));
     if (dialog && dialog->moving()) {
@@ -835,6 +883,10 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
 
     if (toolbarOnTop(*this, cx, cy)) {
         toolbar->motion(cx, cy);
+        if (m_grab.mode == Grab::None) {
+            tipOff.keep = true;
+            updateTooltip(*this, Hit{}, cx, cy);
+        }
         wlr_seat_pointer_notify_clear_focus(seat);
         m_pointerFocusSurface = nullptr;
         setCursorImage("default");
@@ -846,6 +898,10 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         slit->motion(cx, cy);
 
     Hit h = hitTest(*this, cx, cy);
+    if (m_grab.mode == Grab::None) {
+        tipOff.keep = true;
+        updateTooltip(*this, h, cx, cy);
+    }
     if (h.surface) {
         if (m_pointerFocusSurface != h.surface || seat->pointer_state.focused_surface != h.surface)
             wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
@@ -901,6 +957,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     bool pressed = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
     int button = xButton(ev->button);
     double cx = cursor->x, cy = cursor->y;
+    if (pressed && tooltip)
+        tooltip->click();
     unsigned mods = currentModifiers();
 
     if (locked) {

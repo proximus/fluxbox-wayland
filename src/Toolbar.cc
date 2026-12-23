@@ -531,7 +531,7 @@ void Toolbar::render() {
                             }
                     }
                     ts.font.drawInBox(cr, title, text_x, ty, text_w, inner_h, ts.justify, ts.color, pad / 2 + 2);
-                    m_icons.push_back({w, cl, ix, iwid});
+                    m_icons.push_back({w, cl, ix, iwid, !ts.font.fitsIn(title, text_w, pad / 2 + 2), title});
                     ix += iwid;
                 }
                 if (align == "left" && ix < tx + tool.w)
@@ -599,6 +599,7 @@ void Toolbar::update() {
         return;
     layoutTools();
     render();
+    m_server.refreshTooltipSoon(); // buttons came, went or changed under the pointer
 }
 
 void Toolbar::updateClock() {
@@ -682,6 +683,22 @@ Client *Toolbar::clientAt(double lx, double ly) const {
         if (x >= ic.x && x < ic.x + ic.w)
             return ic.client;
     return nullptr;
+}
+
+bool Toolbar::tooltipAt(double lx, double ly, const void *&key, std::string &text) const {
+    if (!m_visible || m_hidden || !contains(lx, ly))
+        return false;
+    int bw = m_server.theme.toolbar.borderWidth;
+    double x = lx - m_x - bw;
+    for (const Icon &ic : m_icons)
+        if (x >= ic.x && x < ic.x + ic.w) {
+            if (!ic.cut)
+                return false;
+            key = ic.client ? static_cast<const void *>(ic.client) : ic.win;
+            text = ic.label;
+            return true;
+        }
+    return false;
 }
 
 // _iconbar: the buttons in order: title, focused, minimized, x and width

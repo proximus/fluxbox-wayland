@@ -45,6 +45,10 @@ public:
     void drawInBox(cairo_t *cr, const std::string &utf8, double x, double y,
                    double w, double h, Justify j, const Color &color,
                    int padding = 0) const;
+    // whether drawInBox shows all of it (does not elide)
+    bool fitsIn(const std::string &utf8, double w, int padding = 0) const {
+        return textWidth(utf8) <= w - 2 * padding;
+    }
 
     // optional effects (fluxbox *.font.effect)
     enum class Effect { None, Shadow, Halo };

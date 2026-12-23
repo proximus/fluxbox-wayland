@@ -68,6 +68,7 @@ srcs = files(
   'src/Slit.cc',
   'src/Logind.cc',
   'src/Clipboard.cc',
+  'src/Tooltip.cc',
   'src/TextDialog.cc',
 )
 

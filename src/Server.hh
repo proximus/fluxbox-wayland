@@ -38,6 +38,7 @@ class Toolbar;
 class Unmanaged;
 class ScreenIdle;
 class Clipboard;
+class Tooltip;
 class Tray;
 class Window;
 struct CmdContext;
@@ -152,6 +153,8 @@ public:
     std::unique_ptr<ScreenIdle> screenIdle; // switches the monitors off when idle
     std::unique_ptr<Logind> logind;         // locks before the system sleeps
     std::unique_ptr<Clipboard> clipboard;   // what was copied outlives its program
+    std::unique_ptr<Tooltip> tooltip;       // the whole title of a cut off button or tab
+    void refreshTooltipSoon();              // a title changed, buttons came or went: look again
 
     // --- the lock screen (ext-session-lock: swaylock and the like) ---------------
     // Starts session.lockCommand unless a lock screen already has the
@@ -444,6 +447,7 @@ private:
     void lockShown();           // the lock screen is on every monitor
     std::vector<wl_event_source *> m_signalSources;
     wl_event_source *m_clockTimer = nullptr;
+    wl_event_source *m_tooltipIdle = nullptr;
 };
 
 extern Server *g_server;

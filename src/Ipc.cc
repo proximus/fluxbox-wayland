@@ -3,6 +3,7 @@
 #include "Ipc.hh"
 
 #include "Clipboard.hh"
+#include "Tooltip.hh"
 #include "Client.hh"
 #include "Menu.hh"
 #include "Logind.hh"
@@ -281,6 +282,10 @@ std::string Ipc::handle(const std::string &line) {
           << "\tstarts=" << s.lockStarts << "\tinhibitor=" << (s.logind && s.logind->holdingInhibitor())
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
+    }
+    if (cmd == "_tooltip") {
+        // _tooltip: shown or not (pending: waiting for tooltipDelay), its text and place
+        return s.tooltip ? s.tooltip->describe() : std::string("off\n");
     }
     if (cmd == "_clipboard") {
         // _clipboard: who has the clipboard and the primary selection (none,

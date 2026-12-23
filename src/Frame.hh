@@ -54,6 +54,8 @@ public:
     int buttonSize = 0;
     struct TabPos {
         int x, w;
+        bool cut = false; // its title is cut off (a tooltip shows it all)
+        std::string text;
     };
     std::vector<TabPos> tabs;
     int labelX = 0, labelW = 0;

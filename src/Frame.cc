@@ -176,6 +176,7 @@ void Frame::render() {
     m_lastW = m_win.w;
     m_lastTitleH = titleHeight;
     m_lastHandleH = handleHeight;
+    m_win.server.refreshTooltipSoon(); // a title (cut off or not) may have changed under the pointer
 }
 
 void Frame::setPressedButton(int index) {
@@ -197,7 +198,7 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
     size_t n = std::max<size_t>(1, m_win.clients.size());
     bool use_pixmap = m_win.server.config.scrBool("tabs.usePixmap", true);
     for (size_t i = 0; i < tabs.size() && i < n; ++i) {
-        const TabPos &tp = tabs[i];
+        TabPos &tp = tabs[i];
         bool active = i == m_win.activeIndex;
         const Texture *tex;
         Color tc;
@@ -230,6 +231,8 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
             }
         }
         th.font.drawInBox(cr, text, text_x, bev, text_w, buttonSize, th.justify, tc, pad);
+        tp.cut = !th.font.fitsIn(text, text_w, pad);
+        tp.text = text;
     }
 
     for (size_t i = 0; i < buttons.size(); ++i)

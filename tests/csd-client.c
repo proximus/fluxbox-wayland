@@ -10,12 +10,16 @@
 // With "inhibit" it asks the compositor not to switch the screen off while
 // it is visible (idle-inhibit, like a video player).
 //
+// CSD_TITLE sets its title (default "csd"); SIGUSR1 changes it to CSD_TITLE2.
+//
 // With "helper" it also has a small subsurface at -200,-200, outside its
 // window, that keeps asking for frame callbacks (like Firefox; its drawing
 // waits for them) and prints "helper frames: N" at the end.
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #define _GNU_SOURCE
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +43,8 @@ static struct zwp_idle_inhibit_manager_v1 *inhibit_manager;
 static struct wl_surface *helper;
 static long helper_frames;
 static struct xdg_toplevel_icon_manager_v1 *icon_manager;
+static volatile sig_atomic_t retitle;
+static void on_usr1(int sig) { retitle = 1; }
 
 static void global(void *data, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     if (!strcmp(iface, wl_compositor_interface.name))
@@ -153,7 +159,10 @@ int main(int argc, char **argv) {
     xdg_surface_add_listener(xsurface, &xs_listener, NULL);
     struct xdg_toplevel *top = xdg_surface_get_toplevel(xsurface);
     xdg_toplevel_add_listener(top, &top_listener, NULL);
-    xdg_toplevel_set_title(top, "csd");
+    xdg_toplevel_set_title(top, getenv("CSD_TITLE") ? getenv("CSD_TITLE") : "csd");
+    struct sigaction sa = {0};
+    sa.sa_handler = on_usr1;
+    sigaction(SIGUSR1, &sa, NULL);
     xdg_toplevel_set_app_id(top, "csd");
     if (with_inhibit) {
         if (!inhibit_manager)
@@ -181,7 +190,15 @@ int main(int argc, char **argv) {
     wl_surface_commit(surface);
     struct timespec t0, t;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    while (wl_display_dispatch_timeout(dpy, &(struct timespec){0, 100000000}) >= 0) {
+    for (;;) {
+        // a signal interrupts the wait: look at the flag then
+        if (wl_display_dispatch_timeout(dpy, &(struct timespec){0, 100000000}) < 0 && errno != EINTR)
+            break;
+        if (retitle) {
+            retitle = 0;
+            xdg_toplevel_set_title(top, getenv("CSD_TITLE2") ? getenv("CSD_TITLE2") : "csd");
+            wl_display_flush(dpy);
+        }
         clock_gettime(CLOCK_MONOTONIC, &t);
         if ((t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9 > seconds)
             break;

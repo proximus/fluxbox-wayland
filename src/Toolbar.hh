@@ -41,6 +41,8 @@ public:
     void leave();
     Window *windowAt(double lx, double ly) const; // iconbar button under the pointer
     Client *clientAt(double lx, double ly) const; // its client (the tab, without {groups})
+    // the iconbar button under the pointer if its label is cut off: what it is and all of it
+    bool tooltipAt(double lx, double ly, const void *&key, std::string &text) const;
     std::string describeIconbar() const;          // for the _iconbar query
     Tray::Item *trayItemAt(double lx, double ly) const; // system tray icon under the pointer
     std::string describeTrayIcons() const;               // for the _trayicons query
@@ -72,6 +74,8 @@ private:
         Window *win;
         Client *client;
         int x, w;
+        bool cut = false; // its label is cut off (a tooltip shows it all)
+        std::string label;
     };
     void layoutTools();
     void render();
