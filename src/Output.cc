@@ -174,6 +174,13 @@ void Output::updateBox() {
     wlr_scene_node_set_position(&backgroundRect->node, box.x, box.y);
     wlr_scene_rect_set_size(backgroundRect, box.width, box.height);
     background->setPosition(box.x, box.y);
+    if (!lockBlank && server.locked) {
+        // a monitor that comes while locked (or back after a suspend) shows nothing of the
+        // session until the lock screen is on it too
+        float black[4] = {0, 0, 0, 1};
+        lockBlank = wlr_scene_rect_create(server.lockTree, box.width, box.height, black);
+        wlr_scene_node_lower_to_bottom(&lockBlank->node);
+    }
     if (lockBlank) {
         wlr_scene_node_set_position(&lockBlank->node, box.x, box.y);
         wlr_scene_rect_set_size(lockBlank, box.width, box.height);

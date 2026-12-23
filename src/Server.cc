@@ -85,7 +85,16 @@ struct Server::SessionLock {
     Server &s;
     wlr_session_lock_v1 *lock;
     Listener newSurface, unlock, destroy;
-    std::vector<std::unique_ptr<Listener>> surfaceListeners;
+    // A lock surface goes away on its own when its monitor does (wlroots destroys it, the
+    // client's wl_surface stays) or when the lock screen destroys it: its listeners on the
+    // wl_surface must go with it, wlroots asserts that none are left when that is destroyed.
+    struct Surface {
+        wlr_output *output;
+        wlr_scene_tree *tree;
+        Listener map, destroy;
+        bool gone = false;
+    };
+    std::vector<std::unique_ptr<Surface>> surfaces;
     std::vector<wlr_output *> shownOn; // outputs whose lock surface is mapped
 
     SessionLock(Server &srv, wlr_session_lock_v1 *l) : s(srv), lock(l) {
@@ -94,19 +103,30 @@ struct Server::SessionLock {
             Output *o = ls->output ? static_cast<Output *>(ls->output->data) : nullptr;
             if (!o)
                 return;
-            wlr_scene_tree *t = wlr_scene_subsurface_tree_create(s.lockTree, ls->surface);
-            wlr_scene_node_set_position(&t->node, o->box.x, o->box.y);
+            std::erase_if(surfaces, [](const auto &e) { return e->gone; });
+            auto e = std::make_unique<Surface>();
+            Surface *sf = e.get();
+            sf->output = ls->output;
+            sf->tree = wlr_scene_subsurface_tree_create(s.lockTree, ls->surface);
+            wlr_scene_node_set_position(&sf->tree->node, o->box.x, o->box.y);
             wlr_session_lock_surface_v1_configure(ls, o->box.width, o->box.height);
-            auto map = std::make_unique<Listener>();
-            wlr_output *wo = ls->output;
-            map->connect(&ls->surface->events.map, [this, ls, wo](void *) {
+            sf->map.connect(&ls->surface->events.map, [this, ls, sf](void *) {
                 s.setKeyboardFocus(ls->surface);
-                if (std::find(shownOn.begin(), shownOn.end(), wo) == shownOn.end())
-                    shownOn.push_back(wo);
+                if (std::find(shownOn.begin(), shownOn.end(), sf->output) == shownOn.end())
+                    shownOn.push_back(sf->output);
                 if (s.lockShownOnAllOutputs())
                     s.lockShown();
             });
-            surfaceListeners.push_back(std::move(map));
+            sf->destroy.connect(&ls->events.destroy, [this, sf](void *) {
+                // not freed here, in its own callback: the next new surface or the lock's
+                // destroy does that
+                sf->map.disconnect();
+                sf->destroy.disconnect();
+                wlr_scene_node_destroy(&sf->tree->node);
+                std::erase(shownOn, sf->output);
+                sf->gone = true;
+            });
+            surfaces.push_back(std::move(e));
             s.setKeyboardFocus(ls->surface);
         });
         unlock.connect(&l->events.unlock, [this](void *) {
@@ -128,7 +148,7 @@ struct Server::SessionLock {
             // the next key or click starts a new one (Server::lockScreen)
             if (s.locked)
                 wlr_log(WLR_ERROR, "lock: the lock screen is gone without unlocking: staying locked");
-            surfaceListeners.clear();
+            surfaces.clear();
             s.m_lock.reset();
         });
         s.locked = true;

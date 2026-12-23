@@ -4,7 +4,8 @@
 //   lock-client [SECONDS]
 //
 // SIGUSR1 unlocks and exits; killed (SIGKILL) it is gone without unlocking,
-// like a crashed lock screen. Prints "locked" once the compositor says so,
+// like a crashed lock screen. A monitor that goes away loses its lock surface
+// and one that comes gets one, as swaylock does. Prints "locked" once the compositor says so,
 // "finished" if it refused the lock.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #define _GNU_SOURCE
@@ -23,9 +24,16 @@
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct ext_session_lock_manager_v1 *manager;
-static struct wl_output *outputs[8];
-static int n_outputs;
+struct lock_surface {
+    uint32_t name; // the wl_output global, 0: free
+    struct wl_output *output;
+    struct wl_surface *surface;
+    struct ext_session_lock_surface_v1 *lock_surface;
+};
+static struct lock_surface surfaces[8];
+static struct ext_session_lock_v1 *lock;
 static volatile sig_atomic_t unlock_requested;
+static void add_lock_surface(struct lock_surface *s);
 
 static void global(void *data, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     if (!strcmp(iface, wl_compositor_interface.name))
@@ -34,10 +42,27 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, ext_session_lock_manager_v1_interface.name))
         manager = wl_registry_bind(r, name, &ext_session_lock_manager_v1_interface, 1);
-    else if (!strcmp(iface, wl_output_interface.name) && n_outputs < 8)
-        outputs[n_outputs++] = wl_registry_bind(r, name, &wl_output_interface, 1);
+    else if (!strcmp(iface, wl_output_interface.name))
+        for (int i = 0; i < 8; ++i)
+            if (!surfaces[i].name) {
+                surfaces[i].name = name;
+                surfaces[i].output = wl_registry_bind(r, name, &wl_output_interface, 1);
+                if (lock)
+                    add_lock_surface(&surfaces[i]);
+                break;
+            }
 }
-static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
+static void global_remove(void *data, struct wl_registry *r, uint32_t name) {
+    for (int i = 0; i < 8; ++i)
+        if (surfaces[i].name == name) {
+            if (surfaces[i].lock_surface)
+                ext_session_lock_surface_v1_destroy(surfaces[i].lock_surface);
+            if (surfaces[i].surface)
+                wl_surface_destroy(surfaces[i].surface);
+            wl_output_destroy(surfaces[i].output);
+            memset(&surfaces[i], 0, sizeof surfaces[i]);
+        }
+}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
 
 static struct wl_buffer *solid(int w, int h, uint32_t color) {
@@ -56,11 +81,6 @@ static struct wl_buffer *solid(int w, int h, uint32_t color) {
     return b;
 }
 
-struct lock_surface {
-    struct wl_surface *surface;
-    struct ext_session_lock_surface_v1 *lock_surface;
-};
-
 static void ls_configure(void *data, struct ext_session_lock_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
     struct lock_surface *s = data;
     ext_session_lock_surface_v1_ack_configure(ls, serial);
@@ -69,6 +89,12 @@ static void ls_configure(void *data, struct ext_session_lock_surface_v1 *ls, uin
     wl_surface_commit(s->surface);
 }
 static const struct ext_session_lock_surface_v1_listener ls_listener = {ls_configure};
+
+static void add_lock_surface(struct lock_surface *s) {
+    s->surface = wl_compositor_create_surface(compositor);
+    s->lock_surface = ext_session_lock_v1_get_lock_surface(lock, s->surface, s->output);
+    ext_session_lock_surface_v1_add_listener(s->lock_surface, &ls_listener, s);
+}
 
 static void lock_locked(void *data, struct ext_session_lock_v1 *l) {
     printf("locked\n");
@@ -96,14 +122,11 @@ int main(int argc, char **argv) {
     wl_display_roundtrip(dpy);
     if (!compositor || !shm || !manager)
         return 1;
-    struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(manager);
+    lock = ext_session_lock_manager_v1_lock(manager);
     ext_session_lock_v1_add_listener(lock, &lock_listener, NULL);
-    static struct lock_surface surfaces[8];
-    for (int i = 0; i < n_outputs; ++i) {
-        surfaces[i].surface = wl_compositor_create_surface(compositor);
-        surfaces[i].lock_surface = ext_session_lock_v1_get_lock_surface(lock, surfaces[i].surface, outputs[i]);
-        ext_session_lock_surface_v1_add_listener(surfaces[i].lock_surface, &ls_listener, &surfaces[i]);
-    }
+    for (int i = 0; i < 8; ++i)
+        if (surfaces[i].name)
+            add_lock_surface(&surfaces[i]);
     wl_display_flush(dpy);
     struct timespec t0, t;
     clock_gettime(CLOCK_MONOTONIC, &t0);

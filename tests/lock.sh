@@ -4,7 +4,8 @@
 # video player inhibits idle), with LockScreen and before the system sleeps
 # (session.lockBeforeSleep; logind's PrepareForSleep, here _sleep); a lock
 # screen that dies without unlocking leaves the session locked and black,
-# and the next key starts a new one; the monitors still go off while locked.
+# and the next key starts a new one; the monitors still go off while locked;
+# a monitor that goes away and comes back while locked shows the lock again.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -103,6 +104,29 @@ $H remote _logindlock >/dev/null; sleep 0.8
 check "loginctl lock-session: locked" "$(lock locked)$(lock starts)" 16
 check "logged" "$(grep -c 'the session is to be locked (loginctl lock-session)' /tmp/fbwl-headless.log)" 1
 pkill -USR1 -x lock-client; sleep 0.5
+
+# the monitor goes away and comes back while locked (as after a suspend):
+# the lock screen loses its surface for it and makes a new one; the compositor
+# stays (it aborted on a listener left on the destroyed surface), and the
+# monitor shows the lock screen again, never the session
+outname() { $H remote _outputs | cut -f1 | head -1; }
+$H remote LockScreen >/dev/null; sleep 0.8
+$H remote _headless remove "$(outname)" >/dev/null; sleep 0.5
+check "locked, the monitor gone: still running" "$($H remote _ping)" pong
+$H remote _headless add 1280x720 >/dev/null; sleep 1
+check "the monitor back: still running and locked" "$($H remote _ping)$(lock locked)$(lock locker)" pong11
+check "the lock screen on it again" "$(lock shown)$(middle)" 1blue
+pkill -USR1 -x lock-client; sleep 0.5
+check "which unlocks: the desktop again" "$(lock locked)$(middle)" 0other
+# without a lock screen (it crashed): a monitor that comes is black at once
+$H remote LockScreen >/dev/null; sleep 0.8
+pkill -KILL -x lock-client; sleep 0.5
+$H remote _headless remove "$(outname)" >/dev/null; sleep 0.5
+$H remote _headless add 1280x720 >/dev/null; sleep 1
+check "a crashed lock screen, the monitor back: black" "$(lock locked)$(lock locker)$(middle)" 10black
+I key a; sleep 1
+pkill -USR1 -x lock-client; sleep 0.5
+check "a new lock screen unlocks" "$(lock locked)" 0
 
 # the menu
 check "Configuration > Lock screen" \
