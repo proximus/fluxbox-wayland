@@ -13,6 +13,7 @@
 #include "Menu.hh"
 #include "Output.hh"
 #include "ScreenIdle.hh"
+#include "Clipboard.hh"
 #include "Tray.hh"
 #include "OutputManagement.hh"
 #include "Remember.hh"
@@ -206,6 +207,7 @@ Server::~Server() {
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
     screenIdle.reset(); // its timer and listeners on idle-inhibit
+    clipboard.reset();  // its listeners on the seat, its own selection source
     logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
@@ -471,6 +473,7 @@ bool Server::init(const Options &o) {
     m_layoutChange.connect(&outputLayout->events.change, [this](void *) { outputLayoutChanged(); });
 
     loadConfig();
+    clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
 
     const char *sock = wl_display_add_socket_auto(display);
     if (!sock) {
@@ -793,6 +796,8 @@ void Server::loadConfig() {
         screenIdle->reconfigure(); // screenOff, screenOffFullscreen, lockAfter
     if (logind)
         logind->reconfigure();     // lockBeforeSleep
+    if (clipboard)
+        clipboard->reconfigure();  // session.clipboard.*
     applyInputSettings();          // session.keyboard.*, session.pointer.*, session.touchpad.*
 
     if (!toolbar)

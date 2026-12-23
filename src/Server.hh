@@ -37,6 +37,7 @@ class TextDialog;
 class Toolbar;
 class Unmanaged;
 class ScreenIdle;
+class Clipboard;
 class Tray;
 class Window;
 struct CmdContext;
@@ -150,6 +151,7 @@ public:
     std::unique_ptr<ForeignToplevelManager> foreignToplevels;
     std::unique_ptr<ScreenIdle> screenIdle; // switches the monitors off when idle
     std::unique_ptr<Logind> logind;         // locks before the system sleeps
+    std::unique_ptr<Clipboard> clipboard;   // what was copied outlives its program
 
     // --- the lock screen (ext-session-lock: swaylock and the like) ---------------
     // Starts session.lockCommand unless a lock screen already has the

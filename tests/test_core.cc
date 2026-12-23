@@ -9,6 +9,7 @@
 #include "LineEdit.hh"
 #include "MenuFile.hh"
 #include "IconTheme.hh"
+#include "ClipboardPolicy.hh"
 #include "IdlePolicy.hh"
 #include "InputConfig.hh"
 #include "Image.hh"
@@ -368,6 +369,27 @@ static void testIconTheme() {
     CHECK(isSymbolicIcon("/x/audio-volume-high-symbolic.svg") && !isSymbolicIcon("/x/net.png"));
     if (system(("rm -rf " + b).c_str()) != 0) {
     }
+}
+
+static void testClipboardPolicy() {
+    using V = std::vector<std::string>;
+    // a terminal: its text types, in its order
+    CHECK(clipboardTypesToKeep({"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TARGETS"}, false) ==
+          V({"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"}));
+    // Firefox' Copy Image: the text types and one image, image/png of them
+    CHECK(clipboardTypesToKeep({"text/html", "image/jpeg", "image/png", "image/bmp", "application/x-moz-file"},
+                               false) == V({"text/html", "image/png"}));
+    // without png the first image
+    CHECK(clipboardTypesToKeep({"image/bmp", "image/jpeg"}, false) == V({"image/bmp"}));
+    // the primary selection: text only
+    CHECK(clipboardTypesToKeep({"image/png", "STRING", "TEXT"}, true) == V({"STRING", "TEXT"}));
+    // nothing else, nothing twice
+    CHECK(clipboardTypesToKeep({"application/octet-stream", "chromium/x-web-custom-data"}, false).empty());
+    CHECK(clipboardTypesToKeep({"text/plain", "text/plain"}, false) == V({"text/plain"}));
+    // KeePassXC: never kept
+    CHECK(clipboardIsSecret({"text/plain", "x-kde-passwordManagerHint"}));
+    CHECK(!clipboardIsSecret({"text/plain"}));
+    CHECK(clipboardTypesToKeep({"text/plain", "x-kde-passwordManagerHint"}, false).empty());
 }
 
 static void testIdlePolicy() {
@@ -943,6 +965,7 @@ int main() {
     testResizeDirection();
     testKeyboardConfig();
     testOutputModes();
+    testClipboardPolicy();
     testIdlePolicy();
     testIconTheme();
     testAppIcons();

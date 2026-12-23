@@ -50,6 +50,15 @@ foreach kind : ['client-header', 'private-code']
     command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
 endforeach
 executable('lock-client', 'lock-client.c', lock_protos, dependencies: [wayland_c])
+# copies and pastes for tests/clipboard.sh
+clip_protos = []
+foreach kind : ['client-header', 'private-code']
+  clip_protos += custom_target('primary_selection_' + kind.underscorify(),
+    input: wl_protocol_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
+    output: kind == 'client-header' ? '@BASENAME@-client-protocol.h' : '@BASENAME@-client-protocol.c',
+    command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
+endforeach
+executable('clip-client', 'clip-client.c', clip_protos, xdg_client_protos, dependencies: [wayland_c])
 # an X11 window with a _NET_WM_ICON for tests/icons.sh
 executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh

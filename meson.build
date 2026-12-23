@@ -67,6 +67,7 @@ srcs = files(
   'src/WindowIcon.cc',
   'src/Slit.cc',
   'src/Logind.cc',
+  'src/Clipboard.cc',
   'src/TextDialog.cc',
 )
 
@@ -89,6 +90,7 @@ core_srcs = files(
   'src/KeyboardConfig.cc',
   'src/ResizeDirection.cc',
   'src/IdlePolicy.cc',
+  'src/ClipboardPolicy.cc',
   'src/IconTheme.cc',
   'src/SlitLayout.cc',
   'src/InputConfig.cc',

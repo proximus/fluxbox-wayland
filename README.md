@@ -152,6 +152,7 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
 | `session.screen0.toolbar.dimAfter` / `dimLevel` | `0` / `25` | seconds without the pointer over the toolbar until it dims, and its brightness then in percent (see OLED monitors) |
 | `session.lockCommand` | `swaylock -f` | the lock screen; `session.screen0.lockAfter` (minutes, `0` never) and `session.lockBeforeSleep` (`true`) say when (see Lock screen) |
+| `session.clipboard.keep` / `primary` / `maxSize` | `true` / `false` / `32` | keep a copy of what was copied for after its program quits, also of the middle click selection, up to so many MiB per type (see Clipboard) |
 | `session.keyboard.layout` / `variant` / `model` / `options` | the system's | the XKB keyboard layout, e.g. `se`, `nodeadkeys`, `pc105`, `ctrl:nocaps,compose:ralt` (see Keyboard and mouse) |
 | `session.keyboard.keymapFile` | | a whole XKB keymap file instead of the layout |
 | `session.keyboard.repeatRate` / `repeatDelay` | `25` / `600` | keys per second while a key is held (`0`: no repeat), and milliseconds before that starts |
@@ -182,6 +183,24 @@ edit like in a shell. The other dialogs work the same way:
 window its own title back), `SetWorkspaceNameDialog` (saved in `init`) and
 `SetResourceValueDialog` (`name value`, e.g.
 `session.screen0.toolbar.visible false`, saved and applied).
+
+## Clipboard
+
+On Wayland the clipboard belongs to the program that copied: when it quits,
+what was copied is gone. fluxbox-wayland keeps a copy (as a clipboard
+manager did on X11) and offers it once the clipboard is empty: copy in a
+terminal, close it, paste in Firefox. This also works for X11 programs.
+
+* Kept: the text types and one image (`image/png` if the program offers it),
+  each up to `session.clipboard.maxSize` MiB (`32`); a selection with a larger
+  type is not kept.
+* Not kept: passwords from a password manager that marks them
+  (`x-kde-passwordManagerHint`, KeePassXC), so they are gone with it or when
+  it clears the clipboard.
+* The middle click selection with `session.clipboard.primary: true`
+  (default `false`); `session.clipboard.keep: false` keeps nothing.
+* A program that clears the clipboard itself gets the kept copy back too
+  (the compositor cannot tell that from quitting for X11 programs).
 
 ## Keyboard and mouse
 

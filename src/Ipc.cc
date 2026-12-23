@@ -1,6 +1,8 @@
 // Ipc.cc - fluxbox-remote over a unix socket.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Ipc.hh"
+
+#include "Clipboard.hh"
 #include "Client.hh"
 #include "Menu.hh"
 #include "Logind.hh"
@@ -279,6 +281,12 @@ std::string Ipc::handle(const std::string &line) {
           << "\tstarts=" << s.lockStarts << "\tinhibitor=" << (s.logind && s.logind->holdingInhibitor())
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
+    }
+    if (cmd == "_clipboard") {
+        // _clipboard: who has the clipboard and the primary selection (none,
+        // program, kept: the compositor's copy; +reading while it reads one),
+        // the types kept and their bytes
+        return (s.clipboard ? s.clipboard->describe() : std::string("off")) + "\n";
     }
     if (cmd == "_dialog") {
         // _dialog: the open text dialog (its title, text, cursor, prompt, the

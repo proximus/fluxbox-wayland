@@ -20,7 +20,7 @@ if [ "${1:-}" != --no-deps ]; then
     apt-get build-dep -y -qq ./ >/dev/null
     # what the tests use besides the compositor
     apt-get install -y -qq --no-install-recommends \
-        foot xwayland x11-utils x11-xserver-utils grim python3 dbus dbus-bin systemd \
+        foot xwayland x11-utils x11-xserver-utils xclip grim python3 dbus dbus-bin systemd \
         fluxbox fonts-dejavu-core gdb hicolor-icon-theme >/dev/null
 fi
 
