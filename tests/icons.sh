@@ -136,6 +136,20 @@ printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap
 $H remote Reconfigure >/dev/null; sleep 1
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
 check "tabs.usePixmap and MenuIcon, one tab: the icon once, in the button" "$(some $3) $(($1 - $3))" "yes 0"
+# with a second tab the tabs show the icons and the button the menu symbol
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 20 0 iconname fbwl-test-icon >/dev/null & T2=$!
+sleep 0.8; $H remote "Attach (title=.*)" >/dev/null; sleep 0.5
+ID2=$($H remote _windows | grep -n -E "tabs=[2-9]" | cut -d: -f1 | head -1)
+if [ -n "$ID2" ]; then
+    ID2=$((ID2 - 1))
+    MB2=$($H remote _buttons $ID2 | awk -F'\t' '$1 == "MenuIcon" {print $2}')
+    G2=$($H remote _windows | sed -n "$((ID2 + 1))p" | tr '\t' '\n' | sed -n 's/^geom=//p')
+    set -- $(count magenta "$G2" "$MB2")
+    check "several tabs: the icons in the tabs, not in the button" "$(some $(($1 - $3))) $3" "yes 0"
+else
+    check "several tabs in one window" no yes
+fi
+kill $T2 2>/dev/null; wait $T2 2>/dev/null; sleep 0.3
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: false\nsession.screen0.titlebar.left: MenuIcon\n' > $CFG/init-wayland
 $H remote Reconfigure >/dev/null; sleep 1
 # the client menu shows it too (clientMenu.usePixmap)
