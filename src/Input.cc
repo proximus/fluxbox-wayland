@@ -774,9 +774,11 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
             if (dir != 0) {
                 int ws = ((currentWorkspace + dir) % workspaceCount + workspaceCount) % workspaceCount;
                 double wx = dir < 0 ? lb.x + lb.width - 2 : lb.x + 1;
-                m_grab.startX += wx - cx;
                 setWorkspace(ws);
                 wlr_cursor_warp(cursor, nullptr, wx, cy);
+                // the window jumps with the pointer to the other edge (it
+                // stayed at the edge it was dragged across and went off the
+                // screen on the new workspace as the drag went on)
                 nx = m_grab.winX + static_cast<int>(std::lround(cursor->x - m_grab.startX));
             }
         }
