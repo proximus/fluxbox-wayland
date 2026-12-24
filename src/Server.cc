@@ -1416,9 +1416,20 @@ NodeTag *tagFor(wlr_scene_node *node) {
 }
 } // namespace
 
+wlr_scene_node *Server::inputNodeAt(double lx, double ly, double *nx, double *ny) const {
+    wlr_scene_node *child;
+    wl_list_for_each_reverse(child, &scene->tree.children, link) {
+        if (dragTree && child == &dragTree->node)
+            continue;
+        if (wlr_scene_node *n = wlr_scene_node_at(child, lx, ly, nx, ny))
+            return n;
+    }
+    return nullptr;
+}
+
 Window *Server::windowAt(double lx, double ly, wlr_surface **surface, double *sx, double *sy) {
     double nx, ny;
-    wlr_scene_node *node = wlr_scene_node_at(&scene->tree.node, lx, ly, &nx, &ny);
+    wlr_scene_node *node = inputNodeAt(lx, ly, &nx, &ny);
     if (surface)
         *surface = nullptr;
     if (!node)

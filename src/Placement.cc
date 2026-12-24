@@ -177,6 +177,9 @@ void placeWindow(Server &s, Window *w) {
         ++cascade;
     }
     w->move(best.x, best.y);
+    // a big window (as big as the area) cascaded: still all on the screen,
+    // its edges and buttons reachable
+    clampInto(w, area);
 }
 
 } // namespace fbwl

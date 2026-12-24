@@ -157,6 +157,11 @@ public:
     std::unique_ptr<Clipboard> clipboard;   // what was copied outlives its program
     std::unique_ptr<Tooltip> tooltip;       // the whole title of a cut off button or tab
     void refreshTooltipSoon();              // a title changed, buttons came or went: look again
+    // the topmost node at a point that takes input: not the drag icons (a
+    // program's drag icon is under the pointer; counted, the drag and its
+    // drop went to it instead of the window below: Firefox' tabs popped out
+    // as windows and Firefox waited for the drop forever)
+    wlr_scene_node *inputNodeAt(double lx, double ly, double *nx, double *ny) const;
 
     // --- the lock screen (ext-session-lock: swaylock and the like) ---------------
     // Starts session.lockCommand unless a lock screen already has the

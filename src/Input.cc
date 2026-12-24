@@ -87,7 +87,7 @@ bool toolbarOnTop(Server &s, double lx, double ly) {
     if (!s.toolbar || !s.toolbar->contains(lx, ly))
         return false;
     double nx, ny;
-    wlr_scene_node *node = wlr_scene_node_at(&s.scene->tree.node, lx, ly, &nx, &ny);
+    wlr_scene_node *node = s.inputNodeAt(lx, ly, &nx, &ny);
     NodeTag *t = tagFor(node);
     return t && t->kind == NodeTag::Toolbar;
 }
@@ -142,7 +142,7 @@ bool marginHit(Server &s, double lx, double ly, Hit &h) {
 Hit hitTest(Server &s, double lx, double ly) {
     Hit h;
     double nx, ny;
-    wlr_scene_node *node = wlr_scene_node_at(&s.scene->tree.node, lx, ly, &nx, &ny);
+    wlr_scene_node *node = s.inputNodeAt(lx, ly, &nx, &ny);
     if (!node) {
         marginHit(s, lx, ly, h);
         return h;
@@ -852,6 +852,21 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
                 return;
             }
         }
+        if (m_grab.passToClient && seat->drag) {
+            // the pressed program started drag and drop (Firefox moving a
+            // tab): the drag goes to what is under the pointer, entering
+            // each surface; only motion to the pressed one never showed the
+            // drag a destination, the drop was cancelled and Firefox waited
+            Hit h = hitTest(*this, cx, cy);
+            if (h.surface) {
+                if (seat->drag->focus != h.surface)
+                    wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
+                wlr_seat_pointer_notify_motion(seat, time, h.sx, h.sy);
+            } else if (seat->drag->focus) {
+                wlr_seat_pointer_notify_clear_focus(seat);
+            }
+            return;
+        }
         if (m_grab.passToClient && m_pointerFocusSurface) {
             // implicit grab: keep sending motion to the pressed surface (in
             // X11 pixels for X11 surfaces, which are shown at 1/xScale)
@@ -1542,20 +1557,18 @@ Server::TabDrop Server::tabDropAt(double cx, double cy) {
     Window *src = m_grab.win;
     if (!src)
         return d;
-    // the outline and the dragged tab are not what is under the pointer
+    // the outline and the marker are not what is under the pointer
     bool outline = m_outline && m_outline->node.enabled;
     bool marker = m_tabMarker && m_tabMarker->node.enabled;
     if (outline)
         wlr_scene_node_set_enabled(&m_outline->node, false);
     if (marker)
         wlr_scene_node_set_enabled(&m_tabMarker->node, false);
-    wlr_scene_node_set_enabled(&dragTree->node, false);
-    Hit h = hitTest(*this, cx, cy);
+    Hit h = hitTest(*this, cx, cy); // the dragged tab (dragTree) does not count there
     if (outline)
         wlr_scene_node_set_enabled(&m_outline->node, true);
     if (marker)
         wlr_scene_node_set_enabled(&m_tabMarker->node, true);
-    wlr_scene_node_set_enabled(&dragTree->node, true);
     bool titlebar_only = toLower(config.str("session.tabsAttachArea", "Window")) == "titlebar";
     bool on_title = h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label;
     // over a titlebar's tabs: the spot between them, by their middles
