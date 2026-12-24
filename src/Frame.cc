@@ -197,6 +197,10 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
     int bev = th.bevelWidth;
     size_t n = std::max<size_t>(1, m_win.clients.size());
     bool use_pixmap = m_win.server.config.scrBool("tabs.usePixmap", true);
+    // one tab and a MenuIcon button: the icon is there, not twice
+    if (n == 1 && std::any_of(buttons.begin(), buttons.end(),
+                              [](const ButtonPos &b) { return b.type == ButtonType::MenuIcon; }))
+        use_pixmap = false;
     for (size_t i = 0; i < tabs.size() && i < n; ++i) {
         TabPos &tp = tabs[i];
         bool active = i == m_win.activeIndex;
