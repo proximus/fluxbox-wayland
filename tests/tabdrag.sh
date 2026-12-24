@@ -1,0 +1,65 @@
+#!/bin/sh
+# tabdrag.sh - a tab dragged with StartTabbing (Control+drag on the
+# titlebar): the tab follows the pointer and an outline shows where it goes,
+# the window under the pointer (attached as a tab there) or, over the
+# desktop, where it will be a window of its own (the whole window moved if
+# it is its only tab); over its own window nowhere. Letting go does that.
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+B=${BUILD:-build}
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
+drag() { $H remote _tabdrag | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+gx() { wfield "$1" geom | cut -d, -f1; }
+gy() { wfield "$1" geom | cut -d, -f2; }
+# Control+drag from the titlebar of $1 to $2,$3 then $4,$5 (each held 0.8 s), let go there
+tabdrag() {
+    x=$(( $(gx "$1") + 40 )); y=$(( $(gy "$1") + 8 ))
+    I keydown Control+Control_L move $x $y down 1 move $((x + 20)) $((y + 20)) move $2 $3 wait 800 move $4 $5 wait 800 up 1 keyup Control+Control_L &
+    DR=$!
+}
+CFG=/tmp/fbwl-tabdragtest
+rm -rf $CFG; mkdir -p $CFG
+printf '[begin] (Test)\n[end]\n' > $CFG/menu
+printf 'session.menuFile: %s/menu\nsession.screen0.focusModel: ClickToFocus\n' $CFG > $CFG/init
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+. /tmp/fbwl-headless.env
+CSD_TITLE=one WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C1=$!
+sleep 0.5; $H remote "MoveTo 50 50" >/dev/null
+CSD_TITLE=two WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C2=$!
+sleep 0.5; $H remote "MoveTo 600 300" >/dev/null; sleep 0.3
+check "not dragging" "$($H remote _tabdrag)" none
+
+# one over two, then over the desktop; let go over the desktop
+tabdrag one $(( $(gx two) + 150 )) $(( $(gy two) + 100 )) 700 80
+sleep 0.5
+check "over another window: attach to it" "$(drag kind) $(drag target)" "attach two"
+check "the outline is that window" "$(drag outline)" "$(wfield two geom)"
+check "the dragged tab is shown" "$(drag ghost)" 1
+sleep 0.8
+check "over the desktop, its only tab: the window moves" "$(drag kind) $(drag outline | cut -d, -f1-2)" "move 700,80"
+wait $DR; sleep 0.3
+check "let go: the window is there" "$(gx one),$(gy one)" "700,80"
+check "the outline and the tab gone" "$($H remote _tabdrag)" none
+
+# over its own window: nowhere; let go over two: attached
+tabdrag one $(( $(gx one) + 100 )) $(( $(gy one) + 100 )) $(( $(gx two) + 150 )) $(( $(gy two) + 100 ))
+sleep 0.5
+check "over its own window: nowhere" "$(drag kind) $(drag outline)" "nowhere "
+wait $DR; sleep 0.3
+check "let go over two: a tab of it (the window shows the new tab)" "$(wfield one tabs)" 2
+
+# a tab dragged out of the window with both: over the desktop its own window, there
+tabdrag one 150 500 150 500
+sleep 0.5
+check "a tab over the desktop: detach" "$(drag kind) $(drag outline | cut -d, -f1-2)" "detach 150,500"
+wait $DR; sleep 0.3
+check "let go: two windows again" "$($H remote _windows | grep -c .)" 2
+
+kill $C1 $C2 2>/dev/null
+$H stop >/dev/null 2>&1; sleep 0.5
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+[ $fail -eq 0 ] && echo "all tab drag tests passed"
+exit $fail

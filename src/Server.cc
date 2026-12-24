@@ -213,6 +213,7 @@ Server::~Server() {
     if (m_tooltipIdle)
         wl_event_source_remove(m_tooltipIdle);
     tooltip.reset();    // its timer and scene node
+    m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
     logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)

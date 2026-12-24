@@ -39,6 +39,7 @@ class Unmanaged;
 class ScreenIdle;
 class Clipboard;
 class Tooltip;
+class SceneImage;
 class Tray;
 class Window;
 struct CmdContext;
@@ -313,9 +314,21 @@ public:
     void beginMove(Window *w);
     void beginResize(Window *w, uint32_t edges);
     void beginTabbing(Window *w, Client *c);
+    std::string describeTabDrag() const; // _tabdrag: where the dragged tab would go now
     void endGrab(bool cancel = false);
     void applyPendingResize(); // called before outputs render a frame
     void showResizeOutline(const wlr_box *frame); // nullptr hides it
+    // where a tab dragged with StartTabbing goes when let go at cx,cy: into
+    // another window, a window of its own at the pointer, the whole window
+    // moved there (its only tab), or nowhere (over its own window)
+    struct TabDrop {
+        enum Kind { None, Attach, Detach, Move } kind = None;
+        Window *target = nullptr;
+        wlr_box box{}; // the outline: the target window, or where the window will be
+    };
+    TabDrop tabDropAt(double cx, double cy);
+    void showTabDrag(double cx, double cy); // the tab under the pointer and the outline of where it goes
+    void hideTabDrag();
     void cursorFrameDone(const timespec *now); // an X11 cursor surface we show as a buffer
     // frame callbacks for surfaces of visible windows that are not shown
     // (outside the window or the screen); area: only windows on it, or all
@@ -410,6 +423,8 @@ private:
     void updateModeTrialMenu();
     wlr_scene_tree *m_outline = nullptr;
     wlr_scene_rect *m_outlineRects[4] = {};
+    std::unique_ptr<SceneImage> m_tabGhost; // the dragged tab, under the pointer (in dragTree)
+    TabDrop m_tabDrop;                      // what showTabDrag showed
     bool m_hiddenFramePending = false;
     std::vector<Window *> m_cycleList;
     std::vector<Window *> m_desktopShown;  // windows iconified by ShowDesktop

@@ -285,6 +285,11 @@ std::string Ipc::handle(const std::string &line) {
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
     }
+    if (cmd == "_tabdrag") {
+        // _tabdrag: while a tab is dragged (StartTabbing) where it would go,
+        // the outline shown, whether the dragged tab is shown
+        return s.describeTabDrag();
+    }
     if (cmd == "_tooltip") {
         // _tooltip: shown or not (pending: waiting for tooltipDelay), its text and place
         return s.tooltip ? s.tooltip->describe() : std::string("off\n");

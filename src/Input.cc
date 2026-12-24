@@ -20,6 +20,8 @@
 #include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Tooltip.hh"
+#include "Image.hh"
+#include "SceneImage.hh"
 #include "Window.hh"
 
 extern "C" {
@@ -808,6 +810,7 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     }
     case Grab::Tabbing:
         setCursorImage("dnd-move");
+        showTabDrag(cx, cy);
         return;
     case Grab::Pending: {
         double ddx = cx - m_grab.startX, ddy = cy - m_grab.startY;
@@ -998,21 +1001,26 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
             return;
         Window *src = m_grab.win;
         Client *c = m_grab.client;
+        bool ok = src && c && std::find(windows.begin(), windows.end(), src) != windows.end() && src->indexOf(c) >= 0;
+        TabDrop d = ok ? tabDropAt(cx, cy) : TabDrop{}; // what the outline showed
         endGrab(false);
-        if (!src || !c || std::find(windows.begin(), windows.end(), src) == windows.end() || src->indexOf(c) < 0)
+        if (!ok)
             return;
-        Hit h = hitTest(*this, cx, cy);
-        bool titlebar_only = toLower(config.str("session.tabsAttachArea", "Window")) == "titlebar";
-        if (h.win && h.win != src &&
-            (!titlebar_only || h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label)) {
-            h.win->attachClient(c, true);
-            focusWindow(h.win, true);
-        } else if (!h.win && src->clients.size() > 1) {
+        switch (d.kind) {
+        case TabDrop::Attach:
+            d.target->attachClient(c, true);
+            focusWindow(d.target, true);
+            break;
+        case TabDrop::Detach:
             src->detachClient(c);
             if (c->window)
-                c->window->move(static_cast<int>(cx), static_cast<int>(cy));
-        } else if (!h.win && src->clients.size() == 1) {
-            src->move(static_cast<int>(cx), static_cast<int>(cy));
+                c->window->move(d.box.x, d.box.y);
+            break;
+        case TabDrop::Move:
+            src->move(d.box.x, d.box.y);
+            break;
+        case TabDrop::None:
+            break;
         }
         return;
     }
@@ -1492,6 +1500,95 @@ void Server::beginTabbing(Window *w, Client *c) {
     wlr_seat_pointer_notify_clear_focus(seat);
     m_pointerFocusSurface = nullptr;
     setCursorImage("dnd-move");
+    // the dragged tab under the pointer: its label in the focused look,
+    // with its icon and title (the width of its tab, within 80..300)
+    const WindowTheme &th = theme.window;
+    int tw = 160, th_h = std::max(8, th.buttonSize());
+    int idx = w->indexOf(c);
+    if (idx >= 0 && idx < static_cast<int>(w->frame->tabs.size()))
+        tw = w->frame->tabs[idx].w;
+    tw = std::clamp(tw, 80, 300);
+    if (!m_tabGhost)
+        m_tabGhost = std::make_unique<SceneImage>(dragTree);
+    wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cursor->x), static_cast<int>(cursor->y));
+    std::string title = w->clients.size() > 1 ? c->displayTitle() : w->title();
+    double scale = renderScale;
+    m_tabGhost->draw(tw + 2, th_h + 2, scale, [&](cairo_t *cr) {
+        cairo_set_source_rgb(cr, th.focus.borderColor.rf(), th.focus.borderColor.gf(), th.focus.borderColor.bf());
+        cairo_paint(cr);
+        th.focus.label.render(cr, 1, 1, tw, th_h, scale);
+        int tx = 1, tww = tw;
+        int m = std::max(1, th_h / 8), side = th_h - 2 * m;
+        if (side >= 4 && config.scrBool("tabs.usePixmap", true))
+            if (cairo_surface_t *ic = c->icon(static_cast<int>(std::lround(side * scale)))) {
+                paintIcon(cr, ic, 1 + m, 1 + m, side);
+                tx += side + m;
+                tww -= side + m;
+            }
+        th.font.drawInBox(cr, title, tx, 1, tww, th_h, th.justify, th.focus.labelText, th.bevelWidth + 1);
+    });
+    m_tabGhost->setPosition(14, 14); // beside the pointer, not under it
+    m_tabGhost->setOpacity(0.85f);
+    m_tabGhost->setEnabled(true);
+    showTabDrag(cursor->x, cursor->y);
+}
+
+Server::TabDrop Server::tabDropAt(double cx, double cy) {
+    TabDrop d;
+    Window *src = m_grab.win;
+    if (!src)
+        return d;
+    // the outline and the dragged tab are not what is under the pointer
+    bool outline = m_outline && m_outline->node.enabled;
+    if (outline)
+        wlr_scene_node_set_enabled(&m_outline->node, false);
+    wlr_scene_node_set_enabled(&dragTree->node, false);
+    Hit h = hitTest(*this, cx, cy);
+    if (outline)
+        wlr_scene_node_set_enabled(&m_outline->node, true);
+    wlr_scene_node_set_enabled(&dragTree->node, true);
+    bool titlebar_only = toLower(config.str("session.tabsAttachArea", "Window")) == "titlebar";
+    if (h.win && h.win != src &&
+        (!titlebar_only || h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label)) {
+        d.kind = TabDrop::Attach;
+        d.target = h.win;
+        d.box = h.win->frameBox();
+    } else if (!h.win) {
+        d.kind = src->clients.size() > 1 ? TabDrop::Detach : TabDrop::Move;
+        d.box = {static_cast<int>(cx), static_cast<int>(cy), src->frameWidth(), src->frameHeight()};
+    }
+    return d;
+}
+
+void Server::showTabDrag(double cx, double cy) {
+    m_tabDrop = tabDropAt(cx, cy);
+    if (m_tabDrop.kind == TabDrop::None)
+        showResizeOutline(nullptr);
+    else
+        showResizeOutline(&m_tabDrop.box);
+}
+
+void Server::hideTabDrag() {
+    showResizeOutline(nullptr);
+    if (m_tabGhost)
+        m_tabGhost->setEnabled(false);
+    m_tabDrop = {};
+}
+
+std::string Server::describeTabDrag() const {
+    if (m_grab.mode != Grab::Tabbing)
+        return "none\n";
+    const char *k[] = {"nowhere", "attach", "detach", "move"};
+    std::string out = std::string("kind=") + k[m_tabDrop.kind];
+    if (m_tabDrop.target)
+        out += "\ttarget=" + m_tabDrop.target->title();
+    if (m_tabDrop.kind != TabDrop::None) {
+        const wlr_box &b = m_tabDrop.box;
+        out += "\toutline=" + std::to_string(b.x) + "," + std::to_string(b.y) + "," + std::to_string(b.width) + "x" +
+               std::to_string(b.height);
+    }
+    out += std::string("\tghost=") + (m_tabGhost && m_tabGhost->node()->enabled ? "1" : "0");
+    return out + "\n";
 }
 
 void Server::applyPendingResize() {
@@ -1555,6 +1652,8 @@ void Server::showResizeOutline(const wlr_box *fb) {
 
 void Server::endGrab(bool cancel) {
     applyPendingResize();
+    if (m_grab.mode == Grab::Tabbing)
+        hideTabDrag();
     if (m_grab.mode == Grab::Resize && m_grab.outline) {
         showResizeOutline(nullptr);
         Window *ow = m_grab.win;
