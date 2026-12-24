@@ -16,9 +16,9 @@ wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v="
 drag() { $H remote _tabdrag | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 gx() { wfield "$1" geom | cut -d, -f1; }
 gy() { wfield "$1" geom | cut -d, -f2; }
-# Control+drag from the titlebar of $1 to $2,$3 then $4,$5 (each held 0.8 s), let go there
+# Control+drag from the titlebar of $1 (GRAB pixels from its left, default 40) to $2,$3 then $4,$5 (each held 0.8 s), let go there
 tabdrag() {
-    x=$(( $(gx "$1") + 40 )); y=$(( $(gy "$1") + 8 ))
+    x=$(( $(gx "$1") + ${GRAB:-40} )); y=$(( $(gy "$1") + 8 ))
     I keydown Control+Control_L move $x $y down 1 move $((x + 20)) $((y + 20)) move $2 $3 wait 800 move $4 $5 wait 800 up 1 keyup Control+Control_L &
     DR=$!
 }
@@ -88,6 +88,25 @@ sleep 0.5
 check "over another window's tabs: attach there" "$(drag kind) $(drag pos)" "attach 1"
 wait $DR; sleep 0.3
 check "let go: between the first two" "$(tabs d)" "$T1|d|$T2|$T0"
+
+pkill -f "csd-client 120" 2>/dev/null; sleep 0.3
+
+# a window without decorations (like Steam) that gets a tab shows its
+# titlebar (the tabs are in it); alone again it has none
+CSD_TITLE=nodeco WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & sleep 0.5
+$H remote "MacroCmd {MoveTo 100 100} {SetDecor NONE}" >/dev/null; sleep 0.3
+H0=$(wfield nodeco geom | cut -dx -f2)
+CSD_TITLE=term WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & sleep 0.5
+$H remote "MoveTo 600 300" >/dev/null; sleep 0.3
+tabdrag term 200 200 200 200
+wait $DR; sleep 0.3
+H1=$(wfield term geom | cut -dx -f2)
+check "no decorations, a tab dropped in: a titlebar with both" "$(wfield term tabs) $([ "$H1" -gt "$H0" ] && echo higher)" "2 higher"
+check "the tabs: the other one reachable" "$(tabs term | tr '|' '\n' | sort | tr '\n' ' ')" "nodeco term "
+GRAB=200 tabdrag term 700 120 700 120 # its second tab (term)
+wait $DR; sleep 0.3
+check "alone again: no titlebar" "$(wfield nodeco geom | cut -dx -f2)" "$H0"
+check "the tab out of it: decorated as it wants" "$([ "$(wfield term geom | cut -dx -f2)" -gt "$H0" ] && echo decorated)" decorated
 
 pkill -f "csd-client 120" 2>/dev/null
 $H stop >/dev/null 2>&1; sleep 0.5

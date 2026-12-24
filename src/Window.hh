@@ -138,7 +138,9 @@ public:
 
     std::string title() const;
     cairo_surface_t *icon(int px) const; // the active client's (Client::icon)
-    bool hasTitlebar() const { return (deco & DECO_TITLEBAR) && !fullscreen; }
+    // with more than one tab always (the tabs are in it; a program without
+    // decorations, Steam, would hide the others)
+    bool hasTitlebar() const { return ((deco & DECO_TITLEBAR) || clients.size() > 1) && !fullscreen; }
     bool hasHandle() const { return (deco & DECO_HANDLE) && !fullscreen && !shaded; }
     bool hasBorder() const { return (deco & DECO_BORDER) && !fullscreen; }
     bool isTransient() const;

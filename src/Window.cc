@@ -118,7 +118,8 @@ void Window::removeClient(Client *c) {
     if (static_cast<size_t>(idx) < activeIndex || activeIndex >= clients.size())
         activeIndex = activeIndex > 0 ? activeIndex - 1 : 0;
     showActiveClient();
-    frame->layout();
+    applyGeometry(); // one tab left: maybe no titlebar any more
+    configureClients();
     if (focusedState)
         server.focusWindow(this);
     server.notifyWindowChanged(this);
@@ -137,14 +138,16 @@ void Window::detachClient(Client *c) {
     if (activeIndex >= clients.size())
         activeIndex = clients.size() - 1;
     showActiveClient();
-    frame->layout();
+    applyGeometry(); // one tab left: maybe no titlebar any more
+    configureClients();
 
     Window *nw = new Window(server, nullptr);
     nw->w = w;
     nw->h = h;
     nw->workspace = workspace;
     nw->layer = layer;
-    nw->deco = deco;
+    // as the program wants it (Steam: none; a terminal out of Steam's window: ours)
+    nw->deco = c->wantsDecorations() ? (deco ? deco : DECO_NORMAL) : DECO_NONE;
     nw->attachClient(c, true);
     nw->x = ox;
     nw->y = oy;
