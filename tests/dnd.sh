@@ -2,7 +2,8 @@
 # dnd.sh - drag and drop within a window whose drag icon is under the
 # pointer (as Firefox moves its tabs): the drag and its drop go to the
 # window, not to the drag icon (counted, Firefox' tabs popped out as
-# windows and Firefox waited for the drop forever); the drag ends.
+# windows and Firefox waited for the drop forever); the drag ends. A window
+# that makes itself bigger after it is shown stays on the screen.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -28,7 +29,24 @@ check "it enters the window, not its own drag icon" "$(grep '^enter' $CFG/out | 
 check "dropped on the window" "$(grep -c '^drop$' $CFG/out)" 1
 check "the drag ends (finished)" "$(grep -c '^finished' $CFG/out)" 1
 check "the window still answers" "$($H remote _ping)" pong
-kill $D $KB 2>/dev/null
+kill $D 2>/dev/null; wait $D 2>/dev/null
+
+# a window that makes itself bigger after it is shown (Firefox' window for a
+# dragged out tab): still on the screen, shrunk to it if larger
+W=$($H remote _outputs | head -1 | cut -f2 | cut -d, -f3 | cut -dx -f1)
+CSD_TITLE=grow CSD_GROW=700x400 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 10 0 & G=$!
+sleep 0.3; $H remote "MoveTo $((W - 400)) 100" >/dev/null; sleep 0.8
+g=$($H remote _windows | awk -F'\t' '/title=grow/ { for (i=1;i<=NF;i++) if (index($i,"geom=")==1) print substr($i,6) }')
+gx=$(echo "$g" | cut -d, -f1); gw=$(echo "$g" | cut -d, -f3 | cut -dx -f1)
+check "grown on its own: still all on the screen" "$([ $((gx + gw)) -le "$W" ] && echo yes || echo "no ($g)")" yes
+check "at its new size" "$gw" 702
+kill $G 2>/dev/null
+CSD_TITLE=huge CSD_GROW=3000x3000 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 10 0 & G=$!
+sleep 0.3; $H remote "MoveTo 50 50" >/dev/null; sleep 0.8
+g=$($H remote _windows | awk -F'\t' '/title=huge/ { for (i=1;i<=NF;i++) if (index($i,"geom=")==1) print substr($i,6) }')
+gw=$(echo "$g" | cut -d, -f3 | cut -dx -f1)
+check "larger than the screen: shrunk to it" "$([ "$gw" -le "$W" ] && echo yes || echo "no ($g)")" yes
+kill $G $KB 2>/dev/null
 $H stop >/dev/null 2>&1; sleep 0.5
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all dnd tests passed"

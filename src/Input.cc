@@ -289,6 +289,19 @@ void Server::initInput() {
     m_startDrag.connect(&seat->events.start_drag, [this](void *d) {
         auto *drag = static_cast<wlr_drag *>(d);
         if (drag->icon) {
+            // in the scene while the drag goes on; afterwards the surface is
+            // outside it (see the new_surface watch in Server::init)
+            struct IconWatch {
+                Server *s;
+                wlr_surface *surface;
+                Listener destroy;
+            };
+            auto *iw = new IconWatch{this, drag->icon->surface, {}};
+            m_dragIconSurfaces.insert(iw->surface);
+            iw->destroy.connect(&drag->icon->events.destroy, [iw](void *) {
+                iw->s->m_dragIconSurfaces.erase(iw->surface);
+                delete iw;
+            });
             wlr_scene_tree *t = wlr_scene_drag_icon_create(dragTree, drag->icon);
             drag->icon->data = t;
             wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cursor->x),

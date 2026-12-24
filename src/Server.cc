@@ -419,6 +419,26 @@ bool Server::init(const Options &o) {
         auto *w = new Watch{this, static_cast<wlr_surface *>(d), {}, {}};
         w->commit.connect(&w->surface->events.commit, [w](void *) {
             Server *s = w->server;
+            // A surface that is not in the scene at all: without a role yet
+            // (Firefox draws its restored windows' content into one before
+            // it makes it a subsurface) or the icon of a drag that ended
+            // (Firefox draws its drag icon once more after a drop on
+            // itself). wlroots signals the explicit sync release of a
+            // buffer only for surfaces in the scene, so Firefox' renderer
+            // waited for it forever on NVIDIA: signal it when the buffer is
+            // released, like the scene; and call it back (below).
+            wlr_surface *surf = w->surface;
+            bool outside = !surf->role || (surf->role->name && !strcmp(surf->role->name, "wl_data_device-icon") &&
+                                           !s->m_dragIconSurfaces.count(surf));
+            if (outside) {
+                s->m_outsideSurfaces.insert(surf);
+                if ((surf->current.committed & WLR_SURFACE_STATE_BUFFER) && surf->buffer && surf->buffer->source &&
+                    surf->buffer->source->n_locks > 0)
+                    if (auto *st = wlr_linux_drm_syncobj_v1_get_surface_state(surf))
+                        wlr_linux_drm_syncobj_v1_state_signal_release_with_buffer(st, surf->buffer->source);
+            } else {
+                s->m_outsideSurfaces.erase(surf);
+            }
             if (wl_list_empty(&w->surface->current.frame_callback_list) || !wl_list_empty(&w->surface->current_outputs))
                 return;
             // at the refresh rate, like a shown surface
@@ -440,7 +460,11 @@ bool Server::init(const Options &o) {
             int ms = mhz > 0 ? std::max(1, 1000000 / mhz) : 16;
             wl_event_source_timer_update(s->m_hiddenFrameTimer, ms);
         });
-        w->destroy.connect(&w->surface->events.destroy, [w](void *) { delete w; });
+        w->destroy.connect(&w->surface->events.destroy, [w](void *) {
+            w->server->m_outsideSurfaces.erase(w->surface);
+            w->server->m_dragIconSurfaces.erase(w->surface);
+            delete w;
+        });
     });
     wlr_subcompositor_create(display);
     wlr_data_device_manager_create(display);
@@ -2146,6 +2170,10 @@ void Server::hiddenSurfacesFrameDone(const wlr_box *area, const timespec *now) {
             continue;
         hiddenBuffersFrameDone(&w->contentTree->node, now);
     }
+    // surfaces not in the scene (no role yet, a drag icon after the drag)
+    if (!area)
+        for (wlr_surface *surf : m_outsideSurfaces)
+            wlr_surface_send_frame_done(surf, now);
 }
 
 // Like wlr_scene_node_for_each_buffer, but a surface cut off completely by

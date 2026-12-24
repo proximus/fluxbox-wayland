@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct xkb_compose_table;
@@ -413,6 +414,8 @@ private:
     uint32_t m_keyInBinding = 0;           // the key press being handled by a binding now
     uint32_t m_lastKeyPressMs = 0;         // for noFocusWhileTypingDelay
     uint32_t m_lastBellMs = 0;             // session.bellCommand, not more often than every 200 ms
+    std::unordered_set<wlr_surface *> m_dragIconSurfaces; // icons of drags going on (in the scene)
+    std::unordered_set<wlr_surface *> m_outsideSurfaces;  // committed surfaces not in the scene
     bool m_bellRung = false;
     bool m_typed = false;                  // a key was pressed at all
     Client *m_activatedClient = nullptr;   // last client told it is activated

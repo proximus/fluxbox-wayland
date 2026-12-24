@@ -11,6 +11,12 @@
 // it is visible (idle-inhibit, like a video player).
 //
 // CSD_TITLE sets its title (default "csd"); SIGUSR1 changes it to CSD_TITLE2.
+// CSD_GROW=WxH: 0.5 s after it is shown it makes itself that big (as Firefox'
+// window for a dragged out tab does).
+//
+// With "roleless" it also has a surface without a role (as Firefox has for a
+// moment for a restored window's content) that keeps committing a buffer and
+// asking for frame callbacks; it prints "roleless frames: N" at the end.
 //
 // With "helper" it also has a small subsurface at -200,-200, outside its
 // window, that keeps asking for frame callbacks (like Firefox; its drawing
@@ -82,6 +88,23 @@ static struct wl_buffer *solid(int w, int h, uint32_t color) {
     return solid_format(w, h, color, WL_SHM_FORMAT_XRGB8888);
 }
 
+static struct wl_surface *roleless;
+static long roleless_frames;
+static void roleless_frame(void *data, struct wl_callback *cb, uint32_t t);
+static const struct wl_callback_listener roleless_frame_listener = {roleless_frame};
+static void roleless_draw(void) {
+    struct wl_callback *cb = wl_surface_frame(roleless);
+    wl_callback_add_listener(cb, &roleless_frame_listener, NULL);
+    wl_surface_attach(roleless, solid(16, 16, 0xff0000ff), 0, 0);
+    wl_surface_damage(roleless, 0, 0, 16, 16);
+    wl_surface_commit(roleless);
+}
+static void roleless_frame(void *data, struct wl_callback *cb, uint32_t t) {
+    wl_callback_destroy(cb);
+    ++roleless_frames;
+    roleless_draw();
+}
+
 static void helper_frame(void *data, struct wl_callback *cb, uint32_t t);
 static const struct wl_callback_listener helper_frame_listener = {helper_frame};
 static void helper_draw(void) {
@@ -142,6 +165,7 @@ int main(int argc, char **argv) {
     if (argc > 2)
         margin = atoi(argv[2]);
     int with_helper = argc > 3 && !strcmp(argv[3], "helper");
+    int with_roleless = argc > 3 && !strcmp(argv[3], "roleless");
     int with_inhibit = argc > 3 && !strcmp(argv[3], "inhibit");
     int with_icon = argc > 3 && !strcmp(argv[3], "icon");
     const char *icon_name = argc > 4 && !strcmp(argv[3], "iconname") ? argv[4] : NULL;
@@ -180,6 +204,10 @@ int main(int argc, char **argv) {
         xdg_toplevel_icon_manager_v1_set_icon(icon_manager, top, icon);
         xdg_toplevel_icon_v1_destroy(icon);
     }
+    if (with_roleless) {
+        roleless = wl_compositor_create_surface(compositor);
+        roleless_draw();
+    }
     if (with_helper && subcompositor) {
         helper = wl_compositor_create_surface(compositor);
         struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor, helper, surface);
@@ -200,11 +228,22 @@ int main(int argc, char **argv) {
             wl_display_flush(dpy);
         }
         clock_gettime(CLOCK_MONOTONIC, &t);
+        static int grown;
+        if (!grown && getenv("CSD_GROW") && (t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9 > 0.5) {
+            grown = 1;
+            sscanf(getenv("CSD_GROW"), "%dx%d", &want_w, &want_h);
+            draw();
+            wl_display_flush(dpy);
+        }
         if ((t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9 > seconds)
             break;
     }
     if (with_helper) {
         printf("helper frames: %ld\n", helper_frames);
+        fflush(stdout);
+    }
+    if (with_roleless) {
+        printf("roleless frames: %ld\n", roleless_frames);
         fflush(stdout);
     }
     return 0;

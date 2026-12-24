@@ -331,11 +331,35 @@ void Window::clientCommitted(Client *c) {
         nx = resizeAnchorX - (frame->left + cw + frame->right);
     if (resizeEdges & WLR_EDGE_TOP)
         ny = resizeAnchorY - (frame->top + ch + frame->bottom);
+    // a program that grows on its own (Firefox' window for a dragged out
+    // tab is placed small and then takes the size of the one it came from)
+    // stays on the screen if it was on it: its edges and buttons in reach;
+    // larger than the area it is asked to shrink to it
+    bool shrink = false;
+    int fitW = cw, fitH = ch;
+    if (!resizing && !isMaximized() && !maxH && !maxV) {
+        Output *o = server.outputForWindow(this);
+        wlr_box a = o ? server.usableArea(o) : wlr_box{};
+        int ofw = frameWidth(), ofh = frameHeight();
+        int fw = frame->left + cw + frame->right, fh = frame->top + ch + frame->bottom;
+        bool was_inside = a.width > 0 && x >= a.x && y >= a.y && x + ofw <= a.x + a.width && y + ofh <= a.y + a.height;
+        if (was_inside && (x + fw > a.x + a.width || y + fh > a.y + a.height)) {
+            nx = std::clamp(nx, a.x, std::max(a.x, a.x + a.width - fw));
+            ny = std::clamp(ny, a.y, std::max(a.y, a.y + a.height - fh));
+            if (fw > a.width || fh > a.height) {
+                shrink = true;
+                fitW = std::max(1, std::min(cw, a.width - frame->left - frame->right));
+                fitH = std::max(1, std::min(ch, a.height - frame->top - frame->bottom));
+            }
+        }
+    }
     x = nx;
     y = ny;
     w = cw;
     h = ch;
     applyGeometry();
+    if (shrink)
+        resizeClient(fitW, fitH);
     // other tabs follow the active client
     wlr_box cb = contentBox();
     for (Client *o : clients)

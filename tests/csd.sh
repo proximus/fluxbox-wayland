@@ -73,5 +73,12 @@ $H remote "MoveTo 0 0" >/dev/null; wait $HP
 N=$(sed -n 's/^helper frames: //p' /tmp/fbwl-csd-helper.out)
 check "a hidden helper surface still gets frame callbacks (got ${N:-0} in 3 s)" \
       "$([ "${N:-0}" -ge 30 ] && echo yes || echo no)" yes
+# a surface without a role (Firefox draws a restored window's content into
+# one before it gives it a role, and waited for it): frame callbacks too
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 roleless > /tmp/fbwl-csd-roleless.out & RP=$!
+wait $RP
+N=$(sed -n 's/^roleless frames: //p' /tmp/fbwl-csd-roleless.out)
+check "a surface without a role gets frame callbacks (got ${N:-0} in 3 s)" \
+      "$([ "${N:-0}" -ge 30 ] && echo yes || echo no)" yes
 $H stop
 exit $fail
