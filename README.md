@@ -152,6 +152,7 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
 | `session.screen0.toolbar.dimAfter` / `dimLevel` | `0` / `25` | seconds without the pointer over the toolbar until it dims, and its brightness then in percent (see OLED monitors) |
 | `session.lockCommand` | `swaylock -f` | the lock screen; `session.screen0.lockAfter` (minutes, `0` never) and `session.lockBeforeSleep` (`true`) say when (see Lock screen) |
+| `session.screen0.menu.maxWidth` | `512` | the widest a menu column gets, in pixels; longer items (window titles) end in "…"; `0`: no limit |
 | `session.bellCommand` | | a command run when a Wayland program rings the bell (foot, GTK), e.g. `paplay /usr/share/sounds/freedesktop/stereo/bell.oga`; at most every 200 ms. The window, if not focused, also wants attention |
 | `session.clipboard.keep` / `primary` / `maxSize` | `true` / `false` / `32` | keep a copy of what was copied for after its program quits, also of the middle click selection, up to so many MiB per type (see Clipboard) |
 | `session.keyboard.layout` / `variant` / `model` / `options` | the system's | the XKB keyboard layout, e.g. `se`, `nodeadkeys`, `pc105`, `ctrl:nocaps,compose:ralt` (see Keyboard and mouse) |

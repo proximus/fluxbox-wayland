@@ -1,7 +1,7 @@
 #!/bin/sh
 # winlist.sh - the window lists (the workspace menu's workspaces, ClientMenu)
 # have an item for each tab, not only each window's active one; choosing one
-# shows that tab.
+# shows that tab. Menus are at most session.screen0.menu.maxWidth wide.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -18,6 +18,18 @@ $H remote "Attach (class=csd)" >/dev/null; sleep 0.3
 check "one window with three tabs" "$($H remote _windows | grep -c 'tabs=3')" 1
 ws1=$($H remote _menutree | sed -n '/^  Workspace 1\//,/^  [^ ]/p' | sed -n 's/^    //p' | grep -v '^--' | sort | tr '\n' ' ')
 check "workspace 1 in the menu: each tab" "$ws1" "firefox gentoo terminal "
+# a long title: the menu no wider than session.screen0.menu.maxWidth (512)
+LONG=$(printf 'a very long page title %.0s' 1 2 3 4 5 6 7 8 9 10)
+CSD_TITLE="$LONG" WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & sleep 0.5
+$H remote "ClientMenu" >/dev/null 2>&1; sleep 0.4
+mw=$($H remote _menuwidth)
+check "a long title: the menu at most 512 pixels wide" "$([ "$mw" -le 520 ] 2>/dev/null && echo yes || echo "no ($mw)")" yes
+$H remote HideMenus >/dev/null
+printf 'session.screen0.menu.maxWidth: 0\n' > $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.3
+$H remote "ClientMenu" >/dev/null 2>&1; sleep 0.4
+check "maxWidth 0: as wide as the title" "$([ "$($H remote _menuwidth)" -gt 600 ] && echo yes || echo no)" yes
+$H remote HideMenus >/dev/null
 kill $(jobs -p) 2>/dev/null
 $H stop >/dev/null 2>&1; sleep 0.5
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0

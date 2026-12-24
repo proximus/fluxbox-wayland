@@ -88,6 +88,11 @@ void Menu::layout() {
     m_colW = std::max(text_w + 2 * pad + 2 * t.bevelWidth, 60);
     if (showTitle)
         m_colW = std::max(m_colW, t.titleText.font.textWidth(title) + 4 * t.bevelWidth + 2 * m_itemH);
+    // session.screen0.menu.maxWidth (pixels, 0: none): longer items (a
+    // window list with Firefox' page titles) end in "..."
+    int max_w = server.config.scrInt("menu.maxWidth", 512);
+    if (max_w > 0)
+        m_colW = std::min(m_colW, std::max(max_w, 60));
 
     // split into columns if taller than the output
     Output *o = server.outputAt(x, y);

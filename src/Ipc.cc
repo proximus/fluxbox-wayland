@@ -377,6 +377,11 @@ std::string Ipc::handle(const std::string &line) {
         Menu *m = s.openMenu();
         return m ? "open" : "closed";
     }
+    if (cmd == "_menuwidth") {
+        // _menuwidth: the open menu's width in pixels, borders included
+        Menu *m = s.openMenu();
+        return m ? std::to_string(m->width) : "closed";
+    }
     if (!s.config.scrBool("allowRemoteActions", false) && !getenv("FBWL_ALLOW_REMOTE")) {
         // fluxbox requires allowRemoteActions for fluxbox-remote; queries above are harmless
         return "error: session.screen0.allowRemoteActions is false";
