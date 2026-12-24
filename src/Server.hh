@@ -322,9 +322,11 @@ public:
     // another window, a window of its own at the pointer, the whole window
     // moved there (its only tab), or nowhere (over its own window)
     struct TabDrop {
-        enum Kind { None, Attach, Detach, Move } kind = None;
+        enum Kind { None, Attach, Detach, Move, Reorder } kind = None;
         Window *target = nullptr;
         wlr_box box{}; // the outline: the target window, or where the window will be
+        int pos = -1;  // Attach/Reorder over a titlebar: before that tab (-1: last)
+        wlr_box marker{}; // the spot between the tabs, when pos >= 0
     };
     TabDrop tabDropAt(double cx, double cy);
     void showTabDrag(double cx, double cy); // the tab under the pointer and the outline of where it goes
@@ -424,6 +426,7 @@ private:
     wlr_scene_tree *m_outline = nullptr;
     wlr_scene_rect *m_outlineRects[4] = {};
     std::unique_ptr<SceneImage> m_tabGhost; // the dragged tab, under the pointer (in dragTree)
+    wlr_scene_rect *m_tabMarker = nullptr;  // where between the tabs it goes
     TabDrop m_tabDrop;                      // what showTabDrag showed
     bool m_hiddenFramePending = false;
     std::vector<Window *> m_cycleList;

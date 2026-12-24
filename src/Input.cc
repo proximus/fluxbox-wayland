@@ -1008,8 +1008,12 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
             return;
         switch (d.kind) {
         case TabDrop::Attach:
-            d.target->attachClient(c, true);
+            d.target->attachClient(c, true, d.pos);
             focusWindow(d.target, true);
+            break;
+        case TabDrop::Reorder:
+            src->moveClientTo(c, d.pos);
+            src->activateClient(c);
             break;
         case TabDrop::Detach:
             src->detachClient(c);
@@ -1540,19 +1544,54 @@ Server::TabDrop Server::tabDropAt(double cx, double cy) {
         return d;
     // the outline and the dragged tab are not what is under the pointer
     bool outline = m_outline && m_outline->node.enabled;
+    bool marker = m_tabMarker && m_tabMarker->node.enabled;
     if (outline)
         wlr_scene_node_set_enabled(&m_outline->node, false);
+    if (marker)
+        wlr_scene_node_set_enabled(&m_tabMarker->node, false);
     wlr_scene_node_set_enabled(&dragTree->node, false);
     Hit h = hitTest(*this, cx, cy);
     if (outline)
         wlr_scene_node_set_enabled(&m_outline->node, true);
+    if (marker)
+        wlr_scene_node_set_enabled(&m_tabMarker->node, true);
     wlr_scene_node_set_enabled(&dragTree->node, true);
     bool titlebar_only = toLower(config.str("session.tabsAttachArea", "Window")) == "titlebar";
-    if (h.win && h.win != src &&
-        (!titlebar_only || h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label)) {
+    bool on_title = h.frame.part == FramePart::Titlebar || h.frame.part == FramePart::Label;
+    // over a titlebar's tabs: the spot between them, by their middles
+    auto spot = [&](Window *w) {
+        const Frame &f = *w->frame;
+        int n = static_cast<int>(f.tabs.size());
+        if (n == 0)
+            return;
+        double lx = cx - w->x - f.borderWidth;
+        int pos = n;
+        for (int i = 0; i < n; ++i)
+            if (lx < f.tabs[i].x + f.tabs[i].w / 2.0) {
+                pos = i;
+                break;
+            }
+        int mx = pos < n ? f.tabs[pos].x : f.tabs[n - 1].x + f.tabs[n - 1].w;
+        int bev = theme.window.bevelWidth;
+        d.pos = pos;
+        d.marker = {w->x + f.borderWidth + mx - 2, w->y + f.borderWidth + bev, 4, std::max(4, f.buttonSize)};
+    };
+    if (h.win && h.win != src && (!titlebar_only || on_title)) {
         d.kind = TabDrop::Attach;
         d.target = h.win;
         d.box = h.win->frameBox();
+        if (on_title)
+            spot(h.win);
+    } else if (h.win == src && on_title && src->clients.size() > 1 && m_grab.client) {
+        // along its own tabs: moved there, unless that is where it is
+        spot(src);
+        int cur = src->indexOf(m_grab.client);
+        if (d.pos >= 0 && d.pos != cur && d.pos != cur + 1) {
+            d.kind = TabDrop::Reorder;
+            d.target = src;
+        } else {
+            d.pos = -1;
+        }
     } else if (!h.win) {
         d.kind = src->clients.size() > 1 ? TabDrop::Detach : TabDrop::Move;
         d.box = {static_cast<int>(cx), static_cast<int>(cy), src->frameWidth(), src->frameHeight()};
@@ -1562,14 +1601,28 @@ Server::TabDrop Server::tabDropAt(double cx, double cy) {
 
 void Server::showTabDrag(double cx, double cy) {
     m_tabDrop = tabDropAt(cx, cy);
-    if (m_tabDrop.kind == TabDrop::None)
+    if (m_tabDrop.kind == TabDrop::None || m_tabDrop.kind == TabDrop::Reorder)
         showResizeOutline(nullptr);
     else
         showResizeOutline(&m_tabDrop.box);
+    if (!m_tabMarker) {
+        const float white[4] = {0.95f, 0.95f, 0.95f, 0.95f};
+        m_tabMarker = wlr_scene_rect_create(menuTree, 4, 4, white);
+    }
+    bool marker = m_tabDrop.pos >= 0 && m_tabDrop.kind != TabDrop::None;
+    wlr_scene_node_set_enabled(&m_tabMarker->node, marker);
+    if (marker) {
+        const wlr_box &b = m_tabDrop.marker;
+        wlr_scene_rect_set_size(m_tabMarker, b.width, b.height);
+        wlr_scene_node_set_position(&m_tabMarker->node, b.x, b.y);
+        wlr_scene_node_raise_to_top(&m_tabMarker->node);
+    }
 }
 
 void Server::hideTabDrag() {
     showResizeOutline(nullptr);
+    if (m_tabMarker)
+        wlr_scene_node_set_enabled(&m_tabMarker->node, false);
     if (m_tabGhost)
         m_tabGhost->setEnabled(false);
     m_tabDrop = {};
@@ -1578,11 +1631,13 @@ void Server::hideTabDrag() {
 std::string Server::describeTabDrag() const {
     if (m_grab.mode != Grab::Tabbing)
         return "none\n";
-    const char *k[] = {"nowhere", "attach", "detach", "move"};
+    const char *k[] = {"nowhere", "attach", "detach", "move", "reorder"};
     std::string out = std::string("kind=") + k[m_tabDrop.kind];
     if (m_tabDrop.target)
         out += "\ttarget=" + m_tabDrop.target->title();
-    if (m_tabDrop.kind != TabDrop::None) {
+    if (m_tabDrop.pos >= 0 && m_tabDrop.kind != TabDrop::None)
+        out += "\tpos=" + std::to_string(m_tabDrop.pos);
+    if (m_tabDrop.kind != TabDrop::None && m_tabDrop.kind != TabDrop::Reorder) {
         const wlr_box &b = m_tabDrop.box;
         out += "\toutline=" + std::to_string(b.x) + "," + std::to_string(b.y) + "," + std::to_string(b.width) + "x" +
                std::to_string(b.height);

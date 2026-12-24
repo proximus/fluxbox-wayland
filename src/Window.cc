@@ -82,15 +82,20 @@ int Window::indexOf(const Client *c) const {
     return -1;
 }
 
-void Window::attachClient(Client *c, bool activate) {
+void Window::attachClient(Client *c, bool activate, int pos) {
     if (c->window && c->window != this)
         c->window->removeClient(c); // may delete the old window
     c->window = this;
     if (c->tree)
         wlr_scene_node_reparent(&c->tree->node, contentTree);
-    clients.push_back(c);
+    Client *act = active();
+    if (pos < 0 || pos > static_cast<int>(clients.size()))
+        pos = static_cast<int>(clients.size());
+    clients.insert(clients.begin() + pos, c);
+    if (act)
+        activeIndex = static_cast<size_t>(indexOf(act));
     if (activate || clients.size() == 1)
-        activeIndex = clients.size() - 1;
+        activeIndex = static_cast<size_t>(pos);
     showActiveClient();
     applyGeometry();
     configureClients();
@@ -173,6 +178,22 @@ void Window::nextTab(int delta) {
         return;
     int n = static_cast<int>(clients.size());
     activateTab(((static_cast<int>(activeIndex) + delta) % n + n) % n);
+}
+
+void Window::moveClientTo(Client *c, int pos) {
+    int i = indexOf(c);
+    int n = static_cast<int>(clients.size());
+    if (i < 0 || n < 2)
+        return;
+    Client *act = active();
+    clients.erase(clients.begin() + i);
+    if (pos > i)
+        --pos;
+    pos = std::clamp(pos, 0, n - 1);
+    clients.insert(clients.begin() + pos, c);
+    activeIndex = static_cast<size_t>(indexOf(act));
+    frame->layout();
+    server.notifyWindowChanged(this);
 }
 
 void Window::moveTab(int delta) {

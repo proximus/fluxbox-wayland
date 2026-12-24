@@ -133,7 +133,11 @@ std::string Ipc::handle(const std::string &line) {
               << "\tclient=" << w->w << "x" << w->h << "\tkind=" << (c && c->kind() == Client::Kind::Xwayland ? "x11" : "wayland")
               << "\tapp=" << (c ? c->appId() : "") << "\ttitle=" << w->title()
               << "\ticon=" << (c ? c->iconSource() : "none") << "\turgent=" << w->urgent
-              << "\tflash=" << w->flashOn() << "\tprotect=" << focusProtectionName(w->focusProtection) << "\n";
+              << "\tflash=" << w->flashOn() << "\tprotect=" << focusProtectionName(w->focusProtection)
+              << "\ttabtitles=";
+            for (size_t i = 0; i < w->clients.size(); ++i)
+                o << (i ? "|" : "") << w->clients[i]->displayTitle();
+            o << "\n";
         }
         return o.str();
     }

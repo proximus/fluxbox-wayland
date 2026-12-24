@@ -3,7 +3,9 @@
 # titlebar): the tab follows the pointer and an outline shows where it goes,
 # the window under the pointer (attached as a tab there) or, over the
 # desktop, where it will be a window of its own (the whole window moved if
-# it is its only tab); over its own window nowhere. Letting go does that.
+# it is its only tab); over its own window nowhere. Over a titlebar's tabs a
+# marker shows the spot between them: along its own tabs it moves there,
+# into another window it goes in there. Letting go does that.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -58,7 +60,36 @@ check "a tab over the desktop: detach" "$(drag kind) $(drag outline | cut -d, -f
 wait $DR; sleep 0.3
 check "let go: two windows again" "$($H remote _windows | grep -c .)" 2
 
-kill $C1 $C2 2>/dev/null
+kill $C1 $C2 2>/dev/null; wait $C1 $C2 2>/dev/null; sleep 0.3
+
+# along its own tabs: moved there, a marker between the tabs shows where
+tabs() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,"tabtitles=")==1) v=substr($i,11) } if (ok) print v}'; }
+for t in a b c; do CSD_TITLE=$t WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & sleep 0.4; done
+$H remote "Attach (class=csd)" >/dev/null; sleep 0.3
+$H remote "MoveTo 100 100" >/dev/null; sleep 0.3
+ACT=$($H remote _windows | awk -F'\t' '{ for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }' | head -1)
+ORDER=$(tabs "$ACT")
+check "three tabs" "$(echo "$ORDER" | tr '|' '\n' | grep -c .)" 3
+T0=$(echo "$ORDER" | cut -d'|' -f1); T1=$(echo "$ORDER" | cut -d'|' -f2); T2=$(echo "$ORDER" | cut -d'|' -f3)
+x=$(gx "$ACT"); y=$(gy "$ACT")
+I keydown Control+Control_L move $((x + 40)) $((y + 8)) down 1 move $((x + 44)) $((y + 9)) wait 600 move $((x + 225)) $((y + 8)) wait 800 up 1 keyup Control+Control_L & DR=$!
+sleep 0.4
+check "beside itself: nowhere" "$(drag kind)" nowhere
+sleep 0.7
+check "at the end of its own tabs: reorder there" "$(drag kind) $(drag pos)" "reorder 3"
+wait $DR; sleep 0.3
+check "let go: the first tab is last" "$(tabs "$T0")" "$T1|$T2|$T0"
+check "and it is the active one" "$($H remote _windows | grep -c "title=$T0")" 1
+# another window between the first two tabs
+CSD_TITLE=d WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & sleep 0.5
+$H remote "MoveTo 600 400" >/dev/null; sleep 0.3
+tabdrag d $((x + 95)) $((y + 8)) $((x + 95)) $((y + 8))
+sleep 0.5
+check "over another window's tabs: attach there" "$(drag kind) $(drag pos)" "attach 1"
+wait $DR; sleep 0.3
+check "let go: between the first two" "$(tabs d)" "$T1|d|$T2|$T0"
+
+pkill -f "csd-client 120" 2>/dev/null
 $H stop >/dev/null 2>&1; sleep 0.5
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab drag tests passed"

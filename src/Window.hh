@@ -57,7 +57,8 @@ public:
     std::vector<Client *> clients;
     size_t activeIndex = 0;
     Client *active() const { return clients.empty() ? nullptr : clients[activeIndex]; }
-    void attachClient(Client *c, bool activate = false);
+    void attachClient(Client *c, bool activate = false, int pos = -1); // pos: before that tab, -1 last
+    void moveClientTo(Client *c, int pos); // its tab before tab pos (clients.size(): last)
     void detachClient(Client *c);   // client moves to a new window of its own
     void removeClient(Client *c);   // client is gone (unmapped/destroyed)
     void activateClient(Client *c);
