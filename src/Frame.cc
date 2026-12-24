@@ -248,19 +248,9 @@ void Frame::drawButton(cairo_t *cr, ButtonType t, int x, int y, int s, double sc
     else
         ft.button.render(cr, x, y, s, s, scale);
 
-    // the menu button: the style's menu icon or the menu symbol, the icons
-    // are in the tabs (fluxbox shows the window's icon there, so the active
-    // tab's was there twice); with tabs.usePixmap false the window's icon
-    bool tab_icons = m_win.server.config.scrBool("tabs.usePixmap", true);
-    if (t == ButtonType::MenuIcon && !tab_icons) {
-        int m = std::max(1, s / 8);
-        int side = s - 2 * m;
-        if (side >= 4)
-            if (cairo_surface_t *ic = m_win.icon(static_cast<int>(std::lround(side * scale)))) {
-                paintIcon(cr, ic, x + m, y + m, side);
-                return;
-            }
-    }
+    // the menu button: always the style's menu icon or the menu symbol; the
+    // window's icons are in the tabs (tabs.usePixmap). fluxbox shows the
+    // window's icon there, so the active tab's was there twice.
 
     // pixmap buttons from the style take precedence
     std::string pm;

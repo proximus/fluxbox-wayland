@@ -4,7 +4,7 @@
 # also when it changes), from Wayland clients (xdg-toplevel-icon: images or
 # an icon name), else from the icon theme by the app's desktop entry;
 # iconbar.usePixmap and tabs.usePixmap switch them off; a MenuIcon button
-# shows the menu symbol, the window's icon only without tab icons.
+# shows the menu symbol.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -130,7 +130,7 @@ check "a MenuIcon button" "$([ -n "$MB" ] && echo yes)" yes
 L=$(win fbwl-test-app)
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
 check "usePixmap false: no icon in the iconbar" "$2" 0
-check "the icon in the MenuIcon button, not in the tab" "$(some $3) $(($1 - $3))" "yes 0"
+check "usePixmap false: no icon in the titlebar, the menu symbol in the button" "$1 $3" "0 0"
 # tabs.usePixmap true with a MenuIcon button: the icon in the tab, the button
 # the menu symbol (not the icon twice)
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: true\nsession.screen0.titlebar.left: MenuIcon\n' > $CFG/init-wayland
@@ -156,7 +156,7 @@ $H remote Reconfigure >/dev/null; sleep 1
 # the client menu shows it too (clientMenu.usePixmap)
 $H remote ClientMenu >/dev/null; sleep 0.5
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
-check "the icon in the client menu" "$(some $(($1 + $2 - $3)))" yes
+check "the icon in the client menu" "$(some $(($1 + $2)))" yes
 $H remote HideMenus >/dev/null
 kill $XP 2>/dev/null; wait $XP 2>/dev/null
 fi
