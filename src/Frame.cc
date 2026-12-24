@@ -197,10 +197,6 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
     int bev = th.bevelWidth;
     size_t n = std::max<size_t>(1, m_win.clients.size());
     bool use_pixmap = m_win.server.config.scrBool("tabs.usePixmap", true);
-    // one tab and a MenuIcon button: the icon is there, not twice
-    if (n == 1 && std::any_of(buttons.begin(), buttons.end(),
-                              [](const ButtonPos &b) { return b.type == ButtonType::MenuIcon; }))
-        use_pixmap = false;
     for (size_t i = 0; i < tabs.size() && i < n; ++i) {
         TabPos &tp = tabs[i];
         bool active = i == m_win.activeIndex;
@@ -252,10 +248,10 @@ void Frame::drawButton(cairo_t *cr, ButtonType t, int x, int y, int s, double sc
     else
         ft.button.render(cr, x, y, s, s, scale);
 
-    // the window's icon in the menu button (like fluxbox), else the style's;
-    // not when its tabs show their icons (several tabs): the active one's
-    // would be there twice, the menu symbol instead
-    bool tab_icons = m_win.clients.size() > 1 && m_win.server.config.scrBool("tabs.usePixmap", true);
+    // the menu button: the style's menu icon or the menu symbol, the icons
+    // are in the tabs (fluxbox shows the window's icon there, so the active
+    // tab's was there twice); with tabs.usePixmap false the window's icon
+    bool tab_icons = m_win.server.config.scrBool("tabs.usePixmap", true);
     if (t == ButtonType::MenuIcon && !tab_icons) {
         int m = std::max(1, s / 8);
         int side = s - 2 * m;
