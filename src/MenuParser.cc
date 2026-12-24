@@ -629,15 +629,33 @@ std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path) {
     return m;
 }
 
-// a window's icon for its menu item (clientMenu.usePixmap, default on)
-static void setWindowIcon(MenuItem &it, Server &s, Window *w) {
-    if (!s.config.scrBool("clientMenu.usePixmap", true))
-        return;
-    it.iconImage = [&s, w](int px) -> cairo_surface_t * {
-        if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
-            return nullptr;
-        return w->icon(px);
-    };
+// a window's tabs, an item each (its title and icon; the active tab of the
+// focused window marked; icons with clientMenu.usePixmap): choosing one
+// shows that tab and focuses the window
+static void addTabItems(Menu &menu, Window *w, bool mark) {
+    Server &s = menu.server;
+    for (Client *c : w->clients) {
+        auto alive = [w, c](Server &srv) {
+            return std::find(srv.windows.begin(), srv.windows.end(), w) != srv.windows.end() && w->indexOf(c) >= 0;
+        };
+        std::string title = w->clients.size() > 1 ? c->displayTitle() : w->title();
+        auto &it = menu.addAction(title, [w, c, alive](Server &srv, CmdContext &) {
+            if (!alive(srv))
+                return;
+            w->activateClient(c);
+            if (w->minimized)
+                w->deiconify(true);
+            else {
+                if (!w->onWorkspace(srv.currentWorkspace))
+                    srv.setWorkspace(w->workspace);
+                srv.focusWindow(w, true);
+            }
+        });
+        if (mark)
+            it.selected = [&s, w, c, alive] { return alive(s) && s.focused == w && w->active() == c; };
+        if (s.config.scrBool("clientMenu.usePixmap", true))
+            it.iconImage = [&s, c, alive](int px) -> cairo_surface_t * { return alive(s) ? c->icon(px) : nullptr; };
+    }
 }
 
 std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
@@ -648,10 +666,7 @@ std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
         icons->populate = [](Menu &im) {
             for (Window *w : im.server.windows)
                 if (w->minimized)
-                    setWindowIcon(im.addAction(w->title(), [w](Server &s, CmdContext &) {
-                        if (std::find(s.windows.begin(), s.windows.end(), w) != s.windows.end())
-                            w->deiconify(true);
-                    }), im.server, w);
+                    addTabItems(im, w, false);
             if (im.items.empty())
                 im.addNop("(none)");
         };
@@ -664,17 +679,7 @@ std::unique_ptr<Menu> buildWorkspaceMenu(Server &s) {
                 for (Window *w : s.windows) {
                     if (w->workspace != i && !w->sticky)
                         continue;
-                    auto &it = wm.addAction(w->title(), [w](Server &s, CmdContext &) {
-                        if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
-                            return;
-                        if (w->minimized)
-                            w->deiconify(true);
-                        else {
-                            s.setWorkspace(w->workspace);
-                            s.focusWindow(w, true);
-                        }
-                    });
-                    setWindowIcon(it, s, w);
+                    addTabItems(wm, w, false);
                 }
                 if (wm.items.empty())
                     wm.addNop("(empty)");
@@ -699,19 +704,7 @@ std::unique_ptr<Menu> buildClientMenu(Server &s, const std::string &pattern) {
         for (Window *w : menu.server.windows) {
             if (!p.empty() && !p.matches(w))
                 continue;
-            auto &it = menu.addAction(w->title(), [w](Server &s, CmdContext &) {
-                if (std::find(s.windows.begin(), s.windows.end(), w) == s.windows.end())
-                    return;
-                if (w->minimized)
-                    w->deiconify(true);
-                else {
-                    if (!w->onWorkspace(s.currentWorkspace))
-                        s.setWorkspace(w->workspace);
-                    s.focusWindow(w, true);
-                }
-            });
-            it.selected = [&s = menu.server, w] { return s.focused == w; };
-            setWindowIcon(it, menu.server, w);
+            addTabItems(menu, w, true);
         }
         if (menu.items.empty())
             menu.addNop("(none)");
