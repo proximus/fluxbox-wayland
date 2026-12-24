@@ -3,8 +3,8 @@
 # titlebar button and in the client menu: from X11 clients (_NET_WM_ICON,
 # also when it changes), from Wayland clients (xdg-toplevel-icon: images or
 # an icon name), else from the icon theme by the app's desktop entry;
-# iconbar.usePixmap and tabs.usePixmap switch them off; with a MenuIcon
-# button a window with one tab shows its icon only there.
+# iconbar.usePixmap and tabs.usePixmap switch them off; a MenuIcon button
+# shows the menu symbol, the window's icon only without tab icons.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -131,11 +131,12 @@ L=$(win fbwl-test-app)
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
 check "usePixmap false: no icon in the iconbar" "$2" 0
 check "the icon in the MenuIcon button, not in the tab" "$(some $3) $(($1 - $3))" "yes 0"
-# tabs.usePixmap true with a MenuIcon button: one tab shows the icon only there
+# tabs.usePixmap true with a MenuIcon button: the icon in the tab, the button
+# the menu symbol (not the icon twice)
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: true\nsession.screen0.titlebar.left: MenuIcon\n' > $CFG/init-wayland
 $H remote Reconfigure >/dev/null; sleep 1
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
-check "tabs.usePixmap and MenuIcon, one tab: the icon once, in the button" "$(some $3) $(($1 - $3))" "yes 0"
+check "tabs.usePixmap and MenuIcon: the icon in the tab, the menu symbol in the button" "$(some $(($1 - $3))) $3" "yes 0"
 # with a second tab the tabs show the icons and the button the menu symbol
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 20 0 iconname fbwl-test-icon >/dev/null & T2=$!
 sleep 0.8; $H remote "Attach (title=.*)" >/dev/null; sleep 0.5
