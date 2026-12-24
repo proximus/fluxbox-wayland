@@ -38,6 +38,11 @@ struct WindowTheme {
     int titleHeight = 0;
     int bevelWidth = 1;
     int handleWidth = 4;
+    // the line between two tabs in the titlebar (window.tab.border.width,
+    // window.tab.border.color; without a colour the window's border colour)
+    int tabBorderWidth = 1;
+    bool tabBorderColorSet = false;
+    Color tabBorderColor = Color::rgb(0, 0, 0);
     bool roundTopLeft = false, roundTopRight = false, roundBottomLeft = false, roundBottomRight = false;
     int effectiveTitleHeight() const;
     int buttonSize() const { return effectiveTitleHeight() - 2 * bevelWidth; }

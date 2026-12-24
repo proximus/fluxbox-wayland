@@ -288,6 +288,10 @@ void Theme::apply() {
     w.titleHeight = L.integer({"window.title.height"}, 0, 0, 200);
     w.bevelWidth = L.integer({"window.bevelWidth", "bevelWidth"}, 1, 0, 20);
     w.handleWidth = L.integer({"window.handleWidth", "handleWidth"}, 4, 0, 50);
+    w.tabBorderWidth = L.integer({"window.tab.border.width"}, 1, 0, 20);
+    w.tabBorderColorSet = L.get({"window.tab.border.color"}).has_value();
+    if (w.tabBorderColorSet)
+        w.tabBorderColor = L.color({"window.tab.border.color"}, black);
     if (auto rc = L.get({"window.roundCorners"})) {
         std::string l = toLower(*rc);
         w.roundTopLeft = l.find("topleft") != std::string::npos;

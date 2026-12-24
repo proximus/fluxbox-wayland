@@ -23,6 +23,7 @@
 #include "Theme.hh"
 
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <cstdlib>
 #include <string>
@@ -370,6 +371,29 @@ static void testIconTheme() {
     CHECK(isSymbolicIcon("/x/audio-volume-high-symbolic.svg") && !isSymbolicIcon("/x/net.png"));
     if (system(("rm -rf " + b).c_str()) != 0) {
     }
+}
+
+static void testTabBorder() {
+    // window.tab.border.width/color: the line between tabs in the titlebar
+    std::string path = "/tmp/fbwl-test-tabborder.style";
+    {
+        std::ofstream f(path);
+        f << "window.tab.border.width: 3\nwindow.tab.border.color: #ff0000\n";
+    }
+    Theme t;
+    CHECK(t.load(path));
+    CHECK_EQ(t.window.tabBorderWidth, 3);
+    CHECK(t.window.tabBorderColorSet);
+    CHECK_EQ(int(t.window.tabBorderColor.r), 255);
+    {
+        std::ofstream f(path);
+        f << "window.borderWidth: 1\n";
+    }
+    Theme d;
+    CHECK(d.load(path));
+    CHECK_EQ(d.window.tabBorderWidth, 1); // without a colour the window's border colour
+    CHECK(!d.window.tabBorderColorSet);
+    std::remove(path.c_str());
 }
 
 static void testFocusProtection() {
@@ -976,6 +1000,7 @@ int main() {
     testResizeDirection();
     testKeyboardConfig();
     testOutputModes();
+    testTabBorder();
     testFocusProtection();
     testClipboardPolicy();
     testIdlePolicy();

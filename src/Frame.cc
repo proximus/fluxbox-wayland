@@ -234,6 +234,17 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
         tp.cut = !th.font.fitsIn(text, text_w, pad);
         tp.text = text;
     }
+    // a line between the tabs (styles like Operation draw the labels
+    // parentrelative: the tabs had no visible limits)
+    if (n > 1 && th.tabBorderWidth > 0) {
+        const WindowFocusTheme &ft = f ? th.focus : th.unfocus;
+        const Color &lc = th.tabBorderColorSet ? th.tabBorderColor : ft.borderColor;
+        cairo_set_source_rgba(cr, lc.rf(), lc.gf(), lc.bf(), lc.af());
+        int lw = th.tabBorderWidth;
+        for (size_t i = 1; i < tabs.size() && i < n; ++i)
+            cairo_rectangle(cr, tabs[i].x - lw / 2, bev, lw, buttonSize);
+        cairo_fill(cr);
+    }
 
     for (size_t i = 0; i < buttons.size(); ++i)
         drawButton(cr, buttons[i].type, buttons[i].x, bev, buttonSize, scale,
