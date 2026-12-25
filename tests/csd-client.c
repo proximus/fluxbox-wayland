@@ -47,6 +47,8 @@ static struct xdg_surface *xsurface;
 static int margin = 20, want_w = 300, want_h = 200;
 static int drawn_w = -1, drawn_h = -1;
 static double redraw_at; // CSD_DELAY: when the new size is drawn (0: none waiting)
+static struct xdg_surface *delayed_xs;
+static uint32_t delayed_serial; // CSD_DELAY: the configure answered when the new size is drawn
 static double now_s(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -154,12 +156,24 @@ static void draw(void) {
 }
 
 static void xs_configure(void *data, struct xdg_surface *s, uint32_t serial) {
-    xdg_surface_ack_configure(s, serial);
     const char *delay = getenv("CSD_DELAY");
     if (delay && drawn_w >= 0 && (want_w != drawn_w || want_h != drawn_h)) {
-        redraw_at = now_s() + atoi(delay) / 1000.0;
+        // a slow program: the configure is answered (acknowledged) only with
+        // the picture at the new size; first a picture at the old size, as
+        // programs draw when they are shown again
+        if (redraw_at == 0)
+            redraw_at = now_s() + atoi(delay) / 1000.0;
+        delayed_xs = s;
+        delayed_serial = serial;
+        int sw = want_w, sh = want_h;
+        want_w = drawn_w;
+        want_h = drawn_h;
+        draw();
+        want_w = sw;
+        want_h = sh;
         return;
     }
+    xdg_surface_ack_configure(s, serial);
     drawn_w = want_w;
     drawn_h = want_h;
     draw();
@@ -245,6 +259,9 @@ int main(int argc, char **argv) {
         clock_gettime(CLOCK_MONOTONIC, &t);
         if (redraw_at > 0 && now_s() >= redraw_at) {
             redraw_at = 0;
+            if (delayed_xs)
+                xdg_surface_ack_configure(delayed_xs, delayed_serial);
+            delayed_xs = NULL;
             drawn_w = want_w;
             drawn_h = want_h;
             draw();

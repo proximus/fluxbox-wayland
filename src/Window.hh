@@ -51,8 +51,11 @@ public:
     uint32_t m_shownAtMs = 0; // when it was mapped (a parent named soon after places it again)
     wl_event_source *m_flashTimer = nullptr;
     // a tab that joined is shown once it has drawn at the window's size:
-    // until then (at most 500 ms) the tab active before covers it (the
+    // until then (or 1.5 s, a client that never answers) the tab active before covers it (the
     // window's background showed for a moment: a blue flash)
+    struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } m_pendingGeom;
+    wl_event_source *m_pendingTimer = nullptr;
+    void applyPendingGeom();
     Client *m_cover = nullptr;
     wl_event_source *m_coverTimer = nullptr;
     void coverWith(Client *prev);
@@ -82,6 +85,10 @@ public:
     wlr_box frameBox() const { return {x, y, frameWidth(), frameHeight()}; }
     wlr_box contentBox() const;
     void moveResize(int nx, int ny, int nw, int nh);
+    // the same once a Wayland client has drawn at the new size (at most
+    // 500 ms): the frame does not show its background around the old picture
+    // meanwhile (maximizing flashed the window's background)
+    void moveResizeWhenDrawn(int nx, int ny, int nw, int nh);
     void move(int nx, int ny) { moveResize(nx, ny, w, h); }
     void resizeClient(int nw, int nh) { moveResize(x, y, nw, nh); }
     void moveResizeFrame(int fx, int fy, int fw, int fh); // outer frame geometry

@@ -81,6 +81,9 @@ public:
     // its window got the focus after wanting attention (X11: drop _NET_WM_STATE_DEMANDS_ATTENTION)
     virtual void attentionNoticed() {}
     virtual bool wantsAttention() const { return false; } // X11: urgent when it is shown
+    // sizes it was sent (configures) that it has not answered yet: its
+    // pictures until then are old ones (Wayland; X11 clients do not choose)
+    virtual bool configurePending() const { return false; }
     virtual bool isSplash() const { return false; }
     virtual bool isDock() const { return false; }
     // an X11 dock app (starts withdrawn, like gkrellm -w): for the slit

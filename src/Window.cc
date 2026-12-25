@@ -61,6 +61,8 @@ Window::Window(Server &s, Client *first) : server(s) {
 Window::~Window() {
     if (m_flashTimer)
         wl_event_source_remove(m_flashTimer);
+    if (m_pendingTimer)
+        wl_event_source_remove(m_pendingTimer);
     if (m_coverTimer)
         wl_event_source_remove(m_coverTimer);
     m_cover = nullptr;
@@ -168,16 +170,18 @@ void Window::detachClient(Client *c) {
 }
 
 void Window::coverWith(Client *prev) {
-    if (!prev || !prev->tree || prev == active())
-        return;
-    m_cover = prev;
+    if (!m_cover) { // a cover going on stays: it is the tab last shown at the window's size
+        if (!prev || !prev->tree || prev == active())
+            return;
+        m_cover = prev;
+    }
     showActiveClient();
     if (!m_coverTimer)
         m_coverTimer = wl_event_loop_add_timer(server.loop, [](void *d) {
             static_cast<Window *>(d)->endCover();
             return 0;
         }, this);
-    wl_event_source_timer_update(m_coverTimer, 500);
+    wl_event_source_timer_update(m_coverTimer, 1500); // a client that never answers
 }
 
 void Window::endCover() {
@@ -186,15 +190,33 @@ void Window::endCover() {
     m_cover = nullptr;
     if (m_coverTimer)
         wl_event_source_timer_update(m_coverTimer, 0);
-    showActiveClient(); // hides the other tabs again
+    showActiveClient(); // the other tabs hidden, the active one back in the window
 }
 
 void Window::activateClient(Client *c) {
     int idx = indexOf(c);
     if (idx < 0)
         return;
+    Client *prev = active();
     activeIndex = static_cast<size_t>(idx);
-    showActiveClient();
+    // a tab that has not drawn at the window's size yet (it was hidden when
+    // the window was resized or maximized) is covered until it has
+    // (clientCommitted) by the tab last shown at that size: the one before,
+    // or the one covering already (hovering on across the tabs)
+    bool stale = c->width() != w || c->height() != h;
+    if (m_cover && (c == m_cover || !stale)) {
+        endCover(); // back on the covering tab, or one at the window's size
+    } else if (stale) {
+        configureClients();
+        if (m_cover)
+            showActiveClient(); // the same cover goes on
+        else if (prev && prev != c)
+            coverWith(prev);
+        else
+            showActiveClient();
+    } else {
+        showActiveClient();
+    }
     frame->render();
     if (focusedState)
         server.focusWindow(this);
@@ -244,18 +266,27 @@ void Window::moveTab(int delta) {
 }
 
 void Window::showActiveClient() {
-    for (size_t i = 0; i < clients.size(); ++i) {
-        Client *c = clients[i];
-        bool on = i == activeIndex;
+    Client *act = active();
+    for (Client *c : clients) {
+        bool on = c == act;
         c->setVisible(on);
-        if (c->tree)
+        if (c->tree) {
             wlr_scene_node_set_enabled(&c->tree->node, on);
+            int dx, dy;
+            c->contentOffset(dx, dy);
+            wlr_scene_node_set_position(&c->tree->node, dx, dy);
+        }
     }
-    // a tab that joined and has not drawn at the window's size yet: the one
-    // before stays on top of it (coverWith)
-    if (m_cover && m_cover != active() && m_cover->tree) {
+    // the active tab has not drawn at the window's size yet: the tab shown
+    // before stays instead (coverWith). The active one's picture is out of
+    // sight, it may be larger than the window (an old maximized size showed
+    // past the window's edges), and still enabled (frame callbacks for
+    // surfaces outside the outputs: it goes on drawing).
+    if (m_cover && m_cover != act && m_cover->tree) {
         wlr_scene_node_set_enabled(&m_cover->tree->node, true);
         wlr_scene_node_raise_to_top(&m_cover->tree->node);
+        if (act && act->tree)
+            wlr_scene_node_set_position(&act->tree->node, -100000, -100000);
     }
 }
 
@@ -314,6 +345,11 @@ void Window::applyGeometry() {
 }
 
 void Window::moveResize(int nx, int ny, int nw, int nh) {
+    // a geometry set now (the user moved or resized it) replaces one waiting
+    // for its client's picture (maximized a moment ago)
+    m_pendingGeom.on = false;
+    if (m_pendingTimer)
+        wl_event_source_timer_update(m_pendingTimer, 0);
     bool size_changed = nw != w || nh != h;
     x = nx;
     y = ny;
@@ -322,6 +358,37 @@ void Window::moveResize(int nx, int ny, int nw, int nh) {
     applyGeometry();
     configureClients();
     if (size_changed && server.foreignToplevels)
+        server.foreignToplevels->update(this);
+}
+
+void Window::moveResizeWhenDrawn(int nx, int ny, int nw, int nh) {
+    Client *c = active();
+    nw = std::max(1, nw);
+    nh = std::max(1, nh);
+    if (!c || c->kind() == Client::Kind::Xwayland || (nw == w && nh == h)) {
+        m_pendingGeom.on = false;
+        moveResize(nx, ny, nw, nh);
+        return;
+    }
+    m_pendingGeom = {true, nx, ny, nw, nh};
+    // the clients' position is the content's, as in configureClients
+    for (Client *o : clients)
+        o->configure(nx + frame->left, ny + frame->top, nw, nh);
+    if (!m_pendingTimer)
+        m_pendingTimer = wl_event_loop_add_timer(server.loop, [](void *d) {
+            static_cast<Window *>(d)->applyPendingGeom();
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_pendingTimer, 500);
+}
+
+void Window::applyPendingGeom() {
+    if (!m_pendingGeom.on)
+        return;
+    auto g = m_pendingGeom;
+    moveResize(g.x, g.y, g.w, g.h); // clears m_pendingGeom
+    frame->render();
+    if (server.foreignToplevels)
         server.foreignToplevels->update(this);
 }
 
@@ -335,12 +402,32 @@ void Window::center(const wlr_box &a) {
     move(a.x + (a.width - frameWidth()) / 2, a.y + (a.height - frameHeight()) / 2);
 }
 
+// A client drew a new picture. The window's size is ours (all its tabs are
+// configured to it); a Wayland client may choose another, which the window
+// then takes. Only the active tab counts, and only once it has answered
+// every size it was sent: until then its picture is an old one (a tab that
+// was hidden while the window was resized or maximized, or a frame drawn
+// before it saw the latest configure) and taking its size undid ours (a
+// resized maximized window of tabs became maximized again when they were
+// hovered). While the user resizes, the frame follows its pictures.
 void Window::clientCommitted(Client *c) {
     if (c != active())
-        return;
-    if (m_cover && c->width() == w && c->height() == h)
-        endCover(); // it has drawn at the window's size
+        return; // a hidden tab: its sizes never count
     int cw = c->width(), ch = c->height();
+    // a tab that became active (or joined) and has not drawn at the window's
+    // size yet is covered by the one before until it has (coverWith)
+    if (m_cover) {
+        if ((cw != w || ch != h) && c->configurePending())
+            return; // still an old picture
+        endCover(); // at the window's size, or its answer is a size of its own
+    }
+    // a size we asked for (maximizing): the frame changes once the client
+    // has drawn at it, or answered it with a size of its own
+    if (m_pendingGeom.on) {
+        if ((cw != m_pendingGeom.w || ch != m_pendingGeom.h) && c->configurePending())
+            return;
+        applyPendingGeom();
+    }
     int dx, dy;
     c->contentOffset(dx, dy);
     if (c->tree)
@@ -365,6 +452,9 @@ void Window::clientCommitted(Client *c) {
     bool resizing = server.isMovingOrResizing(this) || (resizeEdges && server.nowMsec() - resizeEndMs < 1000);
     if (!resizing)
         resizeEdges = 0;
+    // an old picture (sizes sent it has not answered): not the size it wants
+    if (!resizing && c->configurePending())
+        return;
     int nx = x, ny = y;
     if (resizeEdges & WLR_EDGE_LEFT)
         nx = resizeAnchorX - (frame->left + cw + frame->right);
@@ -583,7 +673,7 @@ void Window::setMaximized(bool nh, bool nv) {
             edges |= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
         c->setTiled(edges);
     }
-    moveResize(nx, ny, nw, nhh);
+    moveResizeWhenDrawn(nx, ny, nw, nhh);
     frame->render(); // maximize button picture
     server.notifyWindowChanged(this);
 }
