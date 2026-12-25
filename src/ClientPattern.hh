@@ -19,7 +19,9 @@ public:
     bool parse(const std::string &text);
 
     // Matches against the window (and optionally a specific client of it).
-    bool matches(const Window *w, const Client *c = nullptr) const;
+    // anyWorkspace: the workspace terms do not count (a window that wants
+    // attention on another workspace still has its iconbar button)
+    bool matches(const Window *w, const Client *c = nullptr, bool anyWorkspace = false) const;
     bool matchesClient(const Server &s, const Client *c) const; // before a window exists
     bool empty() const { return m_terms.empty(); }
     const std::string &text() const { return m_text; }

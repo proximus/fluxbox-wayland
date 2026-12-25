@@ -44,6 +44,10 @@ public:
     // the iconbar button under the pointer if its label is cut off: what it is and all of it
     bool tooltipAt(double lx, double ly, const void *&key, std::string &text) const;
     std::string describeIconbar() const;          // for the _iconbar query
+    // windows on other workspaces that want attention (the workspace name
+    // flashes, their iconbar buttons show on every workspace)
+    std::vector<Window *> attentionElsewhere() const;
+    bool workspaceFlashOn() const; // the workspace name in the focused look now
     Tray::Item *trayItemAt(double lx, double ly) const; // system tray icon under the pointer
     std::string describeTrayIcons() const;               // for the _trayicons query
 
@@ -80,6 +84,7 @@ private:
     void layoutTools();
     void render();
     std::vector<IconEntry> iconEntries() const; // in iconbar order
+    std::string attentionText() const;          // the workspace name's tooltip
     std::string iconLabel(const IconEntry &e) const;
     std::vector<Tray::Item *> trayItems() const; // visible, in systray.pinLeft/pinRight order
     int toolAt(double lx) const;

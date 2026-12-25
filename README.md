@@ -457,7 +457,10 @@ focused program (xdg-activation: a link clicked in a terminal opens Firefox
 in front); without one, and for a program's bell (xdg-system-bell), its
 window wants attention like an X11 urgent window: its titlebar and iconbar
 button flash (`session.screen0.demandsAttentionTimeout`) until it gets the
-focus. Focus protection (`[FocusProtection]`, `SetFocusProtection`) and
+focus. A window on another workspace (Firefox there when the link is
+clicked) wants attention instead of taking you there: its iconbar button
+shows on every workspace (a click goes there) and the workspace name
+flashes, its tooltip naming the window. Focus protection (`[FocusProtection]`, `SetFocusProtection`) and
 `noFocusWhileTypingDelay` work as in fluxbox, for X11 and Wayland programs.
 
 Changing the style from the menu writes `session.styleFile` to `init` like

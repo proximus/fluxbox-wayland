@@ -177,11 +177,14 @@ std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
     for (Window *w : order) {
         if (w->iconHidden || w->layer == Layer::Desktop || w->clients.empty())
             continue;
+        // wants attention on another workspace: its button shows here too
+        // (a click goes there), whatever workspace the iconbar mode wants
+        bool elsewhere = w->urgent && !w->onWorkspace(m_server.currentWorkspace);
         if (m_iconGroups) {
             Client *c = w->active();
             if (c && c->skipTaskbar())
                 continue;
-            if (!m_iconPattern.empty() && !m_iconPattern.matches(w))
+            if (!m_iconPattern.empty() && !m_iconPattern.matches(w, nullptr, elsewhere))
                 continue;
             out.push_back({w, c});
             continue;
@@ -196,13 +199,38 @@ std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
         for (Client *c : cs) {
             if (c->skipTaskbar())
                 continue;
-            if (!m_iconPattern.empty() && !m_iconPattern.matches(w, c))
+            if (!m_iconPattern.empty() && !m_iconPattern.matches(w, c, elsewhere))
                 continue;
             out.push_back({w, c});
         }
     }
     // a window's buttons in the order of its tabs (they were sorted by when
     // each client was made: a tab dragged out and back was last)
+    return out;
+}
+
+std::vector<Window *> Toolbar::attentionElsewhere() const {
+    std::vector<Window *> out;
+    for (Window *w : m_server.windows)
+        if (w->urgent && !w->clients.empty() && !w->onWorkspace(m_server.currentWorkspace))
+            out.push_back(w);
+    return out;
+}
+
+// in step with the first such window's flashing (its button)
+bool Toolbar::workspaceFlashOn() const {
+    auto ws = attentionElsewhere();
+    return !ws.empty() && ws.front()->flashOn();
+}
+
+// "Firefox (workspace 2), ..."
+std::string Toolbar::attentionText() const {
+    std::string out;
+    for (Window *w : attentionElsewhere()) {
+        if (!out.empty())
+            out += ", ";
+        out += w->title() + " (" + m_server.workspaceName(w->workspace) + ")";
+    }
     return out;
 }
 
@@ -406,12 +434,16 @@ void Toolbar::render() {
                 cairo_fill(cr);
                 break;
             }
-            case ToolType::WorkspaceName:
-                t.workspace.render(cr, tx, ty, tool.w, inner_h, scale);
-                t.workspaceText.font.drawInBox(cr, m_server.workspaceName(m_server.currentWorkspace), tx, ty,
-                                               tool.w, inner_h, t.workspaceText.justify, t.workspaceText.color,
-                                               bev + 2);
+            case ToolType::WorkspaceName: {
+                // a window on another workspace wants attention: flashes
+                // like its iconbar button (the focused button's look)
+                bool flash = workspaceFlashOn();
+                (flash ? t.iconFocused : t.workspace).render(cr, tx, ty, tool.w, inner_h, scale);
+                const TextStyle &ts = flash ? t.iconFocusedText : t.workspaceText;
+                ts.font.drawInBox(cr, m_server.workspaceName(m_server.currentWorkspace), tx, ty, tool.w, inner_h,
+                                  t.workspaceText.justify, ts.color, bev + 2);
                 break;
+            }
             case ToolType::SystemTray: {
                 if (!m_server.tray)
                     break;
@@ -702,6 +734,15 @@ bool Toolbar::tooltipAt(double lx, double ly, const void *&key, std::string &tex
         return false;
     int bw = m_server.theme.toolbar.borderWidth;
     double x = lx - m_x - bw;
+    // the workspace name while windows elsewhere want attention: which
+    int ti = toolAt(lx);
+    if (ti >= 0 && m_tools[ti].type == ToolType::WorkspaceName) {
+        text = attentionText();
+        if (text.empty())
+            return false;
+        key = &m_tools[ti];
+        return true;
+    }
     for (const Icon &ic : m_icons)
         if (x >= ic.x && x < ic.x + ic.w) {
             if (!ic.cut)

@@ -2,7 +2,8 @@
 # urgency.sh - windows that want attention flash their titlebar and iconbar
 # button (session.screen0.demandsAttentionTimeout) until they get the focus:
 # an activation without a trusted token, a program's bell, X11's urgency
-# hint; (urgent=yes) patterns match them. session.bellCommand runs on a bell. Focus protection ([FocusProtection]
+# hint; (urgent=yes) patterns match them. On another workspace: no jump
+# there, its button shows on every workspace and the workspace name flashes. session.bellCommand runs on a bell. Focus protection ([FocusProtection]
 # in the apps file, SetFocusProtection: Deny, Refuse, Lock, Gain) and
 # noFocusWhileTypingDelay keep the focus where it is.
 cd "$(dirname "$0")/.."
@@ -13,6 +14,7 @@ A() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY exec ./$B/tests
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
+wsf() { $H remote _workspace | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 # click the middle of the window with that title
 clickwin() {
@@ -40,7 +42,7 @@ cat > $CFG/apps <<'APPS'
   [FocusProtection] {Gain}
 [end]
 APPS
-printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.appsFile: %s/apps\nsession.screen0.focusModel: ClickToFocus\nsession.screen0.demandsAttentionTimeout: 200\n' $CFG $CFG $CFG > $CFG/init
+printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.appsFile: %s/apps\nsession.screen0.focusModel: ClickToFocus\nsession.screen0.demandsAttentionTimeout: 200\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\nsession.screen0.iconbar.mode: {static} (workspace)\nsession.screen0.tooltipDelay: 100\n' $CFG $CFG $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
 . /tmp/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input wait 600000 >/dev/null 2>&1 & KB=$!
@@ -79,6 +81,24 @@ clickwin two
 kill -USR1 $P4; sleep 0.4
 check "trusted activation on another workspace: urgent, no workspace change" \
     "$(wfield far urgent) $(focused) $($H remote _workspace | head -1 | sed "s/current=\([0-9]*\).*/\1/")" "1 two 1"
+# you see it: its iconbar button shows on this workspace too, the
+# workspace name flashes and its tooltip says which window, where
+check "its iconbar button on workspace 1 (iconbar.mode (workspace))" "$($H remote _iconbar | cut -f1 | grep -cx far)" 1
+check "the workspace name: a window elsewhere wants attention" "$(wsf attention)" 1
+seen=""; for i in 1 2 3 4 5 6 7 8 9 10; do seen="$seen$(wsf flash)"; sleep 0.1; done
+check "the workspace name flashes" "$(case "$seen" in *0*1*|*1*0*) echo yes ;; *) echo "no ($seen)" ;; esac)" yes
+TB=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p')
+TX=$(echo "$TB" | cut -d, -f1); TY=$(echo "$TB" | cut -d, -f2)
+I move $((TX + 10)) $((TY + 8)); sleep 0.5
+check "its tooltip: which window, on which workspace" \
+    "$($H remote _tooltip | tr '\t' '\n' | sed -n 's/^text=//p')" "far ($($H remote _workspace | sed -n 's/^2\t//p'))"
+# a click on its button: there
+bx=$($H remote _iconbar | awk -F'\t' '$1=="far" { for (i=2;i<=NF;i++) { if (index($i,"x=")==1) x=substr($i,3); if (index($i,"w=")==1) w=substr($i,3) } print x + w / 2 }')
+I move "$bx" $((TY + 8)) click 1; sleep 0.4
+check "a click on its button: its workspace, focused, no more attention" \
+    "$(wsf current) $(focused) $(wsf attention) $(wfield far urgent)" "2 far 0 0"
+$H remote "Workspace 1" >/dev/null; sleep 0.3
+check "back on workspace 1: not urgent, so no button here" "$($H remote _iconbar | cut -f1 | grep -cx far)" 0
 kill $P4; wait $P4 2>/dev/null; sleep 0.2
 
 # the bell (xdg-system-bell-v1)

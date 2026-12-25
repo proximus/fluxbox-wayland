@@ -133,12 +133,15 @@ bool ClientPattern::matchTerm(const Server &s, const Window *w, const Client *c,
     return t.negate ? !r : r;
 }
 
-bool ClientPattern::matches(const Window *w, const Client *c) const {
+bool ClientPattern::matches(const Window *w, const Client *c, bool anyWorkspace) const {
     if (!w)
         return false;
-    for (const Term &t : m_terms)
+    for (const Term &t : m_terms) {
+        if (anyWorkspace && (t.prop == "workspace" || t.prop == "workspacename"))
+            continue;
         if (!matchTerm(w->server, w, c, t))
             return false;
+    }
     return true;
 }
 

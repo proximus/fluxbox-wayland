@@ -55,7 +55,7 @@ Keep this file in step with the code: a new setting gets a row here.
 | `session.autoRaiseDelay` | init | milliseconds | `250` | | how long the pointer stays before it is raised |
 | `screen0.clickRaises` | init | `true`, `false` | `true` | Focus Model | a click raises the window |
 | `screen0.noFocusWhileTypingDelay` | init | milliseconds, 0: off | `0` | | a new window does not take the focus within this time after a key press (it wants attention instead) |
-| `screen0.demandsAttentionTimeout` | init | milliseconds, 0: no flashing | `500` | | a window that wants attention flashes its titlebar and iconbar button at this rate until it has the focus |
+| `screen0.demandsAttentionTimeout` | init | milliseconds, 0: no flashing | `500` | | a window that wants attention flashes its titlebar and iconbar button at this rate until it has the focus; on another workspace also the workspace name (its tooltip says which window) |
 
 ## Tabs
 
@@ -71,7 +71,7 @@ The line between tabs comes from the style (`window.tab.border.width`,
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
-| `screen0.iconbar.mode` | init | a client pattern with `{static}` (fixed order) and `{groups}` (one button per window instead of per tab), e.g. `{static groups} (workspace)` | `{static groups} (workspace)` | | which windows have a button and how |
+| `screen0.iconbar.mode` | init | a client pattern with `{static}` (fixed order) and `{groups}` (one button per window instead of per tab), e.g. `{static groups} (workspace)` | `{static groups} (workspace)` | | which windows have a button and how; a window on another workspace that wants attention has one on every workspace until it has the focus |
 | `screen0.iconbar.alignment` | init | `Left`, `Right`, `Relative`, `RelativeSmart` | `Relative` | | `Relative`: buttons of equal width filling the iconbar; `RelativeSmart`: widths after the titles; `Left`/`Right`: `iconWidth` wide at that side |
 | `screen0.iconbar.iconWidth` | init | pixels | `128` | | button width with `Left`/`Right` |
 | `screen0.iconbar.iconTextPadding` | init | pixels | `10` | | space around the title |

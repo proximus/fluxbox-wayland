@@ -143,7 +143,11 @@ std::string Ipc::handle(const std::string &line) {
     }
     if (cmd == "_workspace") {
         std::ostringstream o;
-        o << "current=" << s.currentWorkspace + 1 << "\tcount=" << s.workspaceCount << "\n";
+        o << "current=" << s.currentWorkspace + 1 << "\tcount=" << s.workspaceCount;
+        if (s.toolbar)
+            o << "\tattention=" << s.toolbar->attentionElsewhere().size()
+              << "\tflash=" << (s.toolbar->workspaceFlashOn() ? 1 : 0);
+        o << "\n";
         for (int i = 0; i < s.workspaceCount; ++i)
             o << i + 1 << "\t" << s.workspaceName(i) << "\n";
         return o.str();
