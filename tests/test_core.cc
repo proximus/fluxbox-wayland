@@ -318,6 +318,12 @@ static void testStringUtil() {
     CHECK_EQ(braceGroups("{x} {y z}").size(), size_t(2));
     setenv("FBWL_T", "val", 1);
     CHECK_EQ(expandPath("$FBWL_T/x"), std::string("val/x"));
+    CHECK_EQ(homeRelative("/home/sam/Pictures/a.jpg", "/home/sam"), std::string("~/Pictures/a.jpg"));
+    CHECK_EQ(homeRelative("/home/sam/", "/home/sam/"), std::string("~/"));
+    CHECK_EQ(homeRelative("/home/sam", "/home/sam"), std::string("~"));
+    CHECK_EQ(homeRelative("/home/samuel/a.jpg", "/home/sam"), std::string("/home/samuel/a.jpg")); // not under it
+    CHECK_EQ(homeRelative("/usr/share/a.jpg", "/home/sam"), std::string("/usr/share/a.jpg"));
+    CHECK_EQ(expandPath(homeRelative(homeDir() + "/x.png", homeDir())), homeDir() + "/x.png");
     CHECK_EQ(expandPath("${FBWL_T}y"), std::string("valy"));
 }
 

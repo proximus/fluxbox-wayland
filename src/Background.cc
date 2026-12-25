@@ -225,7 +225,9 @@ void Background::saveLast(const std::string &mode_flag, bool random, const std::
     if (!f)
         return;
     f << "# written by fluxbox-wayland, fbsetbg compatible\n";
-    f << (random ? "random " : "") << mode_flag << "|" << arg << "||wayland\n";
+    // under the home directory as ~/...: the file may be shared between
+    // computers where the user name (and so the home) differs
+    f << (random ? "random " : "") << mode_flag << "|" << homeRelative(arg, homeDir()) << "||wayland\n";
 }
 
 void Background::restoreLast() {

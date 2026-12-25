@@ -74,12 +74,24 @@ std::vector<std::string> splitWs(std::string_view s) {
     return out;
 }
 
-static std::string homeDir() {
+std::string homeDir() {
     if (const char *h = getenv("HOME"); h && *h)
         return h;
     if (passwd *pw = getpwuid(getuid()))
         return pw->pw_dir;
     return "/";
+}
+
+std::string homeRelative(std::string_view path, const std::string &home) {
+    std::string p(path);
+    if (home.empty() || home == "/")
+        return p;
+    std::string h = home.back() == '/' ? home.substr(0, home.size() - 1) : home;
+    if (p == h)
+        return "~";
+    if (p.size() > h.size() && p.compare(0, h.size(), h) == 0 && p[h.size()] == '/')
+        return "~" + p.substr(h.size());
+    return p;
 }
 
 std::string expandPath(std::string_view path) {

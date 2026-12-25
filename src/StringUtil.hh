@@ -17,7 +17,11 @@ std::vector<std::string> split(std::string_view s, char sep, bool skip_empty = t
 std::vector<std::string> splitWs(std::string_view s);
 
 // Expands a leading "~" and $VAR / ${VAR} references.
+std::string homeDir(); // $HOME, else the password database's
 std::string expandPath(std::string_view path);
+// the other way: a path under the home directory as "~/..." (files that are
+// shared between computers with other user names); else unchanged
+std::string homeRelative(std::string_view path, const std::string &home);
 
 // Reads the text between the matching delimiters starting at `pos` (which
 // must point at `open`). Nested pairs are honoured, a backslash escapes the
