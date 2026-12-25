@@ -526,8 +526,11 @@ void Toolbar::render() {
                             if (cairo_surface_t *ic = cl ? cl->icon(static_cast<int>(std::lround(side * scale)))
                                                          : w->icon(static_cast<int>(std::lround(side * scale)))) {
                                 paintIcon(cr, ic, ix + left, ty + m, side);
-                                text_x += left + side;
-                                text_w -= left + side;
+                                // the title one gap after the icon, as in the tabs
+                                // (drawInBox adds its padding before the text)
+                                int gap = std::max(4, side / 4);
+                                text_x += left + side + gap - (pad / 2 + 2);
+                                text_w -= left + side + gap - (pad / 2 + 2);
                             }
                     }
                     ts.font.drawInBox(cr, title, text_x, ty, text_w, inner_h, ts.justify, ts.color, pad / 2 + 2);

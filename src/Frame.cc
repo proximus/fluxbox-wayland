@@ -225,8 +225,11 @@ void Frame::drawTitlebar(cairo_t *cr, int W, int H, double scale) {
                 int px = static_cast<int>(std::lround(side * scale));
                 if (cairo_surface_t *ic = m_win.clients[i]->icon(px)) {
                     paintIcon(cr, ic, tp.x + m, bev + m, side);
-                    text_x += side + m;
-                    text_w -= side + m;
+                    // the title one gap after the icon, as in the iconbar
+                    // (drawInBox adds its padding before the text)
+                    int gap = std::max(4, side / 4);
+                    text_x += side + m + gap - pad;
+                    text_w -= side + m + gap - pad;
                 }
             }
         }
