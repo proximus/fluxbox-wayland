@@ -31,6 +31,7 @@
 #include <csignal>
 #include <cmath>
 #include <cstring>
+#include <wayland-version.h>
 #include <set>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -394,6 +395,13 @@ bool Server::createRenderer() {
 bool Server::init(const Options &o) {
     opts = o;
     display = wl_display_create();
+    // libwayland disconnects a client whose buffer of events it has not read
+    // yet is full (4096 bytes by default since 1.23): GIMP busy loading its
+    // plug-ins was thrown out ("Data too big for buffer") while the pointer
+    // moved over it. A busy program gets room (as in sway).
+#if WAYLAND_VERSION_MAJOR > 1 || (WAYLAND_VERSION_MAJOR == 1 && WAYLAND_VERSION_MINOR >= 23)
+    wl_display_set_default_max_buffer_size(display, 1024 * 1024);
+#endif
     loop = wl_display_get_event_loop(display);
 
     backend = wlr_backend_autocreate(loop, &session);
