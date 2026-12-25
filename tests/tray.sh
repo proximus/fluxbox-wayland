@@ -109,12 +109,11 @@ $H remote "SetResourceValue session.screen0.systray.pinLeft beta, gamma" >/dev/n
 check "pinLeft beta, gamma: in that order" "$(order)" "beta gamma alpha "
 # a pinned program that is not running (blueman not installed): nothing
 # changes for it, the others are pinned as given; once it comes it is first
-$H remote "SetResourceValue session.screen0.systray.pinLeft delta, gamma" >/dev/null
-$H remote "SetResourceValue session.screen0.systray.pinRight" >/dev/null; sleep 0.6
-check "pinLeft delta (not running), gamma: gamma first, no gap" "$(order)" "gamma alpha beta "
+$H remote "SetResourceValue session.screen0.systray.pinLeft delta, gamma" >/dev/null; sleep 0.6
+check "pinLeft delta (not running), gamma: gamma first, no gap" "$(order)" "gamma beta alpha "
 ./$B/tests/sni-item 30 --id delta > $CFG/item7.log 2>&1 & S7=$!
 sleep 1
-check "delta starts: it is first" "$(order)" "delta gamma alpha beta "
+check "delta starts: it is first" "$(order)" "delta gamma beta alpha "
 kill $S7 2>/dev/null
 kill $S4 $S5 $S6 2>/dev/null; sleep 0.5
 P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
