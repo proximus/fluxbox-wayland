@@ -88,8 +88,15 @@ int Window::indexOf(const Client *c) const {
 }
 
 void Window::attachClient(Client *c, bool activate, int pos) {
-    if (c->window && c->window != this)
-        c->window->removeClient(c); // may delete the old window
+    if (c->window && c->window != this) {
+        // its own window's size (from before it was maximized): back when it is detached
+        Window *old = c->window;
+        if (old->clients.size() == 1) {
+            c->ownW = old->maxH && old->savedW > 0 ? old->savedW : old->w;
+            c->ownH = old->maxV && old->savedH > 0 ? old->savedH : old->h;
+        }
+        old->removeClient(c); // may delete the old window
+    }
     c->window = this;
     if (c->tree)
         wlr_scene_node_reparent(&c->tree->node, contentTree);
@@ -101,6 +108,18 @@ void Window::attachClient(Client *c, bool activate, int pos) {
         activeIndex = static_cast<size_t>(indexOf(act));
     if (activate || clients.size() == 1)
         activeIndex = static_cast<size_t>(pos);
+    // a tab that joins has the window's states: told nothing, a terminal that
+    // joined a maximized window took the size of one that is not (whole
+    // lines of text: a gap above the toolbar), and one dragged out of it
+    // stayed maximized (the new window it gets is not)
+    c->setMaximized(maxH, maxV);
+    uint32_t edges = 0;
+    if (maxH)
+        edges |= WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+    if (maxV)
+        edges |= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
+    c->setTiled(edges);
+    c->setFullscreen(fullscreen);
     showActiveClient();
     if (act && active() == c && (c->width() != w || c->height() != h))
         coverWith(act);
@@ -153,8 +172,10 @@ void Window::detachClient(Client *c) {
     configureClients();
 
     Window *nw = new Window(server, nullptr);
-    nw->w = w;
-    nw->h = h;
+    // the size it had before it joined (the window may be maximized since)
+    int dw = c->ownW > 0 ? c->ownW : w, dh = c->ownH > 0 ? c->ownH : h;
+    nw->w = dw;
+    nw->h = dh;
     nw->workspace = workspace;
     nw->layer = layer;
     // as the program wants it (Steam: none; a terminal out of Steam's window: ours)
@@ -164,7 +185,7 @@ void Window::detachClient(Client *c) {
     nw->y = oy;
     server.addWindow(nw);
     nw->setLayer(layer);
-    nw->moveResize(ox, oy, w, h);
+    nw->moveResize(ox, oy, dw, dh);
     server.focusWindow(nw, true);
     server.notifyWindowChanged(this);
 }

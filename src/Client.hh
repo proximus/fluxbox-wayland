@@ -41,6 +41,9 @@ public:
     wlr_scene_tree *tree = nullptr; // content tree, child of window's content tree
     bool mapped = false;
     bool initialMapDone = false;
+    // the size of its own window before it became a tab of another (0: it
+    // had none): it gets that size back when it is detached
+    int ownW = 0, ownH = 0;
     uint64_t creationOrder = 0;
 
     virtual wlr_surface *surface() const = 0;

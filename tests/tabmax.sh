@@ -7,7 +7,7 @@
 # maximized window that was then resized: a tab that becomes active with an
 # old picture (hidden during the resize) does not make the window that size
 # again; the tab before covers it until it has drawn, also when the pointer
-# goes on across the tabs.
+# goes on across the tabs. A tab that joins has the window's states.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -80,6 +80,29 @@ check "the slow tab has drawn: still that size" "$(wgeom tabs=3)" "$SMALL"
 $H remote "NextTab" >/dev/null; sleep 0.3
 $H remote "NextTab" >/dev/null; sleep 0.3
 check "back and forth: still that size" "$(wgeom tabs=3)" "$SMALL"
+pkill -f "csd-client 90" 2>/dev/null; sleep 0.3
+
+# a tab that joins a maximized window is told it is maximized (a terminal
+# that was not kept whole lines: a gap above the toolbar), and one dragged
+# out of it that it no longer is
+CSD_TITLE=big WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 90 0 & sleep 0.5
+$H remote "Maximize" >/dev/null; sleep 0.5
+CSD_TITLE=joins CSD_STATES=1 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 90 0 > $CFG/states.out & sleep 0.5
+$H remote "MoveTo 300 300" >/dev/null; sleep 0.3
+check "a new window: not maximized" "$(tail -1 $CFG/states.out)" "states: max=0 full=0"
+G=$(wgeom title=big); jg=$(wgeom title=joins)
+I keydown Control+Control_L move $(( $(echo $jg | cut -d, -f1) + 40 )) $(( $(echo $jg | cut -d, -f2) + 8 )) down 1 move 500 400 move $(( $(echo $G | cut -d, -f1) + 1000 )) $(( $(echo $G | cut -d, -f2) + 600 )) up 1 keyup Control+Control_L
+sleep 0.5
+check "joined the maximized window: told it is maximized" "$(tail -1 $CFG/states.out)" "states: max=1 full=0"
+G=$(wgeom tabs=2)
+# its tab (the first or the second half of the titlebar) dropped on the\n# toolbar: the maximized window covers the rest, there is no desktop
+first=$($H remote _windows | awk -F'\t' '/tabs=2/ { for (i=1;i<=NF;i++) if (index($i,"tabtitles=")==1) print substr($i,11) }' | cut -d'|' -f1)
+gw=$(echo $G | cut -d, -f3 | cut -dx -f1)
+if [ "$first" = joins ]; then tx=$((gw / 4)); else tx=$((gw * 3 / 4)); fi
+I keydown Control+Control_L move $(( $(echo $G | cut -d, -f1) + tx )) $(( $(echo $G | cut -d, -f2) + 8 )) down 1 move 600 400 move 600 710 up 1 keyup Control+Control_L
+sleep 0.5
+check "dragged out again: told it no longer is" "$(tail -1 $CFG/states.out)" "states: max=0 full=0"
+check "and it has its own size again, not the maximized one" "$(wgeom title=joins | cut -d, -f3)" "$(echo $jg | cut -d, -f3)"
 pkill -f "csd-client 90" 2>/dev/null
 $H stop >/dev/null 2>&1; sleep 0.5
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0

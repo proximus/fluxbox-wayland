@@ -14,6 +14,7 @@
 // CSD_GROW=WxH: 0.5 s after it is shown it makes itself that big (as Firefox'
 // window for a dragged out tab does). CSD_DELAY=MS: a new size is drawn only
 // that long after it was asked for (as a slow program, gnome-terminal).
+// CSD_STATES=1: prints its states when they change ("states: max=0 full=0").
 //
 // With "roleless" it also has a surface without a role (as Firefox has for a
 // moment for a restored window's content) that keeps committing a buffer and
@@ -181,6 +182,22 @@ static void xs_configure(void *data, struct xdg_surface *s, uint32_t serial) {
 static const struct xdg_surface_listener xs_listener = {xs_configure};
 
 static void top_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *states) {
+    if (getenv("CSD_STATES")) {
+        int max = 0, full = 0;
+        uint32_t *st;
+        wl_array_for_each(st, states) {
+            if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED)
+                max = 1;
+            if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN)
+                full = 1;
+        }
+        static int last = -1;
+        if (max * 2 + full != last) {
+            last = max * 2 + full;
+            printf("states: max=%d full=%d\n", max, full);
+            fflush(stdout);
+        }
+    }
     if (w > 0 && h > 0) {
         want_w = w;
         want_h = h;

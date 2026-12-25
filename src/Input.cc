@@ -1623,6 +1623,12 @@ Server::TabDrop Server::tabDropAt(double cx, double cy) {
     } else if (!h.win) {
         d.kind = src->clients.size() > 1 ? TabDrop::Detach : TabDrop::Move;
         d.box = {static_cast<int>(cx), static_cast<int>(cy), src->frameWidth(), src->frameHeight()};
+        // a tab detached gets the size it had before it joined (Window::detachClient)
+        Client *c = m_grab.client;
+        if (d.kind == TabDrop::Detach && c && c->ownW > 0 && c->ownH > 0) {
+            d.box.width = c->ownW + src->frame->left + src->frame->right;
+            d.box.height = c->ownH + src->frame->top + src->frame->bottom;
+        }
     }
     return d;
 }
