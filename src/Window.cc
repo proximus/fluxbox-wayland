@@ -61,6 +61,9 @@ Window::Window(Server &s, Client *first) : server(s) {
 Window::~Window() {
     if (m_flashTimer)
         wl_event_source_remove(m_flashTimer);
+    if (m_coverTimer)
+        wl_event_source_remove(m_coverTimer);
+    m_cover = nullptr;
     for (Client *c : clients) {
         if (c->tree)
             wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
@@ -97,6 +100,8 @@ void Window::attachClient(Client *c, bool activate, int pos) {
     if (activate || clients.size() == 1)
         activeIndex = static_cast<size_t>(pos);
     showActiveClient();
+    if (act && active() == c && (c->width() != w || c->height() != h))
+        coverWith(act);
     applyGeometry();
     configureClients();
     server.notifyWindowChanged(this);
@@ -106,6 +111,8 @@ void Window::removeClient(Client *c) {
     int idx = indexOf(c);
     if (idx < 0)
         return;
+    if (m_cover)
+        endCover();
     if (c->tree)
         wlr_scene_node_reparent(&c->tree->node, server.stagingTree);
     c->window = nullptr;
@@ -128,6 +135,8 @@ void Window::removeClient(Client *c) {
 void Window::detachClient(Client *c) {
     if (clients.size() < 2 || indexOf(c) < 0)
         return;
+    if (m_cover)
+        endCover();
     int ox = x + 20, oy = y + 20;
     // remove without destroying ourselves
     int idx = indexOf(c);
@@ -156,6 +165,28 @@ void Window::detachClient(Client *c) {
     nw->moveResize(ox, oy, w, h);
     server.focusWindow(nw, true);
     server.notifyWindowChanged(this);
+}
+
+void Window::coverWith(Client *prev) {
+    if (!prev || !prev->tree || prev == active())
+        return;
+    m_cover = prev;
+    showActiveClient();
+    if (!m_coverTimer)
+        m_coverTimer = wl_event_loop_add_timer(server.loop, [](void *d) {
+            static_cast<Window *>(d)->endCover();
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_coverTimer, 500);
+}
+
+void Window::endCover() {
+    if (!m_cover)
+        return;
+    m_cover = nullptr;
+    if (m_coverTimer)
+        wl_event_source_timer_update(m_coverTimer, 0);
+    showActiveClient(); // hides the other tabs again
 }
 
 void Window::activateClient(Client *c) {
@@ -219,6 +250,12 @@ void Window::showActiveClient() {
         c->setVisible(on);
         if (c->tree)
             wlr_scene_node_set_enabled(&c->tree->node, on);
+    }
+    // a tab that joined and has not drawn at the window's size yet: the one
+    // before stays on top of it (coverWith)
+    if (m_cover && m_cover != active() && m_cover->tree) {
+        wlr_scene_node_set_enabled(&m_cover->tree->node, true);
+        wlr_scene_node_raise_to_top(&m_cover->tree->node);
     }
 }
 
@@ -301,6 +338,8 @@ void Window::center(const wlr_box &a) {
 void Window::clientCommitted(Client *c) {
     if (c != active())
         return;
+    if (m_cover && c->width() == w && c->height() == h)
+        endCover(); // it has drawn at the window's size
     int cw = c->width(), ch = c->height();
     int dx, dy;
     c->contentOffset(dx, dy);

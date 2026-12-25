@@ -50,6 +50,13 @@ public:
     uint64_t creationOrder = 0;
     uint32_t m_shownAtMs = 0; // when it was mapped (a parent named soon after places it again)
     wl_event_source *m_flashTimer = nullptr;
+    // a tab that joined is shown once it has drawn at the window's size:
+    // until then (at most 500 ms) the tab active before covers it (the
+    // window's background showed for a moment: a blue flash)
+    Client *m_cover = nullptr;
+    wl_event_source *m_coverTimer = nullptr;
+    void coverWith(Client *prev);
+    void endCover();
     bool m_flashOn = false;
     void flash(); // one step of the flashing
 

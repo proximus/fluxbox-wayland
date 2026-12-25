@@ -12,7 +12,8 @@
 //
 // CSD_TITLE sets its title (default "csd"); SIGUSR1 changes it to CSD_TITLE2.
 // CSD_GROW=WxH: 0.5 s after it is shown it makes itself that big (as Firefox'
-// window for a dragged out tab does).
+// window for a dragged out tab does). CSD_DELAY=MS: a new size is drawn only
+// that long after it was asked for (as a slow program, gnome-terminal).
 //
 // With "roleless" it also has a surface without a role (as Firefox has for a
 // moment for a restored window's content) that keeps committing a buffer and
@@ -44,6 +45,13 @@ static struct xdg_wm_base *wm_base;
 static struct wl_surface *surface;
 static struct xdg_surface *xsurface;
 static int margin = 20, want_w = 300, want_h = 200;
+static int drawn_w = -1, drawn_h = -1;
+static double redraw_at; // CSD_DELAY: when the new size is drawn (0: none waiting)
+static double now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
 static struct wl_subcompositor *subcompositor;
 static struct zwp_idle_inhibit_manager_v1 *inhibit_manager;
 static struct wl_surface *helper;
@@ -147,6 +155,13 @@ static void draw(void) {
 
 static void xs_configure(void *data, struct xdg_surface *s, uint32_t serial) {
     xdg_surface_ack_configure(s, serial);
+    const char *delay = getenv("CSD_DELAY");
+    if (delay && drawn_w >= 0 && (want_w != drawn_w || want_h != drawn_h)) {
+        redraw_at = now_s() + atoi(delay) / 1000.0;
+        return;
+    }
+    drawn_w = want_w;
+    drawn_h = want_h;
     draw();
 }
 static const struct xdg_surface_listener xs_listener = {xs_configure};
@@ -228,6 +243,13 @@ int main(int argc, char **argv) {
             wl_display_flush(dpy);
         }
         clock_gettime(CLOCK_MONOTONIC, &t);
+        if (redraw_at > 0 && now_s() >= redraw_at) {
+            redraw_at = 0;
+            drawn_w = want_w;
+            drawn_h = want_h;
+            draw();
+            wl_display_flush(dpy);
+        }
         static int grown;
         if (!grown && getenv("CSD_GROW") && (t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) / 1e9 > 0.5) {
             grown = 1;
