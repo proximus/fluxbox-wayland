@@ -177,7 +177,7 @@ All in init-wayland. Without a setting the device's or the system's value
 | `session.clipboard.keep` | init-wayland | `true`, `false` | `true` | keep what was copied after its program quits |
 | `session.clipboard.primary` | init-wayland | `true`, `false` | `false` | also the middle click selection |
 | `session.clipboard.maxSize` | init-wayland | MiB per type | `32` | a copy with a larger type is not kept |
-| `session.bellCommand` | init-wayland | command | | run when a Wayland program rings the bell, at most every 200 ms (e.g. `paplay /usr/share/sounds/freedesktop/stereo/bell.oga`) |
+| `session.bellCommand` | init-wayland | command | | run when a Wayland program rings the bell, at most every 200 ms (e.g. `paplay /usr/share/sounds/freedesktop/stereo/bell.oga`). With speakers in a monitor (HDMI/DisplayPort) the first sound after silence can be very quiet: PipeWire suspends the output and the monitor fades the sound in when it wakes. A WirePlumber rule keeps it open once used, `~/.config/wireplumber/wireplumber.conf.d/51-hdmi-no-suspend.conf`: `monitor.alsa.rules = [ { matches = [ { node.name = "~alsa_output.*hdmi.*" } ] actions = { update-props = { session.suspend-timeout-seconds = 0 } } } ]`, then `systemctl --user restart wireplumber` (the first sound after a login or a resume still wakes it) |
 
 ## Files and remote control
 
