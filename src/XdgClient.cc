@@ -22,6 +22,24 @@ public:
         m_unmap.connect(&surf->events.unmap, [this](void *) { handleUnmap(); });
         m_commit.connect(&surf->events.commit, [this](void *) {
             if (m_top->base->initial_commit) {
+                // the scale of the monitor it will be shown on, before its
+                // first configure: wlroots' scene tells it only once it is
+                // shown, and mpv chose its window size by the integer
+                // wl_output scale (2 for 1.25): a 4K video in a window of
+                // 1920 instead of 3072
+                Output *o = nullptr;
+                if (m_top->parent)
+                    if (auto *pc = static_cast<Client *>(m_top->parent->base->surface->data); pc && pc->window)
+                        o = server.outputForWindow(pc->window);
+                if (!o)
+                    o = server.cursorOutput();
+                if (!o)
+                    o = server.primaryOutput();
+                if (o && o->wlr->scale > 0) {
+                    wlr_fractional_scale_v1_notify_scale(m_top->base->surface, o->wlr->scale);
+                    wlr_surface_set_preferred_buffer_scale(m_top->base->surface,
+                                                           static_cast<int32_t>(std::ceil(o->wlr->scale)));
+                }
                 // let the client pick its size, but tell it we decorate
                 wlr_xdg_toplevel_set_size(m_top, 0, 0);
                 wlr_xdg_toplevel_set_wm_capabilities(

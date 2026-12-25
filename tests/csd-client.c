@@ -15,6 +15,9 @@
 // window for a dragged out tab does). CSD_DELAY=MS: a new size is drawn only
 // that long after it was asked for (as a slow program, gnome-terminal).
 // CSD_STATES=1: prints its states when they change ("states: max=0 full=0").
+// CSD_SCALE=1: asks for the fractional scale before it is shown (as mpv) and
+// prints the one it has at its first configure ("scale at configure: 1.25";
+// 0: none yet).
 //
 // With "roleless" it also has a surface without a role (as Firefox has for a
 // moment for a restored window's content) that keeps committing a buffer and
@@ -36,6 +39,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 
+#include "fractional-scale-v1-client-protocol.h"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include "xdg-toplevel-icon-v1-client-protocol.h"
@@ -60,6 +64,10 @@ static struct zwp_idle_inhibit_manager_v1 *inhibit_manager;
 static struct wl_surface *helper;
 static long helper_frames;
 static struct xdg_toplevel_icon_manager_v1 *icon_manager;
+static struct wp_fractional_scale_manager_v1 *frac_manager;
+static double frac_scale; // the preferred fractional scale (0: none yet)
+static void frac_preferred(void *d, struct wp_fractional_scale_v1 *f, uint32_t scale) { frac_scale = scale / 120.0; }
+static const struct wp_fractional_scale_v1_listener frac_listener = {frac_preferred};
 static volatile sig_atomic_t retitle;
 static void on_usr1(int sig) { retitle = 1; }
 
@@ -76,6 +84,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         inhibit_manager = wl_registry_bind(r, name, &zwp_idle_inhibit_manager_v1_interface, 1);
     else if (!strcmp(iface, xdg_toplevel_icon_manager_v1_interface.name))
         icon_manager = wl_registry_bind(r, name, &xdg_toplevel_icon_manager_v1_interface, 1);
+    else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
+        frac_manager = wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
 }
 static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
@@ -157,6 +167,12 @@ static void draw(void) {
 }
 
 static void xs_configure(void *data, struct xdg_surface *s, uint32_t serial) {
+    static int first = 1;
+    if (first && getenv("CSD_SCALE")) {
+        printf("scale at configure: %g\n", frac_scale);
+        fflush(stdout);
+    }
+    first = 0;
     const char *delay = getenv("CSD_DELAY");
     if (delay && drawn_w >= 0 && (want_w != drawn_w || want_h != drawn_h)) {
         // a slow program: the configure is answered (acknowledged) only with
@@ -225,6 +241,10 @@ int main(int argc, char **argv) {
         return 1;
     xdg_wm_base_add_listener(wm_base, &wm_base_listener, NULL);
     surface = wl_compositor_create_surface(compositor);
+    if (getenv("CSD_SCALE") && frac_manager) {
+        struct wp_fractional_scale_v1 *f = wp_fractional_scale_manager_v1_get_fractional_scale(frac_manager, surface);
+        wp_fractional_scale_v1_add_listener(f, &frac_listener, NULL);
+    }
     xsurface = xdg_wm_base_get_xdg_surface(wm_base, surface);
     xdg_surface_add_listener(xsurface, &xs_listener, NULL);
     struct xdg_toplevel *top = xdg_surface_get_toplevel(xsurface);
