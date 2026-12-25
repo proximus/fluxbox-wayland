@@ -68,6 +68,19 @@ kill -USR1 $P3; sleep 0.4
 check "activation with a trusted token: the focus" "$(focused) $(wfield three urgent)" "three 0"
 kill $P3; wait $P3 2>/dev/null; sleep 0.2
 
+# a trusted token for a window on another workspace (a link opened from a
+# terminal while Firefox is on another one): urgent, no jump there
+clickwin two
+TOKEN=$(A token)
+sleep 0.3; clickwin two
+ACTIVATE_TOKEN=$TOKEN A 120 far & P4=$!; sleep 0.5
+$H remote "SendToWorkspace 2" >/dev/null; sleep 0.3
+clickwin two
+kill -USR1 $P4; sleep 0.4
+check "trusted activation on another workspace: urgent, no workspace change" \
+    "$(wfield far urgent) $(focused) $($H remote _workspace | head -1 | sed "s/current=\([0-9]*\).*/\1/")" "1 two 1"
+kill $P4; wait $P4 2>/dev/null; sleep 0.2
+
 # the bell (xdg-system-bell-v1)
 clickwin two
 kill -USR2 $P1; sleep 0.4

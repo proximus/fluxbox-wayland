@@ -649,6 +649,12 @@ void Server::initProtocols() {
                 w->setUrgent(true);
             return;
         }
+        // a window on another workspace (a link opened from a terminal while
+        // Firefox is on another one) wants attention: no jump there
+        if (!w->onWorkspace(currentWorkspace)) {
+            w->setUrgent(true);
+            return;
+        }
         requestFocus(w, c);
     });
     // a program's bell (foot, GTK): its window wants attention
