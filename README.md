@@ -134,6 +134,9 @@ another file.
 
 ## Wayland-only settings: `~/.fluxbox/init-wayland`
 
+All settings fluxbox-wayland reads, fluxbox' and its own, with their
+values and defaults: [docs/settings.md](docs/settings.md).
+
 `init`, `keys`, `menu`, `apps` and the styles are shared with X11 fluxbox.
 X11 fluxbox rewrites `init` and drops lines it does not know, so settings
 that only fluxbox-wayland understands go into `~/.fluxbox/init-wayland`. It

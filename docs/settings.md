@@ -1,0 +1,258 @@
+# fluxbox-wayland settings
+
+Every setting fluxbox-wayland reads, for the configuration tool (#25) and
+for reference. fluxbox' own settings are in `~/.fluxbox/init`; settings
+that only fluxbox-wayland knows go in `~/.fluxbox/init-wayland`, read after
+`init` (its values win, so it can also override a shared setting for the
+Wayland session only). Both use fluxbox' `name: value` syntax. A change
+takes effect with Reconfigure (root menu, or the `Reconfigure` command)
+unless noted.
+
+`session.screen0.` is shortened to `screen0.` in the tables. Columns:
+**File** where it belongs, **Type / values**, **Default** (what applies
+when the line is missing), **Menu** where the Configuration menu sets it
+(the menu saves to the file at once, as in fluxbox).
+
+Keep this file in step with the code: a new setting gets a row here.
+
+## Windows
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.windowPlacement` | init | `RowSmartPlacement`, `ColSmartPlacement`, `RowMinOverlapPlacement`, `ColMinOverlapPlacement`, `CascadePlacement`, `UnderMousePlacement`, `CenterPlacement` | `RowSmartPlacement` | Window Placement (not `CenterPlacement`) | where new windows go; dialogs go over their parent, a window is always kept on the screen |
+| `screen0.rowPlacementDirection` | init | `LeftToRight`, `RightToLeft` | `LeftToRight` | | the order of the smart placements in a row |
+| `screen0.colPlacementDirection` | init | `TopToBottom`, `BottomToTop` | `TopToBottom` | | the order in a column |
+| `screen0.defaultDeco` | init | `NORMAL`, `NONE`, `BORDER`, `TAB`, `TINY`, `TOOL`, or a fluxbox decoration number | `NORMAL` | | decorations of new windows (a window with more than one tab always has a titlebar) |
+| `screen0.titlebar.left` | init | buttons, space separated: `Close`, `Maximize`, `Minimize`, `Shade`, `Stick`, `MenuIcon`, `LHalf`, `RHalf` | `Stick` | | the titlebar's left buttons; `MenuIcon` shows the menu symbol and opens the window menu |
+| `screen0.titlebar.right` | init | as above | `Shade Minimize Maximize Close` | | the right buttons |
+| `screen0.window.focus.alpha` | init | 0 … 255 | `255` | Transparency | opacity of the focused window |
+| `screen0.window.unfocus.alpha` | init | 0 … 255 | `255` | Transparency | opacity of the other windows |
+| `screen0.edgeSnapThreshold` | init | pixels, 0: off | `10` | | a moved window snaps to screen edges and other windows this close |
+| `screen0.opaqueResize` | init | `true`, `false` | `false` | | X11 windows resized live (`true`) or by an outline applied on release; Wayland windows always live |
+| `screen0.resizeMargin` | init-wayland | pixels, 0: off | `10` | | invisible area around windows that resizes them like their border |
+| `screen0.workspacewarping` | init | `true`, `false` | `true` | Workspace Warping | a window dragged across the left/right screen edge goes to the previous/next workspace and comes in from the other edge |
+| `screen0.windowMenu` | init | path | `~/.fluxbox/windowmenu` | | the window menu file (`[layer]`, `[settitledialog]`, `[sendto]`, …) |
+| `session.tabsAttachArea` | init | `Window`, `Titlebar` | `Window` | | where a dragged tab (StartTabbing) can be dropped to join a window |
+| `session.doubleClickInterval` | init | milliseconds | `250` | | the longest time between the clicks of a double click |
+
+## Maximizing
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.fullMaximization` | init | `true`, `false` | `false` | Maximize Options | maximized windows cover the toolbar and slit too |
+| `screen0.maxIgnoreIncrement` | init | `true`, `false` | `true` | Maximize Options | X11 windows maximized ignore their size steps (terminals' lines) |
+| `screen0.maxDisableMove` | init | `true`, `false` | `false` | Maximize Options | maximized windows cannot be moved |
+| `screen0.maxDisableResize` | init | `true`, `false` | `false` | Maximize Options | maximized windows cannot be resized |
+
+## Focus
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.focusModel` | init | `ClickFocus`, `MouseFocus` (or `SloppyFocus`), `StrictMouseFocus` | `ClickFocus` | Focus Model | click to focus, or the window under the pointer |
+| `screen0.tabFocusModel` | init | `ClickToTabFocus`, `MouseTabFocus` (or `SloppyTabFocus`) | `ClickToTabFocus` | Focus Model | a tab is shown on a click, or when the pointer is on it |
+| `screen0.focusNewWindows` | init | `true`, `false` | `true` | Focus Model | new windows get the focus |
+| `screen0.autoRaise` | init | `true`, `false` | `true` | Focus Model | with mouse focus, the focused window is raised |
+| `session.autoRaiseDelay` | init | milliseconds | `250` | | how long the pointer stays before it is raised |
+| `screen0.clickRaises` | init | `true`, `false` | `true` | Focus Model | a click raises the window |
+| `screen0.noFocusWhileTypingDelay` | init | milliseconds, 0: off | `0` | | a new window does not take the focus within this time after a key press (it wants attention instead) |
+| `screen0.demandsAttentionTimeout` | init | milliseconds, 0: no flashing | `500` | | a window that wants attention flashes its titlebar and iconbar button at this rate until it has the focus |
+
+## Tabs
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.tabs.usePixmap` | init | `true`, `false` | `true` | | the window's icon in its tab |
+| `screen0.tabFocusModel` | init | see Focus | | | |
+
+The line between tabs comes from the style (`window.tab.border.width`,
+`window.tab.border.color`, see Styles).
+
+## Iconbar
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.iconbar.mode` | init | a client pattern with `{static}` (fixed order) and `{groups}` (one button per window instead of per tab), e.g. `{static groups} (workspace)` | `{static groups} (workspace)` | | which windows have a button and how |
+| `screen0.iconbar.alignment` | init | `Left`, `Right`, `Relative`, `RelativeSmart` | `Relative` | | `Relative`: buttons of equal width filling the iconbar; `RelativeSmart`: widths after the titles; `Left`/`Right`: `iconWidth` wide at that side |
+| `screen0.iconbar.iconWidth` | init | pixels | `128` | | button width with `Left`/`Right` |
+| `screen0.iconbar.iconTextPadding` | init | pixels | `10` | | space around the title |
+| `screen0.iconbar.usePixmap` | init | `true`, `false` | `true` | | the window's icon in its button |
+| `screen0.iconbar.iconifiedPattern` | init | text with `%t` for the title | `( %t )` | | the title of a minimized window |
+| `screen0.clientMenu.usePixmap` | init | `true`, `false` | `true` | | icons in the window lists (ClientMenu, workspace menu) |
+| `screen0.tooltipDelay` | init | milliseconds, `-1`: never | `500` | | the whole title of a cut off iconbar button or tab after this time |
+
+## Toolbar
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.toolbar.visible` | init | `true`, `false` | `true` | Toolbar | shown or not |
+| `screen0.toolbar.tools` | init | comma separated: `prevworkspace`, `workspacename`, `nextworkspace`, `iconbar`, `systemtray`, `prevwindow`, `nextwindow`, `clock` | `prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock` | | what is in it, in that order |
+| `screen0.toolbar.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight` | `BottomCenter` | | where it is (vertical placements: not yet, #10) |
+| `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | | its width in percent of the monitor |
+| `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | | its height |
+| `screen0.toolbar.layer` | init | `AboveDock`, `Dock`, `Top`, `Normal`, `Bottom`, `Desktop` (or a fluxbox layer number) | `Dock` | | its layer |
+| `screen0.toolbar.onhead` | init | monitor number, from 1 | `1` | | on which monitor |
+| `screen0.toolbar.autoHide` | init | `true`, `false` | `false` | Toolbar | hidden until the pointer touches its edge |
+| `screen0.toolbar.maxOver` | init | `true`, `false` | `false` | Toolbar | maximized windows cover it |
+| `screen0.toolbar.alpha` | init | 0 … 255 | `255` | | its opacity |
+| `screen0.toolbar.dimAfter` | init-wayland | seconds, 0: never | `0` | Toolbar → Dim when idle | dims after this time without the pointer over it (OLED) |
+| `screen0.toolbar.dimLevel` | init-wayland | percent brightness when dimmed, 0: black | `25` | Toolbar → Dim when idle | how dark |
+| `screen0.strftimeFormat` | init | strftime format | `%k:%M` | | the clock |
+| `screen0.systray.pinLeft` | init | tray icon ids, comma or space separated (ids: `fluxbox-remote-wayland _trayicons`, last column) | | | these tray icons first, in this order |
+| `screen0.systray.pinRight` | init | as above | | | these last |
+
+## Slit
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.slit.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `LeftTop`, `LeftCenter`, `LeftBottom`, `RightTop`, `RightCenter`, `RightBottom`, `BottomLeft`, `BottomCenter`, `BottomRight` | `RightBottom` | Slit menu | where the dock apps are |
+| `screen0.slit.layer` | init | as `toolbar.layer` | `Dock` | Slit menu | its layer |
+| `screen0.slit.onhead` | init | monitor number, 0: the first | `0` | | on which monitor |
+| `screen0.slit.autoHide` | init | `true`, `false` | `false` | Slit menu | hidden until the pointer touches it |
+| `screen0.slit.maxOver` | init | `true`, `false` | `false` | Slit menu | maximized windows cover it |
+| `screen0.slit.alpha` | init | 0 … 255 | `255` | Slit menu | its opacity |
+| `session.slitlistFile` | init | path | `~/.fluxbox/slitlist` | | the order of the dock apps |
+
+## Workspaces
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.workspaces` | init | number | `4` | Workspaces → New Workspace / Remove Last | how many |
+| `screen0.workspaceNames` | init | names, comma separated | `Workspace 1, …` | (SetWorkspaceName) | their names |
+
+## Menus
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `session.menuFile` | init | path | `~/.fluxbox/menu` | | the root menu |
+| `screen0.menuDelay` | init | milliseconds | `200` | | before a submenu opens under the pointer |
+| `screen0.menu.alpha` | init | 0 … 255 | `255` | Transparency | menu opacity |
+| `screen0.menu.maxWidth` | init-wayland | pixels, 0: no limit | `512` | | the widest a menu column gets; longer items (window titles) end in "…" |
+
+## Monitors, scale and rendering
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.scale` | init-wayland | number, e.g. `1`, `1.25`, `1.5`, `2` | `1` | Display → Scale | the scale of all monitors |
+| `screen0.output.<name>.mode` | init-wayland | `WIDTHxHEIGHT@HZ`; `<name>` as in `fluxbox-remote-wayland _outputs` (e.g. `DP-1`) | the monitor's preferred | Display → Resolution / Refresh rate | a monitor's mode |
+| `session.renderer` | init-wayland | `auto`, `gles2`, `vulkan`, `pixman` | `auto` | Display → Renderer | the renderer, at the next login (`WLR_RENDERER` wins) |
+| `screen0.rootCommand` | init | command | | | run at start for the wallpaper (fbsetbg and the like) |
+
+## Screen off (OLED) and lock screen
+
+| Setting | File | Type / values | Default | Menu | What it does |
+|---|---|---|---|---|---|
+| `screen0.screenOff` | init-wayland | minutes (decimals allowed), `0` or `never`: never | `10` | Display → Screen off | the monitors go off after this time without input (not while a visible video blocks it) |
+| `screen0.screenOffFullscreen` | init-wayland | minutes, `0`: no longer than `screenOff`, `always`: never off | `120` | | how long a visible fullscreen window (a game) keeps them on |
+| `screen0.lockAfter` | init-wayland | minutes, `0`: never | `0` | Lock screen → After … / Never | locks after this time without input |
+| `session.lockCommand` | init-wayland | command | `swaylock -f` | | the lock screen |
+| `session.lockBeforeSleep` | init-wayland | `true`, `false` | `true` | Lock screen → Lock before sleep | locks before the system sleeps |
+
+## Keyboard, mouse and touchpad
+
+All in init-wayland. Without a setting the device's or the system's value
+(`/etc/default/keyboard`) applies.
+
+| Setting | Type / values | What it does |
+|---|---|---|
+| `session.keyboard.layout` | XKB layout, e.g. `se`, `us,se` | keyboard layout |
+| `session.keyboard.variant` | XKB variant, e.g. `nodeadkeys` | |
+| `session.keyboard.model` | XKB model, e.g. `pc105` | |
+| `session.keyboard.options` | XKB options, e.g. `ctrl:nocaps,compose:ralt` | |
+| `session.keyboard.keymapFile` | path to an XKB keymap | a whole keymap instead of the above |
+| `session.keyboard.repeatRate` | keys per second, 0: no repeat (default 25) | key repeat |
+| `session.keyboard.repeatDelay` | milliseconds (default 600) | before the repeat starts |
+| `session.pointer.accelSpeed` | -1 … 1 | pointer speed |
+| `session.pointer.accelProfile` | `adaptive`, `flat` | acceleration |
+| `session.pointer.naturalScroll` | `true`, `false` | scroll direction |
+| `session.pointer.leftHanded` | `true`, `false` | buttons swapped |
+| `session.touchpad.tap` | `true`, `false` (default `true`) | tap to click |
+| `session.touchpad.disableWhileTyping` | `true`, `false` (default `true`) | |
+| `session.touchpad.clickMethod` | `buttonareas`, `clickfinger` | |
+| `session.touchpad.accelSpeed` / `accelProfile` / `naturalScroll` / `leftHanded` | as for the pointer | touchpads only; without them the `session.pointer.*` values |
+
+## Clipboard and bell
+
+| Setting | File | Type / values | Default | What it does |
+|---|---|---|---|---|
+| `session.clipboard.keep` | init-wayland | `true`, `false` | `true` | keep what was copied after its program quits |
+| `session.clipboard.primary` | init-wayland | `true`, `false` | `false` | also the middle click selection |
+| `session.clipboard.maxSize` | init-wayland | MiB per type | `32` | a copy with a larger type is not kept |
+| `session.bellCommand` | init-wayland | command | | run when a Wayland program rings the bell, at most every 200 ms (e.g. `paplay /usr/share/sounds/freedesktop/stereo/bell.oga`) |
+
+## Files and remote control
+
+| Setting | File | Type / values | Default | What it does |
+|---|---|---|---|---|
+| `session.keyFile` | init | path | `~/.fluxbox/keys` | key and mouse bindings |
+| `session.appsFile` | init | path | `~/.fluxbox/apps` | per program rules (see Apps file) |
+| `session.styleFile` | init | path of a style file or directory | | the style |
+| `session.styleOverlay` | init | path | `~/.fluxbox/overlay` | style keys that win over the style |
+| `session.iconTheme` | init | icon theme name | the system's | window icons by name |
+| `screen0.allowRemoteActions` | init | `true`, `false` | `false` | `fluxbox-remote-wayland` may run commands (queries starting with `_` always work) |
+
+## Apps file (`~/.fluxbox/apps`)
+
+Rules as in fluxbox: `[app] (pattern) … [end]`. The attributes read:
+
+| Attribute | Values |
+|---|---|
+| `[Workspace]` | number, from 0 |
+| `[Head]` | monitor number |
+| `[Dimensions]` | `{W H}`, also in percent (`{50% 50%}`) |
+| `[Position]` | `(CENTER/UPPERLEFT/…) {X Y}` |
+| `[Layer]` | fluxbox layer number (e.g. `{2}`: Top) or name |
+| `[Deco]` | as `defaultDeco` |
+| `[Sticky]`, `[Shaded]`, `[Minimized]`, `[Fullscreen]` | `{yes}` / `{no}` |
+| `[Maximized]` | `{yes}`, `{horz}`, `{vert}`, `{no}` |
+| `[Alpha]` | `{focused [unfocused]}` 0 … 255 |
+| `[FocusHidden]`, `[IconHidden]`, `[Hidden]` | `{yes}` / `{no}` |
+| `[FocusProtection]` | `Gain`, `Refuse`, `Deny`, `Lock`, `None` (combined with spaces or commas) |
+| `[Jump]` | `{yes}`: switch to its workspace |
+
+`[group] (pattern) … [end]` blocks: the windows of a group become tabs
+of one window.
+
+Not yet: the Remember menu (`[extramenus]`) and the other attributes (#34).
+
+## Styles
+
+fluxbox' style format (see fluxbox-style(5)); the overlay's keys win.
+Keys fluxbox-wayland reads beyond fluxbox 1.3, or that changed:
+
+| Key | Values | What it does |
+|---|---|---|
+| `window.tab.border.width` | pixels, 0: none (default 1) | the line between tabs in the titlebar (with more than one tab) |
+| `window.tab.border.color` | colour | its colour; without it the window's border colour |
+| `window.justify` | `left`, `center`, `right` | window titles (also in the tabs) |
+| `toolbar.iconbar.focused.justify`, `toolbar.iconbar.unfocused.justify` | `left`, `center`, `right` | iconbar titles (without them `toolbar.justify`) |
+| `window.menuicon.pixmap` (also `.focus`/`.unfocus`) | image | the MenuIcon button; without it the menu symbol |
+
+## Commands only fluxbox-wayland has
+
+For key bindings and menus, besides fluxbox' commands (fluxbox-keys(5)):
+
+| Command | What it does |
+|---|---|
+| `LockScreen` | starts `session.lockCommand` |
+| `ScreenOff` | the monitors off until the next input |
+| `RunDialog` | the run dialog (fbrun's replacement) |
+| `SetOutputMode NAME WxH@HZ` | a monitor's mode |
+| `SetFocusProtection gain\|refuse\|deny\|lock\|none` | the window's focus protection |
+| `MoveTabLeft`, `MoveTabRight` | the active tab one place left or right |
+
+## fluxbox settings not read yet
+
+fluxbox writes these to `init`; fluxbox-wayland keeps them there but does
+not use them (yet):
+
+| Setting | Why / issue |
+|---|---|
+| `screen0.tabs.intitlebar`, `screen0.tab.placement`, `screen0.tab.width`, `screen0.tabs.maxOver`, `session.tabPadding` | external tabs, #36 |
+| `screen0.showwindowposition` | the position while moving, #39 |
+| `screen0.edgeResizeSnapThreshold`, struts | #39 |
+| `screen0.slit.acceptKdeDockapps` | KDE dock apps, #29 |
+| `screen0.toolbar.button.<name>.label`, `.commands` | custom toolbar buttons, #10 |
+| `screen0.windowPlacement: AutoTabPlacement` | #36 |
+| `screen0.focusSameHead` | focus on one monitor (multi-monitor, #3) |
+| `screen0.opaqueMove` | Wayland windows always move live |
+| `session.cacheLife`, `session.cacheMax`, `session.colorsPerChannel`, `session.forcePseudoTransparency`, `session.ignoreBorder`, `session.configVersion` | X11 only (pixmap cache, colour depth, pseudo transparency) |
