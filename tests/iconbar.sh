@@ -47,7 +47,15 @@ clickbtn cc
 $H remote "Attach (title=bb|cc)" >/dev/null; sleep 0.5   # one group in cc's window (focused last)
 check "{groups}: a tab group has one button" "$($H remote _iconbar | wc -l | tr -d ' ')" 2
 mode "{static} (workspace)"
-check "{static}: a button per tab, in the order they were made" "$(titles)" "aa|bb|cc|"
+# a window's buttons in the order of its tabs (the group: cc, then bb that joined it)
+tabsof() { $H remote _windows | awk -F'\t' '{ for (i=1;i<=NF;i++) if (index($i,"tabtitles=")==1 && index($i,"|")) print substr($i,11) }'; }
+check "{static}: a button per tab, in the order of the tabs" "$(titles)" "aa|$(tabsof)|"
+check "the group: cc's window, bb joined it" "$(tabsof)" "cc|bb"
+# the tabs rearranged: the buttons follow (the group is focused, cc its
+# active tab: one place right; a click on its button would minimize it)
+$H remote MoveTabRight >/dev/null; sleep 0.4
+check "a tab moved: its button moves too" "$(titles)" "aa|bb|cc|"
+$H remote MoveTabLeft >/dev/null; sleep 0.4
 # the group's tab that is not shown (no window line has its title)
 inactive=bb
 [ "$($H remote _windows | grep -c 'title=bb')" = 1 ] && inactive=cc

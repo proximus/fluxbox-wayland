@@ -154,6 +154,17 @@ std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
     std::vector<Window *> order;
     if (m_iconStatic) {
         order.assign(m_server.windows.begin(), m_server.windows.end());
+        // a window by its oldest tab: it keeps its place when tabs come or go
+        if (!m_iconGroups) {
+            auto oldest = [](const Window *w) {
+                uint64_t o = UINT64_MAX;
+                for (const Client *c : w->clients)
+                    o = std::min<uint64_t>(o, c->creationOrder);
+                return o;
+            };
+            std::stable_sort(order.begin(), order.end(),
+                             [&](const Window *a, const Window *b) { return oldest(a) < oldest(b); });
+        }
     } else {
         for (Window *w : m_server.focusOrder)
             if (std::find(m_server.windows.begin(), m_server.windows.end(), w) != m_server.windows.end())
@@ -190,10 +201,8 @@ std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
             out.push_back({w, c});
         }
     }
-    if (m_iconStatic && !m_iconGroups)
-        std::stable_sort(out.begin(), out.end(), [](const IconEntry &a, const IconEntry &b) {
-            return a.client->creationOrder < b.client->creationOrder;
-        });
+    // a window's buttons in the order of its tabs (they were sorted by when
+    // each client was made: a tab dragged out and back was last)
     return out;
 }
 

@@ -284,6 +284,7 @@ void Window::moveTab(int delta) {
     std::swap(clients[i], clients[j]);
     activeIndex = j;
     frame->layout();
+    server.notifyWindowChanged(this); // the iconbar's buttons follow the tabs
 }
 
 void Window::showActiveClient() {
