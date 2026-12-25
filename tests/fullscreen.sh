@@ -30,5 +30,23 @@ $H remote "Fullscreen" >/dev/null; sleep 0.5
 f=$(focused); I move 640 $BOTTOM scroll 1; sleep 0.4
 check "after leaving fullscreen the toolbar works again" "$([ "$(focused)" != "$f" ] && echo switched || echo same)" switched
 
+# X11: a window that asks for fullscreen before it maps (SDL games) maps
+# fullscreen, above the dock, with no decorations
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+if [ -n "$X" ]; then
+    DISPLAY=$X ./${BUILD:-build}/tests/x11-icon 30 x11full fullscreen >/dev/null & XP=$!
+    sleep 1.5
+    OUT=$($H remote _outputs | head -1 | sed 's/^[^\t]*\t\([0-9,x-]*\).*/\1/')
+    row=$($H remote _windows | awk -F'\t' '/title=x11full/')
+    full=$(echo "$row" | tr '\t' '\n' | grep '^full=')
+    layer=$(echo "$row" | tr '\t' '\n' | grep '^layer=')
+    geom=$(echo "$row" | tr '\t' '\n' | grep '^geom=' | cut -d= -f2)
+    check "X11 fullscreen before map: fullscreen" "$full $layer" "full=1 layer=AboveDock"
+    check "X11 fullscreen before map: the whole output" "$geom" "$OUT"
+    kill $XP 2>/dev/null; wait $XP 2>/dev/null
+else
+    echo "skip X11 (no XWayland)"
+fi
+
 $H stop
 exit $fail

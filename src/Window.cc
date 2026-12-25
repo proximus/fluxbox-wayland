@@ -54,7 +54,9 @@ Window::Window(Server &s, Client *first) : server(s) {
             deco = DECO_NONE;
         w = std::max(1, first->width());
         h = std::max(1, first->height());
+        m_mappingFirst = true;
         attachClient(first, true);
+        m_mappingFirst = false;
     }
 }
 
@@ -111,15 +113,20 @@ void Window::attachClient(Client *c, bool activate, int pos) {
     // a tab that joins has the window's states: told nothing, a terminal that
     // joined a maximized window took the size of one that is not (whole
     // lines of text: a gap above the toolbar), and one dragged out of it
-    // stayed maximized (the new window it gets is not)
-    c->setMaximized(maxH, maxV);
-    uint32_t edges = 0;
-    if (maxH)
-        edges |= WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-    if (maxV)
-        edges |= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
-    c->setTiled(edges);
-    c->setFullscreen(fullscreen);
+    // stayed maximized (the new window it gets is not). Not the window made
+    // for a client that maps: its states are its own, applied after this
+    // (telling an X11 client "not fullscreen" clears the fullscreen it asked
+    // for before it mapped: a game came up as a window)
+    if (!m_mappingFirst) {
+        c->setMaximized(maxH, maxV);
+        uint32_t edges = 0;
+        if (maxH)
+            edges |= WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+        if (maxV)
+            edges |= WLR_EDGE_TOP | WLR_EDGE_BOTTOM;
+        c->setTiled(edges);
+        c->setFullscreen(fullscreen);
+    }
     showActiveClient();
     if (act && active() == c && (c->width() != w || c->height() != h))
         coverWith(act);

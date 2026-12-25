@@ -1,7 +1,7 @@
 // x11-icon.c - an X11 window with a window icon (_NET_WM_ICON) for
 // tests/icons.sh:
 //
-//   x11-icon SECONDS CLASS [none | dock [WxH]]
+//   x11-icon SECONDS CLASS [none | dock [WxH] | fullscreen]
 //
 // The icon is pure red, as 16x16 and 32x32; with "none" the window has no
 // icon (the window manager finds one by its class). With "dock" it is a dock
@@ -9,6 +9,8 @@
 // big (default 64x64), and asks for a new size when it gets SIGUSR1 (twice
 // as high). The window itself is grey. Prints the window id ("0x...").
 // SIGUSR2 sets the urgency hint (WM_HINTS UrgencyHint, like xterm's bell).
+// With "fullscreen" it asks for _NET_WM_STATE_FULLSCREEN before it maps, by
+// a client message to the root window (like SDL games, e.g. Dota 2).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include <signal.h>
 #include <stdio.h>
@@ -32,6 +34,7 @@ int main(int argc, char **argv) {
     double seconds = argc > 1 ? atof(argv[1]) : 5;
     const char *cls = argc > 2 ? argv[2] : "x11-icon";
     int dock = argc > 3 && !strcmp(argv[3], "dock");
+    int fullscreen = argc > 3 && !strcmp(argv[3], "fullscreen");
     int with_icon = !(argc > 3 && (!strcmp(argv[3], "none") || dock));
     int w = dock ? 64 : 300, h = dock ? 64 : 200;
     if (dock && argc > 4)
@@ -67,6 +70,21 @@ int main(int argc, char **argv) {
         }
         xcb_change_property(c, XCB_PROP_MODE_REPLACE, win, atom(c, "_NET_WM_ICON"), XCB_ATOM_CARDINAL, 32,
                             p - icon, icon);
+    }
+    if (fullscreen) {
+        xcb_client_message_event_t ev = {0};
+        ev.response_type = XCB_CLIENT_MESSAGE;
+        ev.format = 32;
+        ev.window = win;
+        ev.type = atom(c, "_NET_WM_STATE");
+        ev.data.data32[0] = 1; // _NET_WM_STATE_ADD
+        ev.data.data32[1] = atom(c, "_NET_WM_STATE_FULLSCREEN");
+        ev.data.data32[3] = 1; // source: an application
+        xcb_send_event(c, 0, scr->root,
+                       XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                       (const char *)&ev);
+        xcb_flush(c);
+        usleep(200000);
     }
     xcb_map_window(c, win);
     xcb_flush(c);

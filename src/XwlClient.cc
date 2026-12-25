@@ -225,9 +225,11 @@ public:
             handleRequestResize(ev->edges);
         });
         m_reqMaximize.connect(&xs->events.request_maximize, [this](void *) {
+            XTRACE(m_xs, "request maximize h=%d v=%d", m_xs->maximized_horz, m_xs->maximized_vert);
             handleRequestMaximize(m_xs->maximized_horz, m_xs->maximized_vert, true);
         });
         m_reqFullscreen.connect(&xs->events.request_fullscreen, [this](void *) {
+            XTRACE(m_xs, "request fullscreen %d%s", m_xs->fullscreen, window ? "" : " (not mapped)");
             handleRequestFullscreen(m_xs->fullscreen);
         });
         m_reqMinimize.connect(&xs->events.request_minimize, [this](void *data) {
@@ -512,6 +514,9 @@ private:
         m_lastY = m_xs->y;
         m_lastW = m_xs->width;
         m_lastH = m_xs->height;
+        XTRACE(m_xs, "map %d,%d %dx%d fullscreen=%d maximized=%d,%d decorations=0x%x", m_xs->x, m_xs->y,
+               m_xs->width, m_xs->height, m_xs->fullscreen, m_xs->maximized_horz, m_xs->maximized_vert,
+               m_xs->decorations);
         if (server.slit && isDockApp()) {
             mapped = true;
             server.slit->add(this);

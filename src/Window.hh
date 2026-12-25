@@ -49,6 +49,7 @@ public:
     NodeTag tag;
     uint64_t creationOrder = 0;
     uint32_t m_shownAtMs = 0; // when it was mapped (a parent named soon after places it again)
+    bool m_mappingFirst = false; // in the constructor: made for a client that maps
     wl_event_source *m_flashTimer = nullptr;
     // a tab that joined is shown once it has drawn at the window's size:
     // until then (or 1.5 s, a client that never answers) the tab active before covers it (the
