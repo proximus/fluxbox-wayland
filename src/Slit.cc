@@ -44,6 +44,10 @@ void Slit::reconfigure() {
     m_layer = l;
     wlr_scene_node_reparent(&tree->node, m_server.treeFor(l));
     m_autoHide = c.scrBool("slit.autoHide", false);
+    m_autoRaise = c.scrBool("slit.autoRaise", false);
+    m_raised = false;
+    if (m_autoRaise && m_pointerInside)
+        setRaised(true);
     m_maxOver = c.scrBool("slit.maxOver", false);
     m_alpha = std::clamp(c.scrInt("slit.alpha", 255), 0, 255);
     if (!m_autoHide)
@@ -214,7 +218,17 @@ bool Slit::contains(double lx, double ly) const {
 }
 
 void Slit::motion(double lx, double ly) {
-    if (!m_autoHide || m_clients.empty())
+    if (m_clients.empty())
+        return;
+    bool inside = contains(lx, ly);
+    if (inside != m_pointerInside) {
+        m_pointerInside = inside;
+        // slit.autoRaise: above the dock layer while the pointer is on it,
+        // back in its own when it leaves (fluxbox)
+        if (m_autoRaise)
+            setRaised(inside);
+    }
+    if (!m_autoHide)
         return;
     if (m_hidden && contains(lx, ly)) {
         setHidden(false);
@@ -228,6 +242,14 @@ void Slit::motion(double lx, double ly) {
             }, this);
         wl_event_source_timer_update(m_hideTimer, std::max(1, m_server.config.integer("session.autoRaiseDelay", 250)));
     }
+}
+
+void Slit::setRaised(bool above) {
+    if (above == m_raised)
+        return;
+    m_raised = above;
+    wlr_scene_node_reparent(&tree->node, m_server.treeFor(above ? Layer::AboveDock : m_layer));
+    wlr_scene_node_raise_to_top(&tree->node);
 }
 
 void Slit::toggleAbove() {
@@ -245,7 +267,7 @@ std::string Slit::describe() const {
     std::ostringstream o;
     const SlitRect &r = m_hidden ? m_geom.hidden : m_geom.frame;
     o << "visible=" << (tree->node.enabled ? 1 : 0) << "\tplacement=" << slitPlacementName(m_placement)
-      << "\tlayer=" << layerName(m_layer) << "\thidden=" << (m_hidden ? 1 : 0) << "\tgeom=" << r.x << "," << r.y
+      << "\tlayer=" << layerName(m_layer) << "\traised=" << (m_raised ? 1 : 0) << "\thidden=" << (m_hidden ? 1 : 0) << "\tgeom=" << r.x << "," << r.y
       << "," << r.w << "x" << r.h << "\n";
     for (size_t i = 0; i < m_clients.size() && i < m_geom.items.size(); ++i) {
         const SlitRect &it = m_geom.items[i];

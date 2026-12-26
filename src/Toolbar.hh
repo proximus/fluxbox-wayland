@@ -56,6 +56,8 @@ public:
     double dim() const { return m_dim; }
     double dimTarget() const { return m_dimTo; }
     wlr_box box() const; // layout position and size, borders included
+    // toolbar.autoRaise: in the AboveDock layer while the pointer is on it
+    bool raised() const { return m_raised; }
 
     NodeTag tag;
     wlr_scene_tree *tree = nullptr;
@@ -107,6 +109,13 @@ private:
     bool m_hidden = false; // auto hidden
     bool m_top = false;    // placement at the top of the screen
     int m_pressedTool = -1;
+    // the tool and button of the last press: a release there is a click
+    int m_downTool = -1, m_downBtn = 0;
+    Layer m_layer = Layer::Dock; // toolbar.layer
+    bool m_autoRaise = false;    // toolbar.autoRaise
+    bool m_raised = false;
+    void setRaised(bool above);
+    bool m_iconNone = false;     // iconbar.mode none: no buttons
     ClientPattern m_iconPattern;
     bool m_iconGroups = true, m_iconStatic = true; // iconbar.mode {groups} {static}
     std::string m_iconifiedPre = "( ", m_iconifiedPost = " )"; // iconbar.iconifiedPattern around %t

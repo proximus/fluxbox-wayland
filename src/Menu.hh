@@ -92,5 +92,6 @@ std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path);
 std::unique_ptr<Menu> buildWorkspaceMenu(Server &s);
 std::unique_ptr<Menu> buildClientMenu(Server &s, const std::string &pattern);
 std::unique_ptr<Menu> buildSlitMenu(Server &s);
+std::unique_ptr<Menu> buildToolbarMenu(Server &s); // right click on the toolbar, Configuration > Toolbar
 
 } // namespace fbwl

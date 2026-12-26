@@ -71,32 +71,35 @@ The line between tabs comes from the style (`window.tab.border.width`,
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
-| `screen0.iconbar.mode` | init | a client pattern with `{static}` (fixed order) and `{groups}` (one button per window instead of per tab), e.g. `{static groups} (workspace)` | `{static groups} (workspace)` | | which windows have a button and how; a window on another workspace that wants attention has one on every workspace until it has the focus |
-| `screen0.iconbar.alignment` | init | `Left`, `Right`, `Relative`, `RelativeSmart` | `Relative` | | `Relative`: buttons of equal width filling the iconbar; `RelativeSmart`: widths after the titles; `Left`/`Right`: `iconWidth` wide at that side |
+| `screen0.iconbar.mode` | init | a client pattern with `{static}` (fixed order) and `{groups}` (one button per window instead of per tab), e.g. `{static groups} (workspace)`; no pattern: all windows; `none`: no buttons | `{static groups} (workspace)` | Toolbar → Iconbar | which windows have a button and how; a window on another workspace that wants attention has one on every workspace until it has the focus |
+| `screen0.iconbar.alignment` | init | `Left`, `Right`, `Relative`, `RelativeSmart` | `Relative` | Toolbar → Iconbar → Alignment | `Relative`: buttons of equal width filling the iconbar; `RelativeSmart`: widths after the titles; `Left`/`Right`: `iconWidth` wide at that side |
 | `screen0.iconbar.iconWidth` | init | pixels | `128` | | button width with `Left`/`Right` |
 | `screen0.iconbar.iconTextPadding` | init | pixels | `10` | | space around the title |
-| `screen0.iconbar.usePixmap` | init | `true`, `false` | `true` | | the window's icon in its button |
+| `screen0.iconbar.usePixmap` | init | `true`, `false` | `true` | Toolbar → Iconbar → Show Pictures | the window's icon in its button |
 | `screen0.iconbar.iconifiedPattern` | init | text with `%t` for the title | `( %t )` | | the title of a minimized window |
 | `screen0.clientMenu.usePixmap` | init | `true`, `false` | `true` | | icons in the window lists (ClientMenu, workspace menu) |
 | `screen0.tooltipDelay` | init | milliseconds, `-1`: never | `500` | | the whole title of a cut off iconbar button or tab after this time |
 
 ## Toolbar
 
+A right click on the toolbar where a tool has no menu of its own (an empty part of the iconbar, the clock, the arrows) opens the toolbar menu, also Configuration → Toolbar: the settings below marked Toolbar, and the Iconbar and Clock submenus. On the workspace name a left click goes to the previous workspace, a right click to the next (fluxbox).
+
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
 | `screen0.toolbar.visible` | init | `true`, `false` | `true` | Toolbar | shown or not |
 | `screen0.toolbar.tools` | init | comma separated: `prevworkspace`, `workspacename`, `nextworkspace`, `iconbar`, `systemtray`, `prevwindow`, `nextwindow`, `clock` | `prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock` | | what is in it, in that order |
-| `screen0.toolbar.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight` | `BottomCenter` | | where it is (vertical placements: not yet, #10) |
-| `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | | its width in percent of the monitor |
+| `screen0.toolbar.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight` | `BottomCenter` | Toolbar → Placement | where it is (vertical placements: not yet, #10) |
+| `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | Toolbar → Width Percent | its width in percent of the monitor |
 | `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | | its height |
-| `screen0.toolbar.layer` | init | `AboveDock`, `Dock`, `Top`, `Normal`, `Bottom`, `Desktop` (or a fluxbox layer number) | `Dock` | | its layer |
+| `screen0.toolbar.layer` | init | `AboveDock`, `Dock`, `Top`, `Normal`, `Bottom`, `Desktop` (or a fluxbox layer number) | `Dock` | Toolbar → Layer | its layer |
 | `screen0.toolbar.onhead` | init | monitor number, from 1 | `1` | | on which monitor |
 | `screen0.toolbar.autoHide` | init | `true`, `false` | `false` | Toolbar | hidden until the pointer touches its edge |
+| `screen0.toolbar.autoRaise` | init | `true`, `false` | `false` | Toolbar | above the dock layer while the pointer is on it |
 | `screen0.toolbar.maxOver` | init | `true`, `false` | `false` | Toolbar | maximized windows cover it |
-| `screen0.toolbar.alpha` | init | 0 … 255 | `255` | | its opacity |
+| `screen0.toolbar.alpha` | init | 0 … 255 | `255` | Toolbar → Alpha | its opacity |
 | `screen0.toolbar.dimAfter` | init-wayland | seconds, 0: never | `0` | Toolbar → Dim when idle | dims after this time without the pointer over it (OLED) |
 | `screen0.toolbar.dimLevel` | init-wayland | percent brightness when dimmed, 0: black | `25` | Toolbar → Dim when idle | how dark |
-| `screen0.strftimeFormat` | init | strftime format | `%k:%M` | | the clock |
+| `screen0.strftimeFormat` | init | strftime format | `%k:%M` | Toolbar → Clock (12h/24h, Edit Clock Format) | the clock |
 | `screen0.systray.pinLeft` | init | tray icon ids, comma or space separated (ids: `fluxbox-remote-wayland _trayicons`, last column) | | | these tray icons first, in this order |
 | `screen0.systray.pinRight` | init | as above | | | these last |
 
@@ -108,6 +111,7 @@ The line between tabs comes from the style (`window.tab.border.width`,
 | `screen0.slit.layer` | init | as `toolbar.layer` | `Dock` | Slit menu | its layer |
 | `screen0.slit.onhead` | init | monitor number, 0: the first | `0` | | on which monitor |
 | `screen0.slit.autoHide` | init | `true`, `false` | `false` | Slit menu | hidden until the pointer touches it |
+| `screen0.slit.autoRaise` | init | `true`, `false` | `false` | Slit menu | above the dock layer while the pointer is on it |
 | `screen0.slit.maxOver` | init | `true`, `false` | `false` | Slit menu | maximized windows cover it |
 | `screen0.slit.alpha` | init | 0 … 255 | `255` | Slit menu | its opacity |
 | `session.slitlistFile` | init | path | `~/.fluxbox/slitlist` | | the order of the dock apps |

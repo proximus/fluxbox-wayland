@@ -103,6 +103,15 @@ I move $((OW - 1)) $((OH - 10)); sleep 0.5
 check "the pointer at the edge shows it" "$(slitf hidden)" 0
 I move 200 200; sleep 0.8
 check "and away hides it again" "$(slitf hidden)" 1
+# autoRaise: above the dock layer while the pointer is on it (fluxbox)
+init "placement: RightBottom" "autoHide: false" "maxOver: false" "autoRaise: true"
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "autoRaise: not raised" "$(slitf raised)" 0
+G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
+I move $((SX + 4)) $((SY + 4)); sleep 0.3
+check "the pointer on it: raised" "$(slitf raised)" 1
+I move 200 200; sleep 0.3
+check "away: back in its layer" "$(slitf raised)" 0
 
 # the order from the slitlist file at the next start
 kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null; sleep 0.5

@@ -362,7 +362,8 @@ std::string Ipc::handle(const std::string &line) {
         char dim[64];
         snprintf(dim, sizeof dim, "dim=%.2f\ttarget=%.2f", s.toolbar->dim(), s.toolbar->dimTarget());
         std::ostringstream o;
-        o << "visible=1\tgeom=" << b.x << "," << b.y << "," << b.width << "x" << b.height << "\t" << dim << "\n";
+        o << "visible=1\tgeom=" << b.x << "," << b.y << "," << b.width << "x" << b.height << "\t" << dim
+          << "\traised=" << (s.toolbar->raised() ? 1 : 0) << "\n";
         return o.str();
     }
     if (cmd == "_iconbar") {

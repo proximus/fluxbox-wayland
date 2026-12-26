@@ -16,6 +16,8 @@
 #include "Slit.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
+#include "ToolbarSettings.hh"
+#include "TextDialog.hh"
 #include "Window.hh"
 
 #include <algorithm>
@@ -501,6 +503,7 @@ std::unique_ptr<Menu> slitMenu(Server &s) {
             addChoice(*layer, layerName(l), "slit.layer", layerName(l), "Dock");
         menu.addSubmenu("Layer", std::move(layer));
         addToggle(menu, "Auto hide", "slit.autoHide", false);
+        addToggle(menu, "Auto raise", "slit.autoRaise", false);
         addToggle(menu, "Maximize Over", "slit.maxOver", false);
         menu.addSubmenu("Alpha", alphaMenu(s, "Alpha", "slit.alpha"));
         if (s.slit && s.slit->clients().size() > 1) {
@@ -556,6 +559,104 @@ std::unique_ptr<Menu> toolbarDimMenu(Server &s) {
     return m;
 }
 
+// The toolbar's Iconbar submenu, like fluxbox': its modes (the pattern of
+// iconbar.mode; the {static} {groups} options kept), alignment, pictures.
+std::unique_ptr<Menu> iconbarMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Iconbar");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        const std::string def = "{static groups} (workspace)";
+        auto mode = [&s, def] { return s.config.scr("iconbar.mode", def); };
+        for (auto [label, pattern] : {std::pair{"None", "none"}, std::pair{"Icons", "(minimized=yes)"},
+                                      std::pair{"No Icons", "(minimized=no)"},
+                                      std::pair{"Workspace Icons", "(minimized=yes) (workspace)"},
+                                      std::pair{"Workspace No Icons", "(minimized=no) (workspace)"},
+                                      std::pair{"Workspace", "(workspace)"}, std::pair{"All Windows", ""}}) {
+            std::string p = pattern;
+            auto &it = menu.addAction(label, [mode, p](Server &s, CmdContext &) {
+                setAndApply(s, "iconbar.mode", iconbarWithPattern(mode(), p));
+            });
+            it.selected = [mode, p] { return iconbarPattern(mode()) == iconbarPattern(p); };
+            it.closeOnActivate = false;
+        }
+        menu.addSeparator();
+        // fluxbox-wayland: the {static} and {groups} options (#32)
+        for (auto [label, option] : {std::pair{"Fixed Order", "static"}, std::pair{"One Button per Window", "groups"}}) {
+            std::string o = option;
+            auto &it = menu.addAction(label, [mode, o](Server &s, CmdContext &) {
+                std::string m = mode();
+                setAndApply(s, "iconbar.mode", iconbarWithOption(m, o, !iconbarOption(m, o)));
+            });
+            it.selected = [mode, o] { return iconbarOption(mode(), o); };
+            it.closeOnActivate = false;
+        }
+        menu.addSeparator();
+        auto align = std::make_unique<Menu>(s, "Alignment");
+        for (auto [label, value] : {std::pair{"Left", "Left"}, std::pair{"Relative", "Relative"},
+                                    std::pair{"Relative (Smart)", "RelativeSmart"}, std::pair{"Right", "Right"}})
+            addChoice(*align, label, "iconbar.alignment", value, "Relative");
+        menu.addSubmenu("Alignment", std::move(align));
+        addToggle(menu, "Show Pictures", "iconbar.usePixmap", true);
+    };
+    return m;
+}
+
+// The toolbar's Clock submenu, like fluxbox' ClockTool menu.
+std::unique_ptr<Menu> clockMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Clock");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto fmt = [&s] { return s.config.scr("strftimeFormat", "%k:%M"); };
+        auto &h24 = menu.addAction("Clock: 24h", [fmt](Server &s, CmdContext &) {
+            setAndApply(s, "strftimeFormat", clock24h(fmt()));
+        });
+        h24.selected = [fmt] { return !clockIs12h(fmt()); };
+        h24.closeOnActivate = false;
+        auto &h12 = menu.addAction("Clock: 12h", [fmt](Server &s, CmdContext &) {
+            setAndApply(s, "strftimeFormat", clock12h(fmt()));
+        });
+        h12.selected = [fmt] { return clockIs12h(fmt()); };
+        h12.closeOnActivate = false;
+        menu.addAction("Edit Clock Format", [](Server &s, CmdContext &) { openClockFormatDialog(s); });
+    };
+    return m;
+}
+
+// The toolbar's menu (right click on the toolbar, Configuration > Toolbar),
+// like fluxbox': visible, auto hide, auto raise, width, maximize over, layer,
+// placement, alpha, ours dim when idle, and the iconbar's and the clock's.
+std::unique_ptr<Menu> toolbarMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Toolbar");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        addToggle(menu, "Visible", "toolbar.visible", true);
+        addToggle(menu, "Auto hide", "toolbar.autoHide", false);
+        addToggle(menu, "Auto raise", "toolbar.autoRaise", false);
+        auto width = std::make_unique<Menu>(s, "Width Percent");
+        for (int pct : {100, 90, 80, 75, 66, 50, 33, 25})
+            addChoice(*width, std::to_string(pct) + "%", "toolbar.widthPercent", std::to_string(pct), "100");
+        menu.addSubmenu("Width Percent", std::move(width));
+        addToggle(menu, "Maximize Over", "toolbar.maxOver", false);
+        auto layer = std::make_unique<Menu>(s, "Layer");
+        for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})
+            addChoice(*layer, layerName(l), "toolbar.layer", layerName(l), "Dock");
+        menu.addSubmenu("Layer", std::move(layer));
+        // vertical placements: not yet (#10)
+        auto place = std::make_unique<Menu>(s, "Placement");
+        for (auto [label, value] : {std::pair{"Top Left", "TopLeft"}, std::pair{"Top Center", "TopCenter"},
+                                    std::pair{"Top Right", "TopRight"}, std::pair{"Bottom Left", "BottomLeft"},
+                                    std::pair{"Bottom Center", "BottomCenter"}, std::pair{"Bottom Right", "BottomRight"}})
+            addChoice(*place, label, "toolbar.placement", value, "BottomCenter");
+        menu.addSubmenu("Placement", std::move(place));
+        menu.addSubmenu("Alpha", alphaMenu(s, "Alpha", "toolbar.alpha"));
+        menu.addSubmenu("Dim when idle", toolbarDimMenu(s));
+        menu.addSeparator();
+        menu.addSubmenu("Iconbar", iconbarMenu(s));
+        menu.addSubmenu("Clock", clockMenu(s));
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title.empty() ? "Configuration" : title);
     m->populate = [](Menu &menu) {
@@ -601,12 +702,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
 
         addToggle(menu, "Workspace Warping", "workspacewarping", true);
 
-        auto toolbar = std::make_unique<Menu>(s, "Toolbar");
-        addToggle(*toolbar, "Visible", "toolbar.visible", true);
-        addToggle(*toolbar, "Auto hide", "toolbar.autoHide", false);
-        addToggle(*toolbar, "Maximize Over", "toolbar.maxOver", false);
-        toolbar->addSubmenu("Dim when idle", toolbarDimMenu(s));
-        menu.addSubmenu("Toolbar", std::move(toolbar));
+        menu.addSubmenu("Toolbar", toolbarMenu(s));
         if (s.slit)
             menu.addSubmenu("Slit", slitMenu(s));
         // after changing a file by hand: read everything again
@@ -764,6 +860,7 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
 } // namespace
 
 std::unique_ptr<Menu> buildSlitMenu(Server &s) { return slitMenu(s); }
+std::unique_ptr<Menu> buildToolbarMenu(Server &s) { return toolbarMenu(s); }
 
 std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
     // the menu is built again on Reconfigure: the programs read again then

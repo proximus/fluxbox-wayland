@@ -150,7 +150,38 @@ Configuration/
   Toolbar/
     Visible
     Auto hide
+    Auto raise
+    Width Percent/
+      100%
+      90%
+      80%
+      75%
+      66%
+      50%
+      33%
+      25%
     Maximize Over
+    Layer/
+      AboveDock
+      Dock
+      Top
+      Normal
+      Bottom
+      Desktop
+    Placement/
+      Top Left
+      Top Center
+      Top Right
+      Bottom Left
+      Bottom Center
+      Bottom Right
+    Alpha/
+      100%
+      90%
+      80%
+      70%
+      60%
+      50%
     Dim when idle/
       Never
       After 5 seconds
@@ -163,6 +194,29 @@ Configuration/
         10%
         25%
         50%
+    --
+    Iconbar/
+      None
+      Icons
+      No Icons
+      Workspace Icons
+      Workspace No Icons
+      Workspace
+      All Windows
+      --
+      Fixed Order
+      One Button per Window
+      --
+      Alignment/
+        Left
+        Relative
+        Relative (Smart)
+        Right
+      Show Pictures
+    Clock/
+      Clock: 24h
+      Clock: 12h
+      Edit Clock Format
   Slit/
     Placement/
       Top Left
@@ -185,6 +239,7 @@ Configuration/
       Bottom
       Desktop
     Auto hide
+    Auto raise
     Maximize Over
     Alpha/
       100%

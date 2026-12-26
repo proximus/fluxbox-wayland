@@ -75,6 +75,8 @@ private:
     SlitPlacement m_placement = SlitPlacement::RightBottom;
     Layer m_layer = Layer::Dock;
     bool m_autoHide = false, m_maxOver = false, m_reserve = false;
+    bool m_autoRaise = false, m_pointerInside = false, m_raised = false; // slit.autoRaise
+    void setRaised(bool above);
     bool m_hidden = false;
     int m_alpha = 255;
     Output *m_output = nullptr;

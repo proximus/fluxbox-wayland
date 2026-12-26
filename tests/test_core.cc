@@ -23,6 +23,7 @@
 #include "StringUtil.hh"
 #include "Texture.hh"
 #include "Theme.hh"
+#include "ToolbarSettings.hh"
 
 #include <cstdio>
 #include <fstream>
@@ -1219,6 +1220,40 @@ static void testAutoScale() {
     CHECK_EQ(autoScale(0, 0, 600, 340, false), 1.0);
 }
 
+static void testToolbarSettings() {
+    // the clock: 12 / 24 hours (fluxbox' ClockTool menu)
+    CHECK(!clockIs12h("%k:%M"));
+    CHECK(clockIs12h("%l:%M %p"));
+    CHECK(clockIs12h("%r"));
+    CHECK(!clockIs12h("100%% %H"));
+    CHECK_EQ(clock12h("%k:%M"), std::string("%l:%M %p"));
+    CHECK_EQ(clock12h("%a %H:%M"), std::string("%a %I:%M %p"));
+    CHECK_EQ(clock12h("%T"), std::string("%r")); // %r has AM/PM
+    CHECK_EQ(clock12h("%I:%M %p"), std::string("%I:%M %p"));
+    CHECK_EQ(clock24h("%l:%M %p"), std::string("%k:%M"));
+    CHECK_EQ(clock24h("%a %I:%M%P"), std::string("%a %H:%M"));
+    CHECK_EQ(clock24h("%r"), std::string("%T"));
+    CHECK_EQ(clock24h(clock12h("%d %b %k:%M")), std::string("%d %b %k:%M"));
+    CHECK_EQ(clock12h("50%%H %H"), std::string("50%%H %I %p")); // %% is a literal %
+
+    // iconbar.mode: the pattern and the {static} {groups} options
+    CHECK_EQ(iconbarPattern("{static groups} (workspace)"), std::string("(workspace)"));
+    CHECK_EQ(iconbarPattern("{static}  (Workspace)   (minimized=no)"), std::string("(workspace) (minimized=no)"));
+    CHECK_EQ(iconbarPattern("{static groups}"), std::string());
+    CHECK_EQ(iconbarPattern("none"), std::string("none"));
+    CHECK(iconbarOption("{static groups} (workspace)", "groups"));
+    CHECK(!iconbarOption("{static} (workspace)", "groups"));
+    CHECK_EQ(iconbarWithPattern("{static} (workspace)", ""), std::string("{static}"));
+    CHECK_EQ(iconbarWithPattern("{static groups} (workspace)", "(minimized=yes)"),
+             std::string("{static groups} (minimized=yes)"));
+    CHECK_EQ(iconbarWithPattern("(workspace)", "none"), std::string("none"));
+    CHECK_EQ(iconbarWithOption("{static} (workspace)", "groups", true), std::string("{static groups} (workspace)"));
+    CHECK_EQ(iconbarWithOption("{groups} (workspace)", "static", true), std::string("{static groups} (workspace)"));
+    CHECK_EQ(iconbarWithOption("{static groups} (workspace)", "static", false), std::string("{groups} (workspace)"));
+    CHECK_EQ(iconbarWithOption("{static} (workspace)", "static", false), std::string("(workspace)"));
+    CHECK_EQ(iconbarWithOption("{static groups}", "groups", false), std::string("{static}"));
+}
+
 int main() {
     testStringUtil();
     testInitWayland();
@@ -1234,6 +1269,7 @@ int main() {
     testDefaultFiles();
     testDesktopApps();
     testAutoScale();
+    testToolbarSettings();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();

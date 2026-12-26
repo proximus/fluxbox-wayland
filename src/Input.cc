@@ -920,6 +920,8 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
 
     if (toolbarOnTop(*this, cx, cy)) {
         toolbar->motion(cx, cy);
+        if (slit)
+            slit->motion(cx, cy); // left the slit for the toolbar
         if (m_grab.mode == Grab::None) {
             tipOff.keep = true;
             updateTooltip(*this, Hit{}, cx, cy);

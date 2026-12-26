@@ -90,6 +90,7 @@ void openRunDialog(Server &s);              // fbrun: a command line, history in
 void openCommandDialog(Server &s);          // CommandDialog: a fluxbox command
 void openSetTitleDialog(Server &s, Window *w);
 void openWorkspaceNameDialog(Server &s);    // the current workspace's name
+void openClockFormatDialog(Server &s);      // the toolbar's Clock > Edit Clock Format: strftimeFormat
 void openResourceDialog(Server &s);         // SetResourceValueDialog: "name value"
 
 } // namespace fbwl

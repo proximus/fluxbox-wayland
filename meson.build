@@ -99,6 +99,7 @@ core_srcs = files(
   'src/LineEdit.cc',
   'src/DefaultFiles.cc',
   'src/DesktopApps.cc',
+  'src/ToolbarSettings.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

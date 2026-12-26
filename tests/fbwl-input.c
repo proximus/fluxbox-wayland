@@ -305,10 +305,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(c, "type") && i + 1 < argc) {
             const char *t = argv[++i];
             for (; *t; ++t) {
-                char name[8];
-                if (*t == ' ')
-                    snprintf(name, sizeof name, "space");
-                else
+                // the keysym's name: "%" is percent, ":" colon, " " space
+                char name[64];
+                xkb_keysym_t ks = xkb_utf32_to_keysym((unsigned char)*t);
+                if (ks == XKB_KEY_NoSymbol || xkb_keysym_get_name(ks, name, sizeof name) <= 0)
                     snprintf(name, sizeof name, "%c", *t);
                 combo(name, 0);
             }

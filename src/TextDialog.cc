@@ -386,6 +386,22 @@ void openWorkspaceNameDialog(Server &s) {
     showDialog(s, std::move(o));
 }
 
+void openClockFormatDialog(Server &s) {
+    TextDialog::Options o;
+    o.title = "Edit Clock Format";
+    o.text = s.config.scr("strftimeFormat", "%k:%M");
+    o.hint = "strftime format, e.g. %a %H:%M";
+    o.accept = [&s](const std::string &line) {
+        std::string f = trim(line);
+        if (f.empty())
+            return;
+        s.config.setScr("strftimeFormat", f);
+        s.saveRC();
+        s.reconfigure();
+    };
+    showDialog(s, std::move(o));
+}
+
 void openResourceDialog(Server &s) {
     TextDialog::Options o;
     o.title = "Set Resource Value";

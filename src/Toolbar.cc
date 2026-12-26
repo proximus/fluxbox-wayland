@@ -1,6 +1,7 @@
 // Toolbar.cc - the fluxbox toolbar.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Toolbar.hh"
+#include "Menu.hh"
 #include "CommandParser.hh"
 #include "Client.hh"
 #include "IdlePolicy.hh"
@@ -64,8 +65,13 @@ void Toolbar::reconfigure() {
     }
     Layer l = Layer::Dock;
     parseLayer(c.scr("toolbar.layer", "Dock"), l);
+    m_layer = l;
+    m_autoRaise = c.scrBool("toolbar.autoRaise", false);
+    m_raised = false;
     wlr_scene_node_reparent(&tree->node, m_server.treeFor(l));
     wlr_scene_node_raise_to_top(&tree->node);
+    if (m_autoRaise && m_pointerInside)
+        setRaised(true);
     std::string mode = c.scr("iconbar.mode", "{static groups} (workspace)");
     std::string rest;
     // the options in braces, like fluxbox' FocusableList::parseArgs: none
@@ -77,7 +83,12 @@ void Toolbar::reconfigure() {
             m_iconGroups |= lo == "groups";
             m_iconStatic |= lo == "static";
         }
-    m_iconPattern.parse(rest.empty() ? "(workspace)" : rest);
+    // like fluxbox: no pattern is all windows ("{static groups}", the menu's
+    // All Windows), "none" no buttons at all
+    m_iconNone = iequals(trim(rest), "none");
+    m_iconPattern = ClientPattern();
+    if (!m_iconNone && !rest.empty())
+        m_iconPattern.parse(rest);
     // iconbar.iconifiedPattern: the text around a minimized window's title
     std::string ip = c.scr("iconbar.iconifiedPattern", "( %t )");
     size_t t = ip.find("%t");
@@ -151,6 +162,8 @@ std::string Toolbar::clockText() const {
 // focus order, most recent first; {groups} a button per window (tab group),
 // otherwise one per client.
 std::vector<Toolbar::IconEntry> Toolbar::iconEntries() const {
+    if (m_iconNone)
+        return {};
     std::vector<Window *> order;
     if (m_iconStatic) {
         order.assign(m_server.windows.begin(), m_server.windows.end());
@@ -779,6 +792,8 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     }
     int ti = toolAt(lx);
     if (pressed) {
+        m_downTool = ti;
+        m_downBtn = btn;
         if (ti >= 0 && btn == 1) {
             ToolType tt = m_tools[ti].type;
             if (tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
@@ -802,8 +817,19 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         m_pressedTool = -1;
         render();
     }
-    if (ti < 0)
+    // pressed and released on the same tool with the same button
+    bool clicked = m_downTool == ti && m_downBtn == btn;
+    m_downTool = -1;
+    // the toolbar's menu (fluxbox: a right click where the tool has none of
+    // its own: an empty part of the iconbar, the clock, the arrows)
+    auto toolbarMenu = [&] {
+        if (clicked && btn == 3)
+            m_server.showTrayMenu(buildToolbarMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
+    };
+    if (ti < 0) {
+        toolbarMenu();
         return true;
+    }
     ToolType tt = m_tools[ti].type;
     if (btn == 1 && was_pressed) {
         if (tt == ToolType::PrevWorkspace)
@@ -818,8 +844,10 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     }
     if (tt == ToolType::Iconbar) {
         Window *w = windowAt(lx, ly);
-        if (!w)
+        if (!w) {
+            toolbarMenu();
             return true;
+        }
         Client *c = clientAt(lx, ly);
         if (btn == 1) {
             // a button of a tab that is not the active one (without
@@ -837,9 +865,14 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         } else if (btn == 2) {
             w->lower();
         }
-    } else if (tt == ToolType::WorkspaceName && btn == 3) {
-        if (m_server.workspaceMenu)
-            m_server.showMenu(m_server.workspaceMenu.get(), static_cast<int>(lx), static_cast<int>(ly));
+    } else if (tt == ToolType::WorkspaceName) {
+        // like fluxbox' ToolFactory: left the previous workspace, right the next
+        if (clicked && btn == 1)
+            m_server.nextWorkspace(-1, true);
+        else if (clicked && btn == 3)
+            m_server.nextWorkspace(1, true);
+    } else {
+        toolbarMenu();
     }
     return true;
 }
@@ -850,6 +883,10 @@ void Toolbar::motion(double lx, double ly) {
     bool inside = contains(lx, ly);
     if (inside != m_pointerInside) {
         m_pointerInside = inside;
+        // toolbar.autoRaise: above the dock layer while the pointer is on it,
+        // back in its own when it leaves (fluxbox)
+        if (m_autoRaise)
+            setRaised(inside);
         if (inside) {
             wl_event_source_timer_update(m_dimTimer, 0);
             fadeTo(0, 150);
@@ -875,5 +912,13 @@ void Toolbar::motion(double lx, double ly) {
 }
 
 void Toolbar::leave() {}
+
+void Toolbar::setRaised(bool above) {
+    if (above == m_raised)
+        return;
+    m_raised = above;
+    wlr_scene_node_reparent(&tree->node, m_server.treeFor(above ? Layer::AboveDock : m_layer));
+    wlr_scene_node_raise_to_top(&tree->node);
+}
 
 } // namespace fbwl
