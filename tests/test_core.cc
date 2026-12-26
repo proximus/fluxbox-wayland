@@ -1065,7 +1065,7 @@ static void testDesktopApps() {
     env.desktops = {"fluxbox"};
     env.locales = localeNames("sv_SE.UTF-8");
     env.terminal = "term";
-    env.haveProgram = [](const std::string &p) { return p != "missing"; };
+    env.haveProgram = [](const std::string &p) { return p.find("missing") == std::string::npos; };
 
     CHECK(localeNames("sv_SE.UTF-8@euro") == (std::vector<std::string>{"sv_SE@euro", "sv_SE", "sv@euro", "sv"}));
     CHECK(localeNames("de") == (std::vector<std::string>{"de"}));
@@ -1080,6 +1080,20 @@ static void testDesktopApps() {
     CHECK_EQ(execToCommand("app %i", "A", "", ""), std::string("app"));
     CHECK_EQ(execToCommand("sh -c \"echo \\\"x\\\"\" %f", "A", "", ""), std::string("sh -c \"echo \\\"x\\\"\""));
     CHECK_EQ(execToCommand("app %", "A", "", ""), std::string("app"));
+
+    // the program an entry runs
+    CHECK_EQ(execProgram("firefox %u"), std::string("firefox"));
+    CHECK_EQ(execProgram("  \"/opt/my app/run\" --x"), std::string("/opt/my app/run"));
+    CHECK_EQ(execProgram("env WINEPREFIX=\"/home/u/Games/a b\" wine C:\\\\x.exe"), std::string("wine"));
+    CHECK_EQ(execProgram("env -u FOO BAR=1 -i prog"), std::string("prog"));
+    CHECK_EQ(execProgram("/usr/bin/env A=1 prog"), std::string("prog"));
+    CHECK_EQ(execProgram("LANG=C prog"), std::string("prog"));
+    CHECK_EQ(execProgram("'it'\\''s' x"), std::string("it's"));
+    CHECK_EQ(execProgram("my\\ prog x"), std::string("my prog"));
+    CHECK_EQ(execProgram("sh -c \"a=1 b\""), std::string("sh"));
+    CHECK_EQ(execProgram("1=x prog"), std::string("1=x")); // not a NAME=
+    CHECK_EQ(execProgram("env A=1"), std::string());
+    CHECK_EQ(execProgram(""), std::string());
 
     DesktopApp a;
     CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=Files\nName[sv]=Filer\nExec=nautilus "
@@ -1112,11 +1126,24 @@ static void testDesktopApps() {
         "[Desktop Entry]\nType=Application\nName=E\n",
         "[Desktop Entry]\nType=Application\nExec=x\n",
         "[Other]\nType=Application\nName=O\nExec=x\n",
+        "[Desktop Entry]\nType=Application\nName=M\nExec=missing --x\n",
+        "[Desktop Entry]\nType=Application\nName=W\nExec=env WINEPREFIX=\"/p\" missing C:\\\\a.exe\n",
+        "[Desktop Entry]\nType=Application\nName=P\nExec=./missing\nPath=.\n",
+        "[Desktop Entry]\nType=Application\nName=Q\nExec=\"\"\n",
     };
     for (const char *t : no)
         CHECK(!parseDesktopEntry(t, "no", env, a));
     CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=F\nExec=x\nOnlyShowIn=GNOME;fluxbox;\n"
                             "TryExec=there\n", "f", env, a));
+    // ./game in Path=: looked for there
+    std::string asked;
+    DesktopEnv env2 = env;
+    env2.haveProgram = [&asked](const std::string &p) { asked = p; return true; };
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=G\nExec=./game -w\nPath=/opt/g\n", "g", env2, a));
+    CHECK_EQ(asked, std::string("/opt/g/./game"));
+    CHECK_EQ(a.command, std::string("cd '/opt/g' && ./game -w"));
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=Wi\nExec=winecfg\nCategories=Wine;\n", "w", env, a));
+    CHECK_EQ(a.category, std::string("Wine"));
 
     // directories: the first one with an id decides, subdirectories, sorted
     std::string b = "/tmp/fbwl-desktopapps";
@@ -1137,6 +1164,26 @@ static void testDesktopApps() {
     for (const auto &x : list)
         got += x.id + "=" + x.command + ";";
     CHECK_EQ(got, std::string("alpha=mine;kde-konsole=konsole;zed=zed;"));
+
+    // Wine's entries: in its folders, the Wine category; deep ones too
+    std::string w = b + "/wine/applications";
+    if (system(("mkdir -p '" + w + "/wine/Programs/Pub/Game One/Extras'").c_str()) != 0)
+        return;
+    writeText(w + "/wine/Programs/Pub/Game One/Game One.desktop",
+              "[Desktop Entry]\nType=Application\nName=Game One\nExec=env WINEPREFIX=\"/p\" wine a.exe\n");
+    writeText(w + "/wine/Programs/Pub/Game One/Extras/Manual.desktop",
+              "[Desktop Entry]\nType=Application\nName=Manual\nExec=env WINEPREFIX=\"/p\" wine m.exe\n");
+    writeText(w + "/wine/Programs/Gone.desktop",
+              "[Desktop Entry]\nType=Application\nName=Gone\nExec=env WINEPREFIX=\"/p\" missing g.exe\n");
+    auto wl = readApplications({w}, env);
+    got.clear();
+    for (const auto &x : wl) {
+        got += x.name + "=" + x.category + ":";
+        for (const auto &f : x.folders)
+            got += f + "/";
+        got += ";";
+    }
+    CHECK_EQ(got, std::string("Game One=Wine:Pub/Game One/;Manual=Wine:Pub/Game One/Extras/;"));
     std::string sig1 = applicationsSignature(dirs);
     CHECK(sig1 != sig0);
     CHECK_EQ(applicationsSignature(dirs), sig1); // nothing changed

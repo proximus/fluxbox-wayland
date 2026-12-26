@@ -121,6 +121,7 @@ struct AppMenuCache {
     std::vector<DesktopApp> apps;
     std::vector<std::string> iconFiles; // apps[i]'s icon file, "" without
     std::map<std::string, std::string> categoryIcons;
+    std::string folderIcon;
 };
 
 AppMenuCache &appMenuCache() {
@@ -152,7 +153,8 @@ const char *categoryIconName(const std::string &key) {
         {"Graphics", "applications-graphics"},     {"Network", "applications-internet"},
         {"Office", "applications-office"},         {"Science", "applications-science"},
         {"Settings", "preferences-desktop"},       {"System", "applications-system"},
-        {"Utility", "applications-utilities"},     {"", "applications-other"},
+        {"Utility", "applications-utilities"},     {"Wine", "wine"},
+        {"", "applications-other"},
     };
     auto it = icons.find(key);
     return it == icons.end() ? "applications-other" : it->second;
@@ -176,21 +178,46 @@ void populateApplications(Menu &menu) {
         for (const auto &[key, label] : appCategories())
             c.categoryIcons[key] = findIcon(categoryIconName(key), 48, 1, theme);
         c.categoryIcons[""] = findIcon(categoryIconName(""), 48, 1, theme);
+        c.folderIcon = findIcon("folder", 48, 1, theme);
         wlr_log(WLR_INFO, "applications menu: %zu programs", c.apps.size());
     }
     std::map<std::string, std::vector<size_t>> groups;
     for (size_t i = 0; i < c.apps.size(); ++i)
         groups[c.apps[i].category].push_back(i);
+    // a category's programs; Wine's in their folders (folders first)
+    struct Folder {
+        std::map<std::string, std::unique_ptr<Folder>> sub;
+        std::vector<size_t> apps;
+    };
+    std::function<void(Menu &, const Folder &)> fill = [&](Menu &into, const Folder &f) {
+        for (const auto &[name, child] : f.sub) {
+            auto sm = std::make_unique<Menu>(s, name);
+            fill(*sm, *child);
+            into.addSubmenu(name, std::move(sm), c.folderIcon);
+        }
+        for (size_t i : f.apps) {
+            std::string cmd = c.apps[i].command;
+            auto &item = into.addAction(c.apps[i].name, [cmd](Server &srv, CmdContext &) { srv.spawn(cmd); });
+            item.icon = c.iconFiles[i];
+        }
+    };
     auto addGroup = [&](const std::string &key, const std::string &label) {
         auto it = groups.find(key);
         if (it == groups.end())
             return;
-        auto sub = std::make_unique<Menu>(s, label);
+        Folder root;
         for (size_t i : it->second) {
-            std::string cmd = c.apps[i].command;
-            auto &item = sub->addAction(c.apps[i].name, [cmd](Server &srv, CmdContext &) { srv.spawn(cmd); });
-            item.icon = c.iconFiles[i];
+            Folder *f = &root;
+            for (const std::string &name : c.apps[i].folders) {
+                auto &child = f->sub[name];
+                if (!child)
+                    child = std::make_unique<Folder>();
+                f = child.get();
+            }
+            f->apps.push_back(i);
         }
+        auto sub = std::make_unique<Menu>(s, label);
+        fill(*sub, root);
         menu.addSubmenu(label, std::move(sub), c.categoryIcons[key]);
     };
     for (const auto &[key, label] : appCategories())

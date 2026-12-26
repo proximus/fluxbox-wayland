@@ -4,6 +4,8 @@
 #include "StringUtil.hh"
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -13,6 +15,10 @@
 namespace fbwl {
 
 namespace {
+
+// how deep the applications directories are read (Wine nests its entries:
+// wine/Programs/<Publisher>/<Game>/...)
+constexpr int kMaxDepth = 6;
 
 // a value's escapes (Desktop Entry Specification, "Possible value types")
 std::string unescapeValue(std::string_view v) {
@@ -100,13 +106,16 @@ bool programInPath(const std::string &prog) {
     return false;
 }
 
-void scan(const std::string &dir, const std::string &prefix, int depth, const DesktopEnv &env,
-          std::set<std::string> &seen, std::vector<DesktopApp> &out) {
+void scan(const std::string &dir, const std::string &prefix, const std::vector<std::string> &subdirs,
+          const DesktopEnv &env, std::set<std::string> &seen, std::vector<DesktopApp> &out) {
     for (const auto &name : listDirectory(dir)) {
         std::string p = dir + "/" + name;
         if (isDirectory(p)) {
-            if (depth < 3)
-                scan(p, prefix + name + "-", depth + 1, env, seen, out);
+            if (static_cast<int>(subdirs.size()) < kMaxDepth) {
+                std::vector<std::string> sub = subdirs;
+                sub.push_back(name);
+                scan(p, prefix + name + "-", sub, env, seen, out);
+            }
             continue;
         }
         const std::string ext = ".desktop";
@@ -121,8 +130,16 @@ void scan(const std::string &dir, const std::string &prefix, int depth, const De
         if (!ok)
             continue;
         DesktopApp app;
-        if (parseDesktopEntry(text, id, env, app, p))
-            out.push_back(std::move(app));
+        if (!parseDesktopEntry(text, id, env, app, p))
+            continue;
+        // Wine's: wine/Programs/<folders>/name.desktop, no category of its own
+        if (!subdirs.empty() && subdirs[0] == "wine") {
+            size_t from = subdirs.size() > 1 && subdirs[1] == "Programs" ? 2 : 1;
+            app.folders.assign(subdirs.begin() + static_cast<long>(from), subdirs.end());
+            if (app.category.empty())
+                app.category = "Wine";
+        }
+        out.push_back(std::move(app));
     }
 }
 
@@ -133,7 +150,7 @@ void collectMtimes(const std::string &dir, int depth, std::string &sig) {
         return;
     }
     sig += dir + "=" + std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + ";";
-    if (depth >= 3)
+    if (depth >= kMaxDepth)
         return;
     for (const auto &name : listDirectory(dir)) {
         std::string p = dir + "/" + name;
@@ -198,7 +215,7 @@ const std::vector<std::pair<std::string, std::string>> &appCategories() {
         {"AudioVideo", "Multimedia"}, {"Development", "Development"}, {"Education", "Education"},
         {"Game", "Games"},            {"Graphics", "Graphics"},       {"Network", "Internet"},
         {"Office", "Office"},         {"Science", "Science"},         {"Settings", "Settings"},
-        {"System", "System"},         {"Utility", "Accessories"},
+        {"System", "System"},         {"Utility", "Accessories"},     {"Wine", "Wine"},
     };
     return cats;
 }
@@ -229,6 +246,63 @@ std::string execToCommand(const std::string &exec, const std::string &name, cons
         }
     }
     return trim(out);
+}
+
+std::string execProgram(const std::string &exec) {
+    // sh words: "..." (\ escapes \" \\ \$ \`), '...', \x
+    std::vector<std::string> words;
+    std::string cur;
+    bool have = false;
+    for (size_t i = 0; i < exec.size(); ++i) {
+        char c = exec[i];
+        if (c == ' ' || c == '\t' || c == '\n') {
+            if (have)
+                words.push_back(cur);
+            cur.clear();
+            have = false;
+        } else if (c == '"') {
+            have = true;
+            for (++i; i < exec.size() && exec[i] != '"'; ++i) {
+                if (exec[i] == '\\' && i + 1 < exec.size() && strchr("\"\\$`", exec[i + 1]))
+                    ++i;
+                cur += exec[i];
+            }
+        } else if (c == '\'') {
+            have = true;
+            for (++i; i < exec.size() && exec[i] != '\''; ++i)
+                cur += exec[i];
+        } else if (c == '\\' && i + 1 < exec.size()) {
+            have = true;
+            cur += exec[++i];
+        } else {
+            have = true;
+            cur += c;
+        }
+    }
+    if (have)
+        words.push_back(cur);
+    auto assignment = [](const std::string &w) {
+        size_t eq = w.find('=');
+        if (eq == std::string::npos || eq == 0)
+            return false;
+        for (size_t i = 0; i < eq; ++i)
+            if (!(isalnum(static_cast<unsigned char>(w[i])) || w[i] == '_'))
+                return false;
+        return !isdigit(static_cast<unsigned char>(w[0]));
+    };
+    size_t i = 0;
+    while (i < words.size() && assignment(words[i])) // FOO=1 prog (sh)
+        ++i;
+    if (i < words.size() && (words[i] == "env" || words[i] == "/usr/bin/env")) {
+        ++i;
+        while (i < words.size() && (assignment(words[i]) || (!words[i].empty() && words[i][0] == '-'))) {
+            // options with a value: -u NAME, -C DIR (the value is not the program)
+            if (words[i] == "-u" || words[i] == "-C" || words[i] == "--unset" || words[i] == "--chdir")
+                ++i;
+            ++i;
+        }
+    }
+    return i < words.size() ? words[i] : std::string();
 }
 
 bool parseDesktopEntry(const std::string &text, const std::string &id, const DesktopEnv &env, DesktopApp &out,
@@ -284,6 +358,16 @@ bool parseDesktopEntry(const std::string &text, const std::string &id, const Des
     std::string tryExec = unescapeValue(get("TryExec"));
     if (!tryExec.empty() && env.haveProgram && !env.haveProgram(tryExec))
         return false;
+    // the program itself: not installed (Wine removed, an uninstalled
+    // program's leftover entry) is not shown
+    std::string prog = execProgram(exec);
+    if (prog.empty())
+        return false;
+    std::string workDir = unescapeValue(get("Path"));
+    if (prog.find('/') != std::string::npos && prog[0] != '/' && !workDir.empty())
+        prog = workDir + "/" + prog; // ./game in Path=
+    if (env.haveProgram && !env.haveProgram(prog))
+        return false;
 
     out.id = id;
     out.name = trim(name);
@@ -294,9 +378,8 @@ bool parseDesktopEntry(const std::string &text, const std::string &id, const Des
         return false;
     if (toLower(get("Terminal")) == "true")
         cmd = (env.terminal.empty() ? std::string("x-terminal-emulator") : env.terminal) + " -e " + cmd;
-    std::string dir = unescapeValue(get("Path"));
-    if (!dir.empty())
-        cmd = "cd " + shQuote(dir) + " && " + cmd;
+    if (!workDir.empty())
+        cmd = "cd " + shQuote(workDir) + " && " + cmd;
     out.command = cmd;
     return true;
 }
@@ -305,7 +388,7 @@ std::vector<DesktopApp> readApplications(const std::vector<std::string> &dirs, c
     std::vector<DesktopApp> out;
     std::set<std::string> seen;
     for (const auto &d : dirs)
-        scan(d, "", 0, env, seen, out);
+        scan(d, "", {}, env, seen, out);
     std::stable_sort(out.begin(), out.end(), [](const DesktopApp &a, const DesktopApp &b) {
         std::string la = toLower(a.name), lb = toLower(b.name);
         return la != lb ? la < lb : a.id < b.id;

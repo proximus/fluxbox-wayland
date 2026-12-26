@@ -15,6 +15,10 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2',
 T=/tmp/fbwl-newuser
 rm -rf $T; mkdir -p $T/home $T/sys/applications
 export HOME=$T/home XDG_DATA_HOME=$T/home/.local/share XDG_DATA_DIRS=$T/sys XDG_CURRENT_DESKTOP=fluxbox LANG=C
+# the programs of the entries (an entry whose program is missing is not shown)
+mkdir -p $T/bin
+for p in editor plain newgame wine; do printf '#!/bin/sh\n' > $T/bin/$p; chmod +x $T/bin/$p; done
+export PATH=$T/bin:$PATH
 unset LC_ALL LC_MESSAGES FLUXBOX_TERMINAL
 entry() { # file name category exec [more]
     printf '[Desktop Entry]\nType=Application\nName=%s\nCategories=%s\nExec=%s\n%b' "$2" "$3" "$4" "$5" > "$1"
@@ -24,6 +28,11 @@ entry $T/sys/applications/editor.desktop "Editor" "Development;IDE;" "editor %F"
 entry $T/sys/applications/plain.desktop "Plain" "" "plain"
 entry $T/sys/applications/gnomeonly.desktop "Gnome Only" "Utility;" "gnomeonly" "OnlyShowIn=GNOME;\n"
 entry $T/sys/applications/nodisplay.desktop "Hidden Helper" "Utility;" "helper" "NoDisplay=true\n"
+entry $T/sys/applications/uninstalled.desktop "Uninstalled" "Utility;" "uninstalled --x"
+# Wine's entries for Windows programs: no category, in Wine's folders
+mkdir -p "$XDG_DATA_HOME/applications/wine/Programs/Old Game"
+entry "$XDG_DATA_HOME/applications/wine/Programs/Old Game/Old Game.desktop" "Old Game" "" \
+    "env WINEPREFIX=\"$T/prefix\" wine C:\\\\\\\\game.exe"
 
 NORC=1 $H start >/dev/null 2>&1 || true; sleep 0.5
 check "~/.fluxbox has init, keys and menu" "$(ls $HOME/.fluxbox | tr '\n' ' ')" "init keys menu "
@@ -33,8 +42,11 @@ check "the compositor reads them" "$(grep -c 'keys file .* not found' /tmp/fbwl-
 tree=$($H remote _menutree)
 check "the root menu: Terminal first, Applications" "$(echo "$tree" | head -3 | tr '\n' '|')" "Terminal|Run...|Applications/|"
 apps=$(echo "$tree" | sed -n '/^Applications\//,/^[^ ]/p' | sed '$d')
-check "Applications: by category, Other last" "$(echo "$apps" | grep '^  [^ ]' | tr '\n' '|')" "  Development/|  Accessories/|  Other/|"
-check "Accessories: the launcher, not OnlyShowIn=GNOME or NoDisplay" \
+check "Applications: by category, Wine, Other last" "$(echo "$apps" | grep '^  [^ ]' | tr '\n' '|')" \
+    "  Development/|  Accessories/|  Wine/|  Other/|"
+check "Wine: its programs in their folders" "$(echo "$apps" | sed -n '/^  Wine\//,/^  [^ ]/p' | grep '^    ' | tr '\n' '|')" \
+    "    Old Game/|      Old Game|"
+check "Accessories: the launcher, not OnlyShowIn=GNOME, NoDisplay or a program not installed" \
     "$(echo "$apps" | sed -n '/^  Accessories\//,/^  [^ ]/p' | grep '^    ' | tr '\n' '|')" "    Test Launcher|"
 check "Other: no category" "$(echo "$apps" | sed -n '/^  Other\//,$p' | grep '^    ' | tr '\n' '|')" "    Plain|"
 
@@ -42,6 +54,11 @@ check "Other: no category" "$(echo "$apps" | sed -n '/^  Other\//,$p' | grep '^ 
 $H remote RootMenu >/dev/null; sleep 0.3
 I key a; I key Right; sleep 0.2; I key a; I key Right; sleep 0.2; I key t; I key Return; sleep 0.8
 check "chosen in the menu: it runs (field codes gone)" "$(cat $T/started 2>/dev/null)" started
+
+# Wine removed: its entries are gone (the program they run is missing)
+rm $T/bin/wine
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "wine not installed: no Wine menu" "$($H remote _menutree | grep -c '^  Wine/')" 0
 
 # installed while running (in the user's directory): there the next time
 mkdir -p $XDG_DATA_HOME/applications
