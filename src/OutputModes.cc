@@ -132,4 +132,25 @@ std::string describeMode(const ModeInfo &m) {
     return buf;
 }
 
+double autoScale(int widthPx, int heightPx, int widthMm, int heightMm, bool internal) {
+    if (widthPx <= 0 || heightPx <= 0 || widthMm < 100 || heightMm < 50)
+        return 1.0;
+    // TVs and projectors that give the aspect ratio in cm as their size
+    if (widthMm == 160 && (heightMm == 90 || heightMm == 100))
+        return 1.0;
+    // a rotated mode against the EDID's landscape size: compare long sides
+    double pxLong = std::max(widthPx, heightPx), pxShort = std::min(widthPx, heightPx);
+    double mmLong = std::max(widthMm, heightMm), mmShort = std::min(widthMm, heightMm);
+    double shape = (pxLong / pxShort) / (mmLong / mmShort);
+    if (shape < 0.85 || shape > 1.15)
+        return 1.0;
+    double dpi = pxLong * 25.4 / mmLong;
+    // more than any monitor or laptop panel: a size that is the aspect
+    // ratio in cm (16 x 9), not the size
+    if (dpi > 400)
+        return 1.0;
+    double s = std::round(dpi / (internal ? 135.0 : 110.0) * 4.0) / 4.0;
+    return std::clamp(s, 1.0, 3.0);
+}
+
 } // namespace fbwl

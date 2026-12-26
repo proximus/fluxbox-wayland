@@ -90,7 +90,10 @@ sudo apt install ./dist/fluxbox-wayland_*_amd64.deb
 
 The package installs next to Ubuntu's `fluxbox` package: the display
 manager (GDM, ...) then offers both **Fluxbox** (X11) and **Fluxbox
-(Wayland)**, and both use the same `~/.fluxbox`. Every build gets a higher
+(Wayland)**, and both use the same `~/.fluxbox`. A new user (no
+`~/.fluxbox`) gets the default `init`, `keys` and `menu` there at the first
+login, with the installed programs in the menu's Applications and a scale
+that suits the monitor. Every build gets a higher
 version (`0.1.0+gitYYYYMMDDHHMM.<commit>`, the same in the CI's packages;
 `scripts/deb-version.sh`), so installing a newer `.deb` is an upgrade; `sudo apt remove fluxbox-wayland` removes it again. The build only
 needs LXD (`lxd init --minimal` once) and nothing else on the host.
@@ -383,8 +386,10 @@ names it (default `swaylock -f`):
 ## Scaling
 
 Configuration → Display → Scale (100 % to 300 %, or `session.screen0.scale` in
-`init-wayland`) makes everything bigger, like a 4K monitor at 150 %. It
-works like KDE and Hyprland:
+`init-wayland`) makes everything bigger, like a 4K monitor at 150 %. Without
+a setting (or Automatic, `auto`) each monitor gets a scale from its size and
+resolution: 1.25 for a 32" 4K, 1.5 for a 27" 4K, 1 for 1440p at 27" and
+for monitors that do not tell their size. It works like KDE and Hyprland:
 
 * Wayland applications draw at the scale themselves (fractional scaling),
   so they stay sharp; the titlebars, menus and toolbar are drawn at the
@@ -467,7 +472,8 @@ Changing the style from the menu writes `session.styleFile` to `init` like
 fluxbox does; only changed lines are rewritten, the rest of the file is kept
 byte for byte.
 
-Without a `~/.fluxbox/keys` the built-in keys are fluxbox' stock keys file
+Without a `~/.fluxbox/keys` (a new user gets it written,
+`data/defaults/keys`) the keys are fluxbox' stock keys file
 with three changes: `Mod1 F1` starts `$FLUXBOX_TERMINAL` (default foot),
 `Mod1 F2` starts `$FLUXBOX_RUN` (default: fbrun, the built-in run dialog), and
 dragging a window border or the handle resizes the window
@@ -540,7 +546,10 @@ usual settings).
 
 `FBWL_TEST_DIAG=1` makes tests print what they found when something they
 wait for does not happen (the window's X11 state, the compositor log); the
-CI sets it. `SANITIZE=1 scripts/ci.sh` runs all tests with the
+CI sets it. `FBWL_TEST_OUTPUT_MM=WxH` gives outputs without a physical
+size (the headless ones) that size in mm, for the automatic scale
+(`tests/autoscale.sh`); `NORC=1 scripts/headless.sh start` starts it
+without `-rc`, as a login does (`tests/newuser.sh`). `SANITIZE=1 scripts/ci.sh` runs all tests with the
 AddressSanitizer/UBSan build (`build-asan`), as the CI's second test job
 does. For a failing test, `scripts/ci.sh` collects the logs of all its
 compositors and its screenshots in `ci-artifacts/<test>/`; on GitHub they

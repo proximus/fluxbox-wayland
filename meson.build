@@ -97,9 +97,21 @@ core_srcs = files(
   'src/SlitLayout.cc',
   'src/InputConfig.cc',
   'src/LineEdit.cc',
+  'src/DefaultFiles.cc',
+  'src/DesktopApps.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]
+# data/defaults (init, keys, menu) built in: written into ~/.fluxbox for a
+# new user, and what applies when a file cannot be read
+python = find_program('python3')
+defaults_h = custom_target('defaults-h',
+  input: ['scripts/embed-defaults.py', 'data/defaults/init', 'data/defaults/keys', 'data/defaults/menu'],
+  output: 'DefaultsData.hh',
+  command: [python, '@INPUT0@', '@OUTPUT@', 'kDefaultInit=@INPUT1@', 'kDefaultKeys=@INPUT2@',
+            'kDefaultMenu=@INPUT3@'],
+)
+core_srcs += [defaults_h]
 core = static_library('fbwlcore', core_srcs, dependencies: core_deps)
 core_dep = declare_dependency(link_with: core, dependencies: core_deps,
   include_directories: include_directories('src'))

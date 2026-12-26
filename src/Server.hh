@@ -258,11 +258,17 @@ public:
     void arrangeOutputs(); // layer shell, toolbar, struts
     void outputLayoutChanged();
     void updateRenderScale();
-    double configuredScale() const; // FBWL_SCALE or session.screen0.scale
+    // FBWL_SCALE or session.screen0.scale; false when there is none (or
+    // "auto"): each monitor then gets its own from its size (autoScale)
+    bool scaleSetting(double &s) const;
+    double scaleFor(const wlr_output *o, int widthPx, int heightPx) const; // the setting, else autoScale
+    std::string scaleSettingText() const; // "auto" or the number: what was applied (m_appliedScale)
+    std::string m_appliedScale;           // the scale setting the outputs have; Reconfigure only acts on a change
     std::string rendererName;       // the running renderer: gles2, vulkan or pixman
     std::string configuredRendererSetting() const; // session.renderer: auto, gles2, vulkan, pixman
     std::string rcPath() const;     // the init file in use
     void setScale(double s);        // all outputs, applied right away
+    void applyScales();             // each output its scaleFor (the setting or its automatic one)
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
     // Try a display mode: applied at once, kept when the user says so in
     // the menu that comes up, else the previous mode is back after 15 s

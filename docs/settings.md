@@ -128,11 +128,17 @@ The line between tabs comes from the style (`window.tab.border.width`,
 | `screen0.menu.alpha` | init | 0 … 255 | `255` | Transparency | menu opacity |
 | `screen0.menu.maxWidth` | init-wayland | pixels, 0: no limit | `512` | | the widest a menu column gets; longer items (window titles) end in "…" |
 
+Menu tags only fluxbox-wayland has (fluxbox on X11 skips them): `[applications] (label)` the installed programs by category, from their desktop entries (`~/.local/share/applications`, `/usr/share/applications`, snap and flatpak), read again when a program was installed or removed and on Reconfigure; programs with `Terminal=true` run in `$FLUXBOX_TERMINAL`, else `x-terminal-emulator`. `[scale] (label)` the Scale menu.
+
+## A new user
+
+Started without `-rc` and a file of `init`, `keys` or `menu` missing in `~/.fluxbox`, fluxbox-wayland writes the default one there (fluxbox does the same on X11), never over a file that is there: fluxbox' keys, a root menu with Terminal, Run, Applications, Workspaces, Styles, Configuration, Scale, Lock Screen, Reconfigure and Exit, and an `init` with the common settings and a pointer to this file (`/usr/share/doc/fluxbox-wayland/settings.md`). The same defaults apply when a file cannot be read.
+
 ## Monitors, scale and rendering
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
-| `screen0.scale` | init-wayland | number, e.g. `1`, `1.25`, `1.5`, `2` | `1` | Display → Scale | the scale of all monitors |
+| `screen0.scale` | init-wayland | `auto`, or a number, e.g. `1`, `1.25`, `1.5`, `2` | `auto` | Display → Scale (Automatic, 100 % …) | the scale of all monitors; `auto` (or no line): each monitor its own from its size and resolution, about 110 dpi (135 on a laptop's own panel) in steps of 0.25 from 1 to 3, e.g. 1.25 for a 32" 4K, 1.5 for a 27" 4K, 1 when the monitor does not tell its size |
 | `screen0.output.<name>.mode` | init-wayland | `WIDTHxHEIGHT@HZ`; `<name>` as in `fluxbox-remote-wayland _outputs` (e.g. `DP-1`) | the monitor's preferred | Display → Resolution / Refresh rate | a monitor's mode |
 | `session.renderer` | init-wayland | `auto`, `gles2`, `vulkan`, `pixman` | `auto` | Display → Renderer | the renderer, at the next login (`WLR_RENDERER` wins) |
 | `screen0.rootCommand` | init | command | | | run at start for the wallpaper (fbsetbg and the like) |

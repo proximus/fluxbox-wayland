@@ -18,6 +18,7 @@
 #include "Tooltip.hh"
 #include "Tray.hh"
 #include "OutputManagement.hh"
+#include "OutputModes.hh"
 #include "Remember.hh"
 #include "StringUtil.hh"
 #include "Logind.hh"
@@ -511,6 +512,7 @@ bool Server::init(const Options &o) {
     m_layoutChange.connect(&outputLayout->events.change, [this](void *) { outputLayoutChanged(); });
 
     loadConfig();
+    m_appliedScale = scaleSettingText(); // the outputs get it (or their own) when they come
     clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
     tooltip = std::make_unique<Tooltip>(*this);
 
@@ -926,16 +928,66 @@ void Server::runRootCommand() {
     background->render();
 }
 
-double Server::configuredScale() const {
+bool Server::scaleSetting(double &s) const {
     const char *env = getenv("FBWL_SCALE");
-    std::string v = env && *env ? env : config.scr("scale", "1");
-    double s = atof(v.c_str());
-    if (!(s > 0))
-        s = 1.0;
-    return std::clamp(s, 0.5, 4.0);
+    std::string v = trim(env && *env ? env : config.scr("scale", ""));
+    if (v.empty() || iequals(v, "auto"))
+        return false;
+    double d = atof(v.c_str());
+    if (!(d > 0))
+        return false; // not a number: as without one
+    s = std::clamp(d, 0.5, 4.0);
+    return true;
+}
+
+double Server::scaleFor(const wlr_output *o, int widthPx, int heightPx) const {
+    double s;
+    if (scaleSetting(s))
+        return s;
+    // a laptop's own panel is looked at from closer
+    std::string name = o->name ? o->name : "";
+    bool internal = startsWithI(name, "eDP") || startsWithI(name, "LVDS") || startsWithI(name, "DSI");
+    int mmW = o->phys_width, mmH = o->phys_height;
+    // FBWL_TEST_OUTPUT_MM=WxH: a size for outputs that have none (the
+    // tests' headless outputs)
+    if (mmW <= 0 || mmH <= 0)
+        if (const char *t = getenv("FBWL_TEST_OUTPUT_MM"); t && sscanf(t, "%dx%d", &mmW, &mmH) != 2)
+            mmW = mmH = 0;
+    return autoScale(widthPx, heightPx, mmW, mmH, internal);
+}
+
+std::string Server::scaleSettingText() const {
+    double s;
+    if (!scaleSetting(s))
+        return "auto";
+    char buf[32];
+    snprintf(buf, sizeof buf, "%g", s);
+    return buf;
+}
+
+void Server::applyScales() {
+    m_appliedScale = scaleSettingText();
+    bool changed = false;
+    for (Output *o : outputs) {
+        double s = scaleFor(o->wlr, o->wlr->width, o->wlr->height);
+        if (std::abs(o->wlr->scale - s) < 0.001)
+            continue;
+        changed = true;
+        wlr_output_state st;
+        wlr_output_state_init(&st);
+        wlr_output_state_set_scale(&st, static_cast<float>(s));
+        if (!wlr_output_commit_state(o->wlr, &st))
+            wlr_log(WLR_ERROR, "%s: could not set scale %.2f", o->wlr->name, s);
+        else
+            wlr_log(WLR_INFO, "%s: scale %.2f", o->wlr->name, s);
+        wlr_output_state_finish(&st);
+    }
+    if (changed)
+        outputLayoutChanged();
 }
 
 void Server::setScale(double s) {
+    m_appliedScale = scaleSettingText();
     for (Output *o : outputs) {
         if (std::abs(o->wlr->scale - s) < 0.001)
             continue;
@@ -1092,10 +1144,10 @@ void Server::reloadEverything(bool restart) {
     if (restart)
         hideMenus(); // a fresh start has none open
     loadConfig();
-    // the scale may have been changed in init-wayland
-    double sc = configuredScale();
-    if (std::abs(sc - renderScale) > 0.001)
-        setScale(sc);
+    // the scale setting changed in init-wayland (or removed: each monitor
+    // its own); otherwise the scales stay, also ones set with wlr-randr
+    if (scaleSettingText() != m_appliedScale)
+        applyScales();
     if (restart)
         clearImageCache(); // pixmaps of the style and icons read again
     for (Window *w : windows)

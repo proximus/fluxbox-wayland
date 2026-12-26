@@ -6,6 +6,9 @@
 #include "IdlePolicy.hh"
 #include "Logind.hh"
 #include "ClientPattern.hh"
+#include "DefaultFiles.hh"
+#include "DesktopApps.hh"
+#include "IconTheme.hh"
 #include "Menu.hh"
 #include "MenuFile.hh"
 #include "Output.hh"
@@ -19,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 namespace fbwl {
 
@@ -107,10 +111,116 @@ std::unique_ptr<Menu> alphaMenu(Server &s, const std::string &title, const std::
     return m;
 }
 
+// [applications] (label): the installed programs by category, from their
+// desktop entries (fluxbox-wayland only, X11 fluxbox skips the tag). Read
+// again when it is opened after an applications directory changed (a
+// program installed or removed) or the icon theme did.
+struct AppMenuCache {
+    bool loaded = false;
+    std::string signature, theme;
+    std::vector<DesktopApp> apps;
+    std::vector<std::string> iconFiles; // apps[i]'s icon file, "" without
+    std::map<std::string, std::string> categoryIcons;
+};
+
+AppMenuCache &appMenuCache() {
+    static AppMenuCache c;
+    return c;
+}
+
+// Icon= is a name, an absolute file, or (wrongly) a name with an extension
+std::string appIconFile(const std::string &icon, const std::string &theme) {
+    if (icon.empty())
+        return {};
+    if (icon[0] == '/')
+        return fileExists(icon) ? icon : std::string();
+    std::string name = icon;
+    for (const char *e : {".png", ".svg", ".xpm"}) {
+        size_t n = strlen(e);
+        if (name.size() > n && toLower(name.substr(name.size() - n)) == e) {
+            name.resize(name.size() - n);
+            break;
+        }
+    }
+    return findIcon(name, 48, 1, theme);
+}
+
+const char *categoryIconName(const std::string &key) {
+    static const std::map<std::string, const char *> icons = {
+        {"AudioVideo", "applications-multimedia"}, {"Development", "applications-development"},
+        {"Education", "applications-education"},   {"Game", "applications-games"},
+        {"Graphics", "applications-graphics"},     {"Network", "applications-internet"},
+        {"Office", "applications-office"},         {"Science", "applications-science"},
+        {"Settings", "preferences-desktop"},       {"System", "applications-system"},
+        {"Utility", "applications-utilities"},     {"", "applications-other"},
+    };
+    auto it = icons.find(key);
+    return it == icons.end() ? "applications-other" : it->second;
+}
+
+void populateApplications(Menu &menu) {
+    Server &s = menu.server;
+    AppMenuCache &c = appMenuCache();
+    std::vector<std::string> dirs = applicationDirs();
+    std::string sig = applicationsSignature(dirs);
+    const std::string &theme = s.iconTheme();
+    if (!c.loaded || sig != c.signature || theme != c.theme) {
+        c.loaded = true;
+        c.signature = sig;
+        c.theme = theme;
+        c.apps = readApplications(dirs, currentDesktopEnv());
+        c.iconFiles.clear();
+        for (const DesktopApp &a : c.apps)
+            c.iconFiles.push_back(appIconFile(a.icon, theme));
+        c.categoryIcons.clear();
+        for (const auto &[key, label] : appCategories())
+            c.categoryIcons[key] = findIcon(categoryIconName(key), 48, 1, theme);
+        c.categoryIcons[""] = findIcon(categoryIconName(""), 48, 1, theme);
+        wlr_log(WLR_INFO, "applications menu: %zu programs", c.apps.size());
+    }
+    std::map<std::string, std::vector<size_t>> groups;
+    for (size_t i = 0; i < c.apps.size(); ++i)
+        groups[c.apps[i].category].push_back(i);
+    auto addGroup = [&](const std::string &key, const std::string &label) {
+        auto it = groups.find(key);
+        if (it == groups.end())
+            return;
+        auto sub = std::make_unique<Menu>(s, label);
+        for (size_t i : it->second) {
+            std::string cmd = c.apps[i].command;
+            auto &item = sub->addAction(c.apps[i].name, [cmd](Server &srv, CmdContext &) { srv.spawn(cmd); });
+            item.icon = c.iconFiles[i];
+        }
+        menu.addSubmenu(label, std::move(sub), c.categoryIcons[key]);
+    };
+    for (const auto &[key, label] : appCategories())
+        addGroup(key, label);
+    addGroup("", "Other");
+    if (menu.items.empty())
+        menu.addNop("(none)");
+}
+
+std::unique_ptr<Menu> applicationsMenu(Server &s, const std::string &title) {
+    auto m = std::make_unique<Menu>(s, title);
+    m->populate = populateApplications;
+    return m;
+}
+
 // Wayland only: the monitors' scale, saved in init-wayland (X11 fluxbox has
 // Xft.dpi). In Configuration, and anywhere with [scale] (label).
 std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title);
+    // each monitor its own scale from its size (session.screen0.scale: auto)
+    auto &autoItem = m->addAction("Automatic", [](Server &s, CmdContext &) {
+        if (!s.config.setWayland("session.screen0.scale", "auto"))
+            wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+        s.applyScales();
+    });
+    autoItem.selected = [&s] {
+        double v;
+        return !s.scaleSetting(v);
+    };
+    autoItem.closeOnActivate = false;
     for (int pct : {100, 125, 150, 175, 200, 250, 300}) {
         double v = pct / 100.0;
         auto &it = m->addAction(std::to_string(pct) + "%", [v](Server &s, CmdContext &) {
@@ -120,7 +230,10 @@ std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title) {
                 wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
             s.setScale(v);
         });
-        it.selected = [&s, v] { return std::abs(s.renderScale - v) < 0.01; };
+        it.selected = [&s, v] {
+            double set;
+            return s.scaleSetting(set) && std::abs(set - v) < 0.01;
+        };
         it.closeOnActivate = false;
     }
     return m;
@@ -555,6 +668,10 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "wallpapers" || t == "wallpapermenu" || t == "rootcommands") {
             // [wallpapers] (dir) {command}
             addWallpapers(m, label, e.command);
+        } else if (t == "applications") {
+            // fluxbox-wayland only (X11 fluxbox skips unknown tags)
+            std::string l = label.empty() ? "Applications" : label;
+            m.addSubmenu(l, applicationsMenu(s, e.title.empty() ? l : e.title), e.icon);
         } else if (t == "scale") {
             // fluxbox-wayland only (X11 fluxbox skips unknown tags)
             m.addSubmenu(label.empty() ? "Scale" : label, scaleMenu(s, label.empty() ? "Scale" : label), e.icon);
@@ -600,19 +717,17 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
 std::unique_ptr<Menu> buildSlitMenu(Server &s) { return slitMenu(s); }
 
 std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
+    // the menu is built again on Reconfigure: the programs read again then
+    // too (an entry edited in place does not change its directory)
+    appMenuCache().loaded = false;
     MenuFile mf = parseMenuFile(path);
     for (const auto &e : mf.errors)
         wlr_log(WLR_INFO, "menu: %s", e.c_str());
-    auto m = std::make_unique<Menu>(s, mf.title.empty() ? "Fluxbox" : mf.title);
     if (mf.items.empty() && !mf.errors.empty()) {
-        m->addCommand("Terminal", "Exec foot");
-        m->addCommand("Reconfigure", "Reconfigure");
-        m->addSubmenu("Workspaces", buildWorkspaceMenu(s));
-        m->addSubmenu("Configuration", configMenu(s, ""));
-        m->addSeparator();
-        m->addCommand("Exit", "Exit");
-        return m;
+        // no menu file (or nothing usable in it): the one a new user gets
+        mf = parseMenuText(defaultFileText("menu"));
     }
+    auto m = std::make_unique<Menu>(s, mf.title.empty() ? "Fluxbox" : mf.title);
     addEntries(s, *m, mf.items, false);
     return m;
 }

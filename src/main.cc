@@ -1,5 +1,6 @@
 // main.cc - fluxbox-wayland entry point.
 // Part of fluxbox-wayland. MIT license, see COPYING.
+#include "DefaultFiles.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 
@@ -151,6 +152,18 @@ int main(int argc, char **argv) {
     if (!getenv("XDG_RUNTIME_DIR")) {
         fprintf(stderr, "XDG_RUNTIME_DIR is not set\n");
         return 1;
+    }
+
+    // a new user (no ~/.fluxbox or files missing in it): fluxbox' way, the
+    // default init, keys and menu written there; never over a file that
+    // is there. Not with -rc (another configuration).
+    if (opts.rcFile.empty()) {
+        std::string err;
+        std::string dir = homeDir() + "/.fluxbox";
+        for (const std::string &f : installDefaultFiles(dir, &err))
+            wlr_log(WLR_INFO, "new configuration: wrote %s/%s", dir.c_str(), f.c_str());
+        if (!err.empty())
+            wlr_log(WLR_ERROR, "could not write the default configuration: %s", err.c_str());
     }
 
     int rc;

@@ -42,10 +42,14 @@ start)
     [ "${LOGIND:-0}" = 1 ] || export FBWL_LOGIND=0
     # RENDERER=config: no WLR_RENDERER, session.renderer from init-wayland decides
     if [ "${RENDERER:-pixman}" = config ]; then unset WLR_RENDERER; else export WLR_RENDERER=${RENDERER:-pixman}; fi
+    # NORC=1: no -rc, as a login starts it: the ~/.fluxbox of $HOME
+    # (tests/newuser.sh, with a home of its own)
+    RC="-rc $TESTCFG/init"
+    [ "${NORC:-0}" = 1 ] && RC=""
     WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=${OUTPUTS:-1} \
     WLR_LIBINPUT_NO_DEVICES=1 FBWL_ALLOW_REMOTE=1 \
     WLR_XWAYLAND=${FBWL_ROOT:+$FBWL_ROOT/usr/bin/}Xwayland \
-        setsid ./${BUILD:-build}/fluxbox-wayland -d -rc "$TESTCFG/init" ${FBWL_ARGS} >"$LOG" 2>&1 </dev/null &
+        setsid ./${BUILD:-build}/fluxbox-wayland -d $RC ${FBWL_ARGS} >"$LOG" 2>&1 </dev/null &
     for i in $(seq 1 50); do
         d=$(sed -n 's/.*running on WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' "$LOG" | head -1)
         [ -n "$d" ] && break

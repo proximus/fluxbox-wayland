@@ -95,6 +95,7 @@ Configuration/
     Refresh rate/
       (no modes)
     Scale/
+      Automatic
       100%
       125%
       150%
@@ -196,6 +197,7 @@ Configuration/
   Reconfigure
 Screen/
   Size/
+    Automatic
     100%
     125%
     150%

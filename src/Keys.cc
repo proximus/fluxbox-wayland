@@ -1,6 +1,7 @@
 // Keys.cc - key and mouse bindings at runtime.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Keys.hh"
+#include "DefaultFiles.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
 
@@ -8,101 +9,13 @@
 
 namespace fbwl {
 
-const char *Keys::defaultKeys() {
-    // fluxbox' stock keys file (data/keys), with two changes for wayland:
-    // Mod1 F1 starts foot unless $FLUXBOX_TERMINAL is set (Mod1 F2's fbrun
-    // is the built-in run dialog, or $FLUXBOX_RUN), and dragging a border or the handle resizes
-    // the window ("StartResizing NearestCornerOrEdge": from the corner near
-    // a corner, otherwise from the nearest edge) instead of moving it.
-    return R"(
-OnDesktop Mouse1 :HideMenus
-OnDesktop Mouse2 :WorkspaceMenu
-OnDesktop Mouse3 :RootMenu
-OnDesktop Mouse4 :PrevWorkspace
-OnDesktop Mouse5 :NextWorkspace
-OnToolbar Mouse4 :PrevWindow {static groups} (iconhidden=no)
-OnToolbar Mouse5 :NextWindow {static groups} (iconhidden=no)
-OnWindow Mod1 Mouse1 :MacroCmd {Raise} {Focus} {StartMoving}
-OnWindowBorder Move1 :StartResizing NearestCornerOrEdge
-OnWindow Mod1 Mouse3 :MacroCmd {Raise} {Focus} {StartResizing NearestCorner}
-OnLeftGrip Move1 :StartResizing bottomleft
-OnRightGrip Move1 :StartResizing bottomright
-OnWindow Mod1 Mouse2 :Lower
-OnTitlebar Control Mouse1 :StartTabbing
-OnTitlebar Double Mouse1 :Shade
-OnTitlebar Mouse1 :MacroCmd {Raise} {Focus} {ActivateTab}
-OnTitlebar Move1  :StartMoving
-OnTitlebar Mouse2 :Lower
-OnTitlebar Mouse3 :WindowMenu
-Mod1 Tab :NextWindow {groups} (workspace=[current])
-Mod1 Shift Tab :PrevWindow {groups} (workspace=[current])
-Mod4 Tab :NextTab
-Mod4 Shift Tab :PrevTab
-Mod4 1 :Tab 1
-Mod4 2 :Tab 2
-Mod4 3 :Tab 3
-Mod4 4 :Tab 4
-Mod4 5 :Tab 5
-Mod4 6 :Tab 6
-Mod4 7 :Tab 7
-Mod4 8 :Tab 8
-Mod4 9 :Tab 9
-Mod1 F1 :Exec ${FLUXBOX_TERMINAL:-foot}
-Mod1 F2 :Exec ${FLUXBOX_RUN:-fbrun}
-176 :Exec amixer sset Master,0 1+
-174 :Exec amixer sset Master,0 1-
-160 :Exec amixer sset Master,0 toggle
-Mod1 F4 :Close
-Mod1 F5 :Kill
-Mod1 F9 :Minimize
-Mod1 F10 :Maximize
-Mod1 F11 :Fullscreen
-Mod1 space :WindowMenu
-Control Mod1 Delete :Exit
-Control Mod1 Left :PrevWorkspace
-Control Mod1 Right :NextWorkspace
-Mod4 Left :SendToPrevWorkspace
-Mod4 Right :SendToNextWorkspace
-Control Mod4 Left :TakeToPrevWorkspace
-Control Mod4 Right :TakeToNextWorkspace
-Control F1 :Workspace 1
-Control F2 :Workspace 2
-Control F3 :Workspace 3
-Control F4 :Workspace 4
-Control F5 :Workspace 5
-Control F6 :Workspace 6
-Control F7 :Workspace 7
-Control F8 :Workspace 8
-Control F9 :Workspace 9
-Control F10 :Workspace 10
-Control F11 :Workspace 11
-Control F12 :Workspace 12
-Mod4 F1 :SendToWorkspace 1
-Mod4 F2 :SendToWorkspace 2
-Mod4 F3 :SendToWorkspace 3
-Mod4 F4 :SendToWorkspace 4
-Mod4 F5 :SendToWorkspace 5
-Mod4 F6 :SendToWorkspace 6
-Mod4 F7 :SendToWorkspace 7
-Mod4 F8 :SendToWorkspace 8
-Mod4 F9 :SendToWorkspace 9
-Mod4 F10 :SendToWorkspace 10
-Mod4 F11 :SendToWorkspace 11
-Mod4 F12 :SendToWorkspace 12
-Control Mod4 F1 :TakeToWorkspace 1
-Control Mod4 F2 :TakeToWorkspace 2
-Control Mod4 F3 :TakeToWorkspace 3
-Control Mod4 F4 :TakeToWorkspace 4
-Control Mod4 F5 :TakeToWorkspace 5
-Control Mod4 F6 :TakeToWorkspace 6
-Control Mod4 F7 :TakeToWorkspace 7
-Control Mod4 F8 :TakeToWorkspace 8
-Control Mod4 F9 :TakeToWorkspace 9
-Control Mod4 F10 :TakeToWorkspace 10
-Control Mod4 F11 :TakeToWorkspace 11
-Control Mod4 F12 :TakeToWorkspace 12
-)";
-}
+// fluxbox' stock keys file with two changes for wayland: Mod1 F1 starts
+// foot unless $FLUXBOX_TERMINAL is set (Mod1 F2's fbrun is the built-in run
+// dialog, or $FLUXBOX_RUN), and dragging a border or the handle resizes the
+// window ("StartResizing NearestCornerOrEdge": from the corner near a
+// corner, otherwise from the nearest edge) instead of moving it. The text is
+// data/defaults/keys, also what a new user gets in ~/.fluxbox/keys.
+std::string Keys::defaultKeys() { return defaultFileText("keys"); }
 
 bool Keys::load(const std::string &path) {
     m_path = path;

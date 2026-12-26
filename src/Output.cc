@@ -21,7 +21,6 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     wlr_output_state st;
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
-    wlr_output_state_set_scale(&st, static_cast<float>(s.configuredScale()));
 
     // Initial mode: the monitor's preferred resolution at its highest
     // refresh rate (many monitors mark 60 Hz as preferred even when they do
@@ -42,8 +41,13 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         // one from session.screen0.output.<name>.mode
         ModeSetting want;
         std::string setting = s.config.scr("output." + std::string(o->name) + ".mode");
-        if (!setting.empty() && parseModeSetting(setting, want))
+        int cw = o->width, ch = o->height;
+        if (!setting.empty() && parseModeSetting(setting, want)) {
             wlr_output_state_set_custom_mode(&st, want.width, want.height, want.refresh ? want.refresh : 60000);
+            cw = want.width;
+            ch = want.height;
+        }
+        wlr_output_state_set_scale(&st, static_cast<float>(s.scaleFor(o, cw, ch)));
         committed = wlr_output_commit_state(o, &st);
     } else {
         std::string preferred;
@@ -66,6 +70,8 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         }
         for (size_t idx : cands) {
             wlr_output_state_set_mode(&st, list[idx]);
+            // the scale for this mode: the setting, else from the monitor's size
+            wlr_output_state_set_scale(&st, static_cast<float>(s.scaleFor(o, list[idx]->width, list[idx]->height)));
             if (!wlr_output_test_state(o, &st)) {
                 wlr_log(WLR_INFO, "%s: mode %s not usable, trying the next one", o->name,
                         describeMode(infos[idx]).c_str());
@@ -73,8 +79,9 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
             }
             if (wlr_output_commit_state(o, &st)) {
                 committed = true;
-                wlr_log(WLR_INFO, "%s: using %s (preferred: %s)", o->name, describeMode(infos[idx]).c_str(),
-                        preferred.empty() ? "none" : preferred.c_str());
+                wlr_log(WLR_INFO, "%s: using %s (preferred: %s), %d x %d mm, scale %.2f", o->name,
+                        describeMode(infos[idx]).c_str(), preferred.empty() ? "none" : preferred.c_str(),
+                        o->phys_width, o->phys_height, o->scale);
                 break;
             }
         }
@@ -145,6 +152,11 @@ bool Output::applyMode(const ModeInfo &want) {
         }
         wlr_output_state_set_mode(&st, list[idx]);
     }
+    // the automatic scale is for a resolution: the new one's with it (a
+    // set scale stays as it is)
+    double set;
+    if (!server.scaleSetting(set))
+        wlr_output_state_set_scale(&st, static_cast<float>(server.scaleFor(wlr, want.width, want.height)));
     bool ok = wlr_output_test_state(wlr, &st) && wlr_output_commit_state(wlr, &st);
     wlr_output_state_finish(&st);
     if (ok)

@@ -1,0 +1,21 @@
+# ~/.fluxbox/menu - the root menu (right click on the desktop), read by
+# fluxbox and fluxbox-wayland. After editing: root menu -> Reconfigure.
+# [applications] lists the installed programs (fluxbox-wayland only;
+# fluxbox on X11 skips it).
+[begin] (Fluxbox)
+    [exec] (Terminal) {x-terminal-emulator}
+    [command] (Run...) {RunDialog}
+    [applications] (Applications)
+    [separator]
+    [workspaces] (Workspaces)
+    [submenu] (Styles)
+        [stylesdir] (@FBWL_DATADIR@/styles)
+        [stylesdir] (~/.fluxbox/styles)
+    [end]
+    [config] (Configuration)
+    [scale] (Scale)
+    [separator]
+    [command] (Lock Screen) {LockScreen}
+    [reconfig] (Reconfigure)
+    [exit] (Exit)
+[end]

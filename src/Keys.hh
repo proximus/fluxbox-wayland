@@ -38,7 +38,7 @@ public:
     void resetChain() { m_chain = nullptr; }
     bool inChain() const { return m_chain != nullptr; }
 
-    static const char *defaultKeys();
+    static std::string defaultKeys();
 
 private:
     struct Node {

@@ -44,4 +44,13 @@ int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want);
 // "240 Hz", "59.94 Hz": whole numbers when they are within 0.05 Hz
 std::string refreshLabel(int mhz);
 
+// The scale of a monitor without session.screen0.scale, from its
+// resolution and size (EDID, mm): about 110 dpi on a desktop monitor, 135 on
+// a laptop's own panel (`internal`: closer to the eyes), in steps of 0.25
+// from 1 to 3. A 32" 4K monitor (140 dpi) gets 1.25, a 27" 4K 1.5, a 27"
+// 1440p 1. 1 when the size is not known or not believable: 0 (headless,
+// nested, many projectors), under 10 cm, not the shape of the picture,
+// the aspect ratio in cm (160 x 90 or 160 x 100 mm, some TVs) or over 400 dpi.
+double autoScale(int widthPx, int heightPx, int widthMm, int heightMm, bool internal);
+
 } // namespace fbwl

@@ -1,0 +1,16 @@
+! ~/.fluxbox/init - settings, read by fluxbox and fluxbox-wayland. Written
+! for a new user once; edit it freely. Every setting and its values:
+! /usr/share/doc/fluxbox-wayland/settings.md. Settings for the Wayland
+! session only (e.g. session.screen0.scale) go in ~/.fluxbox/init-wayland.
+! After editing: root menu -> Reconfigure.
+! fluxbox on X11 updates older files (fluxbox-update_configs); these are of version 13
+session.configVersion:	13
+session.menuFile:	~/.fluxbox/menu
+session.keyFile:	~/.fluxbox/keys
+session.appsFile:	~/.fluxbox/apps
+session.screen0.workspaces:	4
+session.screen0.workspaceNames:	Workspace 1,Workspace 2,Workspace 3,Workspace 4,
+session.screen0.focusModel:	ClickFocus
+session.screen0.toolbar.placement:	BottomCenter
+session.screen0.toolbar.tools:	prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock
+session.screen0.iconbar.mode:	{static groups} (workspace)

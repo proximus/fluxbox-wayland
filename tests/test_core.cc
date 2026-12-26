@@ -10,6 +10,8 @@
 #include "MenuFile.hh"
 #include "IconTheme.hh"
 #include "ClipboardPolicy.hh"
+#include "DefaultFiles.hh"
+#include "DesktopApps.hh"
 #include "FocusProtection.hh"
 #include "IdlePolicy.hh"
 #include "InputConfig.hh"
@@ -27,6 +29,8 @@
 #include <map>
 #include <cstdlib>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 using namespace fbwl;
@@ -1000,6 +1004,174 @@ static void testNetWmIcon() {
     CHECK(!iconAtSize(imgs, 0));
 }
 
+static void writeText(const std::string &p, const std::string &text) {
+    FILE *f = fopen(p.c_str(), "w");
+    if (f) {
+        fputs(text.c_str(), f);
+        fclose(f);
+    }
+}
+
+static void testDefaultFiles() {
+    // the texts: they parse, the menu has its programs and the styles
+    std::string menu = defaultFileText("menu", "/opt/fbwl");
+    CHECK(menu.find("@FBWL_DATADIR@") == std::string::npos);
+    CHECK(menu.find("[stylesdir] (/opt/fbwl/styles)") != std::string::npos);
+    MenuFile mf = parseMenuText(menu);
+    CHECK(mf.errors.empty());
+    CHECK_EQ(mf.title, std::string("Fluxbox"));
+    bool apps = false, terminal = false;
+    for (const MenuEntry &e : mf.items) {
+        apps |= e.tag == "applications" && e.label == "Applications";
+        terminal |= e.tag == "exec" && e.command == "x-terminal-emulator";
+    }
+    CHECK(apps);
+    CHECK(terminal);
+    KeysParseResult kr = parseKeys(defaultFileText("keys"));
+    CHECK(kr.errors.empty());
+    CHECK(kr.bindings.size() > 50);
+    std::string init = defaultFileText("init");
+    CHECK(init.find("session.screen0.workspaces:") != std::string::npos);
+    CHECK(defaultFileText("apps").empty());
+
+    // written where missing, never over a file (or a dangling symlink)
+    std::string d = "/tmp/fbwl-defaultfiles";
+    if (system(("rm -rf " + d).c_str()) != 0)
+        return;
+    std::string err;
+    auto w = installDefaultFiles(d + "/sub/.fluxbox", &err);
+    CHECK_EQ(w.size(), size_t(3));
+    CHECK(err.empty());
+    CHECK_EQ(readFile(d + "/sub/.fluxbox/keys"), defaultFileText("keys"));
+    CHECK(installDefaultFiles(d + "/sub/.fluxbox").empty()); // all there
+    writeText(d + "/sub/.fluxbox/menu", "mine\n");
+    unlink((d + "/sub/.fluxbox/keys").c_str());
+    CHECK(symlink((d + "/nowhere").c_str(), (d + "/sub/.fluxbox/keys").c_str()) == 0);
+    unlink((d + "/sub/.fluxbox/init").c_str());
+    w = installDefaultFiles(d + "/sub/.fluxbox", &err);
+    CHECK_EQ(w.size(), size_t(1));
+    CHECK(w.size() == 1 && w[0] == "init");
+    CHECK_EQ(readFile(d + "/sub/.fluxbox/menu"), std::string("mine\n"));
+    CHECK(!fileExists(d + "/nowhere")); // the symlink was not followed
+    // a directory that cannot be made
+    writeText(d + "/file", "x");
+    err.clear();
+    CHECK(installDefaultFiles(d + "/file/.fluxbox", &err).empty());
+    CHECK(!err.empty());
+}
+
+static void testDesktopApps() {
+    DesktopEnv env;
+    env.desktops = {"fluxbox"};
+    env.locales = localeNames("sv_SE.UTF-8");
+    env.terminal = "term";
+    env.haveProgram = [](const std::string &p) { return p != "missing"; };
+
+    CHECK(localeNames("sv_SE.UTF-8@euro") == (std::vector<std::string>{"sv_SE@euro", "sv_SE", "sv@euro", "sv"}));
+    CHECK(localeNames("de") == (std::vector<std::string>{"de"}));
+    CHECK(localeNames("C.UTF-8").empty());
+    CHECK(localeNames("").empty());
+
+    // field codes
+    CHECK_EQ(execToCommand("firefox %u", "Firefox", "firefox", ""), std::string("firefox"));
+    CHECK_EQ(execToCommand("gimp-2.10 %U", "GIMP", "", ""), std::string("gimp-2.10"));
+    CHECK_EQ(execToCommand("app %i --name %c %k 100%%", "It's", "ic", "/a b.desktop"),
+             std::string("app --icon 'ic' --name 'It'\\''s' '/a b.desktop' 100%"));
+    CHECK_EQ(execToCommand("app %i", "A", "", ""), std::string("app"));
+    CHECK_EQ(execToCommand("sh -c \"echo \\\"x\\\"\" %f", "A", "", ""), std::string("sh -c \"echo \\\"x\\\"\""));
+    CHECK_EQ(execToCommand("app %", "A", "", ""), std::string("app"));
+
+    DesktopApp a;
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=Files\nName[sv]=Filer\nExec=nautilus "
+                            "--new-window %U\nIcon=org.gnome.Nautilus\nCategories=GNOME;GTK;Utility;Core;\n"
+                            "[Desktop Action new-window]\nName=New Window\nExec=other\n",
+                            "org.gnome.Nautilus", env, a));
+    CHECK_EQ(a.name, std::string("Filer")); // Name[sv] for sv_SE
+    CHECK_EQ(a.command, std::string("nautilus --new-window"));
+    CHECK_EQ(a.category, std::string("Utility"));
+    CHECK_EQ(a.icon, std::string("org.gnome.Nautilus"));
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n"
+                            "Categories=System;Monitor;\nPath=/tmp/my dir\n", "htop", env, a));
+    CHECK_EQ(a.command, std::string("cd '/tmp/my dir' && term -e htop"));
+    CHECK_EQ(a.category, std::string("System"));
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=Player\nExec=mpv\nCategories=Video;Player\n",
+                            "mpv", env, a));
+    CHECK_EQ(a.category, std::string("AudioVideo"));
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=X\\sY\nExec=x\n", "x", env, a));
+    CHECK_EQ(a.name, std::string("X Y")); // \s
+    CHECK_EQ(a.category, std::string());
+    // not for the menu
+    const char *no[] = {
+        "[Desktop Entry]\nType=Link\nName=L\nURL=http://x\n",
+        "[Desktop Entry]\nName=NoType\nExec=x\n",
+        "[Desktop Entry]\nType=Application\nName=N\nExec=x\nNoDisplay=true\n",
+        "[Desktop Entry]\nType=Application\nName=H\nExec=x\nHidden=True\n",
+        "[Desktop Entry]\nType=Application\nName=G\nExec=x\nOnlyShowIn=GNOME;Unity;\n",
+        "[Desktop Entry]\nType=Application\nName=K\nExec=x\nNotShowIn=KDE;FluxBox;\n",
+        "[Desktop Entry]\nType=Application\nName=T\nExec=x\nTryExec=missing\n",
+        "[Desktop Entry]\nType=Application\nName=E\n",
+        "[Desktop Entry]\nType=Application\nExec=x\n",
+        "[Other]\nType=Application\nName=O\nExec=x\n",
+    };
+    for (const char *t : no)
+        CHECK(!parseDesktopEntry(t, "no", env, a));
+    CHECK(parseDesktopEntry("[Desktop Entry]\nType=Application\nName=F\nExec=x\nOnlyShowIn=GNOME;fluxbox;\n"
+                            "TryExec=there\n", "f", env, a));
+
+    // directories: the first one with an id decides, subdirectories, sorted
+    std::string b = "/tmp/fbwl-desktopapps";
+    if (system(("rm -rf " + b + " && mkdir -p " + b + "/user " + b + "/sys/kde").c_str()) != 0)
+        return;
+    std::vector<std::string> dirs = {b + "/user", b + "/sys"};
+    std::string sig0 = applicationsSignature(dirs);
+    usleep(20000); // a directory's time may be coarse
+    writeText(b + "/sys/zed.desktop", "[Desktop Entry]\nType=Application\nName=zed\nExec=zed\n");
+    writeText(b + "/sys/alpha.desktop", "[Desktop Entry]\nType=Application\nName=Alpha\nExec=alpha\n");
+    writeText(b + "/sys/gone.desktop", "[Desktop Entry]\nType=Application\nName=Gone\nExec=gone\n");
+    writeText(b + "/user/gone.desktop", "[Desktop Entry]\nType=Application\nName=Gone\nExec=gone\nHidden=true\n");
+    writeText(b + "/user/alpha.desktop", "[Desktop Entry]\nType=Application\nName=Alpha mine\nExec=mine\n");
+    writeText(b + "/sys/kde/konsole.desktop", "[Desktop Entry]\nType=Application\nName=Konsole\nExec=konsole\n");
+    writeText(b + "/sys/readme.txt", "not an entry");
+    auto list = readApplications(dirs, env);
+    std::string got;
+    for (const auto &x : list)
+        got += x.id + "=" + x.command + ";";
+    CHECK_EQ(got, std::string("alpha=mine;kde-konsole=konsole;zed=zed;"));
+    std::string sig1 = applicationsSignature(dirs);
+    CHECK(sig1 != sig0);
+    CHECK_EQ(applicationsSignature(dirs), sig1); // nothing changed
+    usleep(20000);
+    unlink((b + "/sys/zed.desktop").c_str());
+    CHECK(applicationsSignature(dirs) != sig1); // a program removed
+    // a directory that does not exist yet, then does
+    std::vector<std::string> later = {b + "/later"};
+    std::string s0 = applicationsSignature(later);
+    usleep(20000);
+    mkdir((b + "/later").c_str(), 0755);
+    CHECK(applicationsSignature(later) != s0);
+}
+
+static void testAutoScale() {
+    CHECK_EQ(autoScale(3840, 2160, 699, 395, false), 1.25); // 32" 4K
+    CHECK_EQ(autoScale(3840, 2160, 597, 336, false), 1.5);  // 27" 4K
+    CHECK_EQ(autoScale(2560, 1440, 597, 336, false), 1.0);  // 27" 1440p
+    CHECK_EQ(autoScale(1920, 1080, 527, 296, false), 1.0);  // 24" 1080p
+    CHECK_EQ(autoScale(5120, 2880, 597, 336, false), 2.0);  // 27" 5K
+    CHECK_EQ(autoScale(2880, 1800, 302, 189, true), 1.75);  // 14" laptop panel
+    CHECK_EQ(autoScale(1920, 1080, 344, 194, true), 1.0);   // 15.6" 1080p laptop
+    CHECK_EQ(autoScale(2160, 3840, 699, 395, false), 1.25); // rotated
+    CHECK_EQ(autoScale(3840, 2160, 0, 0, false), 1.0);      // size not known
+    CHECK_EQ(autoScale(3840, 2160, 160, 90, false), 1.0);   // a TV's aspect ratio as its size (16 x 9 cm)
+    CHECK_EQ(autoScale(1920, 1080, 160, 90, false), 1.0);   // the same at 1080p (305 dpi)
+    CHECK_EQ(autoScale(1920, 1200, 160, 100, false), 1.0);  // 16 x 10 cm
+    CHECK_EQ(autoScale(3840, 2160, 40, 30, false), 1.0);    // under 10 cm
+    CHECK_EQ(autoScale(1920, 1080, 400, 400, false), 1.0);  // not the shape of the picture
+    CHECK_EQ(autoScale(7680, 4320, 700, 394, false), 2.5);  // 32" 8K
+    CHECK_EQ(autoScale(3840, 2160, 290, 163, false), 3.0);  // 336 dpi: at most 3
+    CHECK_EQ(autoScale(3840, 2400, 302, 189, true), 2.5);   // 14" 4K laptop panel
+    CHECK_EQ(autoScale(0, 0, 600, 340, false), 1.0);
+}
+
 int main() {
     testStringUtil();
     testInitWayland();
@@ -1012,6 +1184,9 @@ int main() {
     testIdlePolicy();
     testIconTheme();
     testAppIcons();
+    testDefaultFiles();
+    testDesktopApps();
+    testAutoScale();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();
