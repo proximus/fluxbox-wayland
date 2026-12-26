@@ -59,4 +59,11 @@ struct PointerSettings {
 // Invalid values are ignored (unset).
 PointerSettings resolvePointer(const SettingLookup &cfg, const EnvLookup &env, bool touchpad);
 
+// The short name of layout `index` for the toolbar: its code from the
+// comma separated layout setting ("se,us": se, us), with its variant when
+// another layout has the same code ("us,us" + ",intl": us, us(intl));
+// beyond the setting (a keymapFile) `fallback`, the keymap's own name.
+std::string layoutShortName(const std::string &layouts, const std::string &variants, size_t index,
+                            const std::string &fallback);
+
 } // namespace fbwl

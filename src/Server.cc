@@ -210,6 +210,11 @@ Server::~Server() {
     updateActivationEnvironment(false);
     // wlroots asserts that no listener is attached to an object's signals
     // when the object is destroyed, so the order below matters.
+    if (m_testKeyboard) {
+        wlr_keyboard_finish(m_testKeyboard); // its destroy: out of `keyboards`
+        delete m_testKeyboard;
+        m_testKeyboard = nullptr;
+    }
     screenIdle.reset(); // its timer and listeners on idle-inhibit
     clipboard.reset();  // its listeners on the seat, its own selection source
     if (m_tooltipIdle)
@@ -513,6 +518,14 @@ bool Server::init(const Options &o) {
 
     loadConfig();
     m_appliedScale = scaleSettingText(); // the outputs get it (or their own) when they come
+    // FBWL_TEST_KEYBOARD=1: a keyboard of the seat that no program sends
+    // (headless has none; after the seat and the settings; tests: _testkey CODE press|release)
+    if (const char *t = getenv("FBWL_TEST_KEYBOARD"); t && *t == '1') {
+        static const wlr_keyboard_impl impl = {.name = "fbwl-test-keyboard", .led_update = nullptr};
+        m_testKeyboard = new wlr_keyboard{};
+        wlr_keyboard_init(m_testKeyboard, &impl, "fbwl-test-keyboard");
+        onNewInput(&m_testKeyboard->base);
+    }
     clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
     tooltip = std::make_unique<Tooltip>(*this);
 
@@ -1401,6 +1414,7 @@ void Server::focusWindow(Window *w, bool raise) {
             old->setFocused(false);
         w->setFocused(true); // activates the active tab
         m_activatedClient = w->active();
+        keyboardLayoutFocused(w); // layoutPerWindow
         if (old && toolbar)
             toolbar->update();
         if (foreignToplevels) {

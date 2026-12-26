@@ -1262,6 +1262,17 @@ static void testToolbarSettings() {
     CHECK_EQ(iconbarWithOption("{static groups}", "groups", false), std::string("{static}"));
 }
 
+static void testLayoutNames() {
+    CHECK_EQ(layoutShortName("se,us", "", 0, "Swedish"), std::string("se"));
+    CHECK_EQ(layoutShortName("se,us", "", 1, "English (US)"), std::string("us"));
+    CHECK_EQ(layoutShortName(" se , us ", "", 1, "x"), std::string("us"));
+    CHECK_EQ(layoutShortName("us,us", ",intl", 0, "x"), std::string("us"));
+    CHECK_EQ(layoutShortName("us,us", ",intl", 1, "x"), std::string("us(intl)"));
+    CHECK_EQ(layoutShortName("de", "nodeadkeys", 0, "x"), std::string("de")); // only one: no variant
+    CHECK_EQ(layoutShortName("se", "", 2, "Third"), std::string("Third"));     // beyond the setting
+    CHECK_EQ(layoutShortName("se,,us", "", 1, "Empty"), std::string("Empty"));
+}
+
 int main() {
     testStringUtil();
     testInitWayland();
@@ -1278,6 +1289,7 @@ int main() {
     testDesktopApps();
     testAutoScale();
     testToolbarSettings();
+    testLayoutNames();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();

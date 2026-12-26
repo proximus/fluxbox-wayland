@@ -107,6 +107,7 @@ public:
     bool fullscreen = false;
     bool focusHidden = false;  // skip in focus cycling
     bool iconHidden = false;   // hide from the iconbar
+    int keyboardLayout = -1;         // layoutPerWindow: its layout, -1: not focused yet
     bool urgent = false;             // wants attention: flashes until it has the focus
     unsigned focusProtection = 0;    // FocusProtect bits (apps file, SetFocusProtection)
     void setUrgent(bool on);

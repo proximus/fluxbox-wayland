@@ -128,6 +128,8 @@ void Toolbar::reconfigure() {
             tool.type = ToolType::NextWindow;
         else if (n == "clock")
             tool.type = ToolType::Clock;
+        else if (n == "keyboardlayout")
+            tool.type = ToolType::KeyboardLayout; // fluxbox-wayland
         else
             continue; // button.* tools and spacers are not supported yet
         m_tools.push_back(tool);
@@ -379,6 +381,14 @@ void Toolbar::layoutTools() {
         case ToolType::Clock:
             tool.w = clock_w;
             break;
+        case ToolType::KeyboardLayout: {
+            // as wide as the widest name
+            int kw = 0;
+            for (uint32_t i = 0; i < m_server.keyboardLayoutCount(); ++i)
+                kw = std::max(kw, t.clockText.font.textWidth(m_server.keyboardLayoutName(i)));
+            tool.w = kw + 2 * (bev + 4);
+            break;
+        }
         case ToolType::SystemTray:
             // a square per visible item
             tool.w = m_server.tray ? static_cast<int>(m_server.tray->visibleItems().size()) * inner_h : 0;
@@ -484,6 +494,11 @@ void Toolbar::render() {
                 }
                 break;
             }
+            case ToolType::KeyboardLayout:
+                t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
+                t.clockText.font.drawInBox(cr, m_server.keyboardLayoutName(m_server.keyboardLayout), tx, ty, tool.w,
+                                           inner_h, t.clockText.justify, t.clockText.color, bev + 2);
+                break;
             case ToolType::Clock: {
                 std::string text = clockText();
                 m_lastClock = text;
@@ -865,6 +880,13 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         } else if (btn == 2) {
             w->lower();
         }
+    } else if (tt == ToolType::KeyboardLayout) {
+        // the next layout, the right button the previous one
+        uint32_t n = m_server.keyboardLayoutCount();
+        if (clicked && btn == 1)
+            m_server.setKeyboardLayout((m_server.keyboardLayout + 1) % n);
+        else if (clicked && btn == 3)
+            m_server.setKeyboardLayout((m_server.keyboardLayout + n - 1) % n);
     } else if (tt == ToolType::WorkspaceName) {
         // like fluxbox' ToolFactory: left the previous workspace, right the next
         if (clicked && btn == 1)

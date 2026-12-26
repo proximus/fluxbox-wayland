@@ -382,6 +382,20 @@ std::string Ipc::handle(const std::string &line) {
         Menu *m = s.openMenu();
         return m ? "open" : "closed";
     }
+    if (cmd == "_testkey") {
+        // _testkey CODE press|release: a key (evdev code) of the
+        // FBWL_TEST_KEYBOARD keyboard
+        auto w = splitWs(line);
+        if (!s.m_testKeyboard || w.size() < 3)
+            return "error: no test keyboard (FBWL_TEST_KEYBOARD=1)";
+        wlr_keyboard_key_event ev{};
+        ev.time_msec = s.nowMsec();
+        ev.keycode = static_cast<uint32_t>(atoi(w[1].c_str()));
+        ev.update_state = true;
+        ev.state = w[2] == "press" ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+        wlr_keyboard_notify_key(s.m_testKeyboard, &ev);
+        return "ok";
+    }
     if (cmd == "_menuitem") {
         // _menuitem PREFIX: the middle of the first item of the open menus
         // (the deepest first) whose label starts with PREFIX, "x y"

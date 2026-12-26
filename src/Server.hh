@@ -319,6 +319,20 @@ public:
     std::list<std::unique_ptr<Pointer>> pointers;
     // session.keyboard.* / session.pointer.* / session.touchpad.* (InputConfig)
     void applyKeyboardSettings(Keyboard *k, bool keymap);
+    // The keyboard layout (XKB group) of session.keyboard.layout se,us: the
+    // same on every keyboard of the seat (one plugged in gets it), not on
+    // virtual keyboards (their own keymap and group). An XKB option that
+    // switches it (grp:alt_shift_toggle) on one keyboard switches it on all.
+    // layoutPerWindow: each window its own, set again when it is focused.
+    uint32_t keyboardLayout = 0;
+    uint32_t keyboardLayoutCount() const;
+    std::string keyboardLayoutName(uint32_t index) const; // se, us
+    void setKeyboardLayout(uint32_t index);
+    void keyboardLayoutFocused(Window *w); // layoutPerWindow: its layout again
+    bool m_keymapChanging = false;         // a keymap is set: its group 0 is no switch
+    // FBWL_TEST_KEYBOARD=1: a keyboard that is no program's (tests: headless
+    // has none), keys sent with the _testkey query
+    wlr_keyboard *m_testKeyboard = nullptr;
     void applyPointerSettings(Pointer *p);
     void applyInputSettings();   // all devices (Reconfigure)
     std::string describeInput() const; // for the _input query

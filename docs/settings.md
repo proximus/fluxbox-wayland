@@ -87,7 +87,7 @@ A right click on the toolbar where a tool has no menu of its own (an empty part 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
 | `screen0.toolbar.visible` | init | `true`, `false` | `true` | Toolbar | shown or not |
-| `screen0.toolbar.tools` | init | comma separated: `prevworkspace`, `workspacename`, `nextworkspace`, `iconbar`, `systemtray`, `prevwindow`, `nextwindow`, `clock` | `prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock` | | what is in it, in that order |
+| `screen0.toolbar.tools` | init | comma separated: `prevworkspace`, `workspacename`, `nextworkspace`, `iconbar`, `systemtray`, `prevwindow`, `nextwindow`, `clock`, `keyboardlayout` (fluxbox-wayland: the active keyboard layout, a left click the next, a right click the previous) | `prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock` | | what is in it, in that order |
 | `screen0.toolbar.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight` | `BottomCenter` | Toolbar → Placement | where it is (vertical placements: not yet, #10) |
 | `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | Toolbar → Width Percent | its width in percent of the monitor |
 | `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | Toolbar → Height | its height |
@@ -164,13 +164,14 @@ All in init-wayland. Without a setting the device's or the system's value
 
 | Setting | Type / values | What it does |
 |---|---|---|
-| `session.keyboard.layout` | XKB layout, e.g. `se`, `us,se` | keyboard layout |
+| `session.keyboard.layout` | XKB layout, e.g. `se`, `se,us` | keyboard layout; several: switch with the toolbar tool `keyboardlayout`, `NextKeyboardLayout` or an XKB option like `grp:alt_shift_toggle` (the same layout on all keyboards; a program's virtual keyboard keeps its own) |
 | `session.keyboard.variant` | XKB variant, e.g. `nodeadkeys` | |
 | `session.keyboard.model` | XKB model, e.g. `pc105` | |
 | `session.keyboard.options` | XKB options, e.g. `ctrl:nocaps,compose:ralt` | |
 | `session.keyboard.keymapFile` | path to an XKB keymap | a whole keymap instead of the above |
 | `session.keyboard.repeatRate` | keys per second, 0: no repeat (default 25) | key repeat |
 | `session.keyboard.repeatDelay` | milliseconds (default 600) | before the repeat starts |
+| `session.keyboard.layoutPerWindow` | `true`, `false` (default `false`) | each window its own layout: set again when it gets the focus; a new window starts with the one active when it opened |
 | `session.pointer.accelSpeed` | -1 … 1 | pointer speed |
 | `session.pointer.accelProfile` | `adaptive`, `flat` | acceleration |
 | `session.pointer.naturalScroll` | `true`, `false` | scroll direction |
@@ -249,6 +250,8 @@ For key bindings and menus, besides fluxbox' commands (fluxbox-keys(5)):
 | `SetOutputMode NAME WxH@HZ` | a monitor's mode |
 | `SetFocusProtection gain\|refuse\|deny\|lock\|none` | the window's focus protection |
 | `MoveTabLeft`, `MoveTabRight` | the active tab one place left or right |
+| `NextKeyboardLayout`, `PrevKeyboardLayout` | the next / previous layout of `session.keyboard.layout` |
+| `SetKeyboardLayout N\|NAME` | that layout: its number (1 the first) or its name (`se`, `us`) |
 
 ## fluxbox settings not read yet
 

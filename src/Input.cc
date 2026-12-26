@@ -324,6 +324,10 @@ void Server::onNewInput(wlr_input_device *dev) {
         applyKeyboardSettings(kb.get(), !kb->isVirtual);
         Keyboard *k = kb.get();
         k->modifiers.connect(&wk->events.modifiers, [this, k](void *) {
+            // the layout switched on this keyboard (an XKB option like
+            // grp:alt_shift_toggle): on all of them, the toolbar, the window
+            if (!k->isVirtual && !m_keymapChanging && k->kb->keymap && k->kb->modifiers.group != keyboardLayout)
+                setKeyboardLayout(k->kb->modifiers.group);
             wlr_seat_set_keyboard(seat, k->kb);
             wlr_seat_keyboard_notify_modifiers(seat, &k->kb->modifiers);
             unsigned mods = wlr_keyboard_get_modifiers(k->kb) & ~MOD_IGNORE;
@@ -346,6 +350,9 @@ void Server::onNewInput(wlr_input_device *dev) {
         });
         wlr_seat_set_keyboard(seat, wk);
         keyboards.push_back(std::move(kb));
+        // one plugged in: the layout the others have
+        if (!k->isVirtual)
+            setKeyboardLayout(keyboardLayout);
         break;
     }
     case WLR_INPUT_DEVICE_POINTER: {
@@ -410,7 +417,10 @@ void Server::applyKeyboardSettings(Keyboard *k, bool keymap) {
         }
     }
     if (km) {
+        // a new keymap starts with its first layout: that is no switch
+        m_keymapChanging = true;
         wlr_keyboard_set_keymap(k->kb, km);
+        m_keymapChanging = false;
         xkb_keymap_unref(km);
         k->layout = desc;
         wlr_log(WLR_INFO, "keyboard %s: layout %s, repeat %d/s after %d ms", k->kb->base.name ? k->kb->base.name : "",
@@ -480,6 +490,76 @@ void Server::applyInputSettings() {
         applyKeyboardSettings(k.get(), !k->isVirtual);
     for (auto &p : pointers)
         applyPointerSettings(p.get());
+    // the keymaps are new: the layout that was active (if there still is one)
+    setKeyboardLayout(keyboardLayout);
+}
+
+uint32_t Server::keyboardLayoutCount() const {
+    for (const auto &k : keyboards)
+        if (!k->isVirtual && k->kb->keymap)
+            return std::max<uint32_t>(1, xkb_keymap_num_layouts(k->kb->keymap));
+    // no keyboard (yet): from the setting
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    return std::max<size_t>(1, split(ks.xkb.layout, ',', false).size());
+}
+
+std::string Server::keyboardLayoutName(uint32_t index) const {
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    std::string fallback;
+    for (const auto &k : keyboards)
+        if (!k->isVirtual && k->kb->keymap && index < xkb_keymap_num_layouts(k->kb->keymap)) {
+            const char *n = xkb_keymap_layout_get_name(k->kb->keymap, index);
+            fallback = n ? n : "";
+            break;
+        }
+    if (fallback.empty())
+        fallback = ks.xkb.layout.empty() ? std::string("us") : std::to_string(index + 1);
+    // a keymapFile: its own names (the rule names are not what it has)
+    if (!ks.keymapFile.empty())
+        return fallback;
+    return layoutShortName(ks.xkb.layout.empty() ? std::string("us") : ks.xkb.layout, ks.xkb.variant, index, fallback);
+}
+
+void Server::setKeyboardLayout(uint32_t index) {
+    uint32_t n = keyboardLayoutCount();
+    if (index >= n)
+        index = 0;
+    bool changed = index != keyboardLayout;
+    keyboardLayout = index;
+    // every keyboard of the seat, the one in use last (the seat stays on it)
+    wlr_keyboard *current = wlr_seat_get_keyboard(seat);
+    auto apply = [index](wlr_keyboard *kb) {
+        if (kb->keymap && kb->modifiers.group != index && index < xkb_keymap_num_layouts(kb->keymap))
+            wlr_keyboard_notify_modifiers(kb, kb->modifiers.depressed, kb->modifiers.latched, kb->modifiers.locked,
+                                          index);
+    };
+    for (auto &k : keyboards)
+        if (!k->isVirtual && k->kb != current)
+            apply(k->kb);
+    for (auto &k : keyboards)
+        if (!k->isVirtual && k->kb == current)
+            apply(k->kb);
+    if (focused && config.boolean("session.keyboard.layoutPerWindow", false))
+        focused->keyboardLayout = static_cast<int>(index);
+    if (changed) {
+        wlr_log(WLR_INFO, "keyboard layout %u: %s", index + 1, keyboardLayoutName(index).c_str());
+        if (toolbar)
+            toolbar->update();
+    }
+}
+
+void Server::keyboardLayoutFocused(Window *w) {
+    if (!w || !config.boolean("session.keyboard.layoutPerWindow", false))
+        return;
+    // a new window: the layout it opened with; later its own again
+    if (w->keyboardLayout < 0)
+        w->keyboardLayout = static_cast<int>(keyboardLayout);
+    else if (static_cast<uint32_t>(w->keyboardLayout) != keyboardLayout)
+        setKeyboardLayout(static_cast<uint32_t>(w->keyboardLayout));
 }
 
 std::string Server::describeInput() const {
@@ -490,9 +570,12 @@ std::string Server::describeInput() const {
     o += "settings\tlayout=" + ks.xkb.layout + "\tvariant=" + ks.xkb.variant + "\tmodel=" + ks.xkb.model +
          "\toptions=" + ks.xkb.options + "\tsource=" + ks.source + "\tkeymapFile=" + ks.keymapFile +
          "\trate=" + std::to_string(ks.repeatRate) + "\tdelay=" + std::to_string(ks.repeatDelay) + "\n";
+    o += "layout\tindex=" + std::to_string(keyboardLayout + 1) + "\tname=" + keyboardLayoutName(keyboardLayout) +
+         "\tcount=" + std::to_string(keyboardLayoutCount()) + "\n";
     for (const auto &k : keyboards)
         o += std::string("keyboard\tname=") + (k->kb->base.name ? k->kb->base.name : "") +
              "\tvirtual=" + (k->isVirtual ? "1" : "0") + "\tlayout=" + k->layout +
+             "\tgroup=" + std::to_string(k->kb->modifiers.group) +
              "\trate=" + std::to_string(k->kb->repeat_info.rate) +
              "\tdelay=" + std::to_string(k->kb->repeat_info.delay) + "\n";
     for (const auto &p : pointers)

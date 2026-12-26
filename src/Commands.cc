@@ -370,6 +370,33 @@ const std::map<std::string, Factory> &factories() {
         return [](Server &s, CmdContext &) { s.reconfigure(); };
     };
     f["reloadstyle"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.reloadStyle(); }; };
+    // NextKeyboardLayout, PrevKeyboardLayout, SetKeyboardLayout <n or name>:
+    // the layouts of session.keyboard.layout (fluxbox-wayland)
+    f["nextkeyboardlayout"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { s.setKeyboardLayout((s.keyboardLayout + 1) % s.keyboardLayoutCount()); };
+    };
+    f["prevkeyboardlayout"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) {
+            uint32_t n = s.keyboardLayoutCount();
+            s.setKeyboardLayout((s.keyboardLayout + n - 1) % n);
+        };
+    };
+    f["setkeyboardlayout"] = [](const std::string &a) -> Fn {
+        std::string want = trim(a);
+        return [want](Server &s, CmdContext &) {
+            uint32_t n = s.keyboardLayoutCount();
+            if (auto num = toInt(want); num && *num >= 1 && static_cast<uint32_t>(*num) <= n) {
+                s.setKeyboardLayout(static_cast<uint32_t>(*num - 1));
+                return;
+            }
+            for (uint32_t i = 0; i < n; ++i)
+                if (iequals(s.keyboardLayoutName(i), want)) {
+                    s.setKeyboardLayout(i);
+                    return;
+                }
+            wlr_log(WLR_ERROR, "SetKeyboardLayout %s: no such layout", want.c_str());
+        };
+    };
     // ScreenOff: the monitors off until the next input (fluxbox-wayland)
     f["screenoff"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) {

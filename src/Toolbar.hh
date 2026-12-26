@@ -66,7 +66,7 @@ public:
 
 private:
     enum class ToolType { PrevWorkspace, WorkspaceName, NextWorkspace, Iconbar, SystemTray,
-                          PrevWindow, NextWindow, Clock, Button };
+                          PrevWindow, NextWindow, Clock, KeyboardLayout, Button };
     struct Tool {
         ToolType type;
         std::string name; // for custom buttons

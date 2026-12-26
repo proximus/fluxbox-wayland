@@ -83,6 +83,23 @@ KeyboardSettings resolveKeyboard(const SettingLookup &cfg, const EnvLookup &env,
     return k;
 }
 
+std::string layoutShortName(const std::string &layouts, const std::string &variants, size_t index,
+                            const std::string &fallback) {
+    std::vector<std::string> ls = split(layouts, ',', false), vs = split(variants, ',', false);
+    for (auto &l : ls)
+        l = trim(l);
+    for (auto &v : vs)
+        v = trim(v);
+    if (index >= ls.size() || ls[index].empty())
+        return fallback;
+    std::string code = ls[index];
+    std::string variant = index < vs.size() ? vs[index] : "";
+    bool twice = false;
+    for (size_t i = 0; i < ls.size(); ++i)
+        twice |= i != index && ls[i] == code;
+    return twice && !variant.empty() ? code + "(" + variant + ")" : code;
+}
+
 PointerSettings resolvePointer(const SettingLookup &cfg, const EnvLookup &env, bool touchpad) {
     PointerSettings p;
     // a touchpad setting, else the pointer one
