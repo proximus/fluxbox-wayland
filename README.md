@@ -268,6 +268,14 @@ session.screen0.output.DP-1.transform:     normal
 session.screen0.output.DP-1.adaptiveSync:  true
 ```
 
+`DP-1` is the port (`HDMI-A-1`, `eDP-1` for a laptop's screen). Instead of
+it, the monitor's own name, its model and serial number as
+`fluxbox-remote-wayland _outputs` shows it (`monitor=`), follows the
+monitor to another port: `session.screen0.output.AORUS_FO32U2P_23123B004321.scale`;
+and the monitor on one port, for settings that differ between HDMI and
+DisplayPort: `session.screen0.output.AORUS_FO32U2P_23123B004321@HDMI-A-1.mode`.
+The most specific one found wins; what wlr-randr changes goes to the most
+specific one that has settings, else to the port.
 `scale` wins over `session.screen0.scale` (or `auto`: from the monitor's
 size); `transform` is `normal`, `90`, `180`, `270` or a `flipped` one;
 `adaptiveSync` is VRR, when the monitor and card can. What `wlr-randr` or
@@ -563,7 +571,8 @@ usual settings).
 
 `FBWL_TEST_DIAG=1` makes tests print what they found when something they
 wait for does not happen (the window's X11 state, the compositor log); the
-CI sets it. `FBWL_TEST_OUTPUT_MM=WxH` gives outputs without a physical
+CI sets it. `FBWL_TEST_OUTPUT_MODEL` gives outputs without a model that one (their
+port as serial). `FBWL_TEST_OUTPUT_MM=WxH` gives outputs without a physical
 size (the headless ones) that size in mm, for the automatic scale
 (`tests/autoscale.sh`); `NORC=1 scripts/headless.sh start` starts it
 without `-rc`, as a login does (`tests/newuser.sh`). `SANITIZE=1 scripts/ci.sh` runs all tests with the

@@ -62,5 +62,32 @@ $H remote "_headless add 800x600" >/dev/null; sleep 0.8
 check "plugged in: its transform and scale" "$(of HEADLESS-3 transform) $(of HEADLESS-3 scale) $(of HEADLESS-3 geom | cut -d, -f3)" "270 2 300x400"
 
 $H stop >/dev/null 2>&1
+
+# the monitor's own name (model and serial; FBWL_TEST_OUTPUT_MODEL gives the
+# headless ones one): its settings win over the port's, wlr-randr saves there
+cat > $CFG/init-wayland <<'IW'
+session.screen0.output.HEADLESS-2.transform:	180
+session.screen0.output.Test_Monitor_HEADLESS-2.transform:	90
+IW
+FBWL_TEST_OUTPUT_MODEL="Test Monitor" OUTPUTS=2 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.8
+check "_outputs tells the monitor's name (spaces as _)" "$(of HEADLESS-2 monitor)" "Test_Monitor_HEADLESS-2"
+check "its own setting wins over the port's" "$(of HEADLESS-2 transform)" 90
+sed -i '/Test_Monitor/d' $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.8
+check "without it: the port's" "$(of HEADLESS-2 transform)" 180
+printf 'session.screen0.output.Test_Monitor_HEADLESS-2.scale:\t1.5\n' >> $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.8
+check "its own scale" "$(of HEADLESS-2 scale)" 1.5
+# the monitor on this port wins over the monitor anywhere (HDMI and DP differ)
+printf 'session.screen0.output.Test_Monitor_HEADLESS-2@HEADLESS-2.scale:\t2\n' >> $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.8
+check "the monitor on this port: its scale wins" "$(of HEADLESS-2 scale)" 2
+if command -v wlr-randr >/dev/null 2>&1; then
+    . /tmp/fbwl-headless.env
+    WAYLAND_DISPLAY=$WAYLAND_DISPLAY wlr-randr --output HEADLESS-2 --transform 270 >/dev/null 2>&1; sleep 0.6
+    check "wlr-randr: saved under the most specific name with settings (monitor@port)" \
+        "$(sed -n 's/^session.screen0.output.Test_Monitor_HEADLESS-2@HEADLESS-2.transform:[[:space:]]*//p' $CFG/init-wayland)" 270
+fi
+$H stop >/dev/null 2>&1
 [ $fail = 0 ] && echo "all output configuration tests passed"
 exit $fail

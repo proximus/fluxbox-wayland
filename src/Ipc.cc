@@ -160,6 +160,7 @@ std::string Ipc::handle(const std::string &line) {
             o << out->name() << "\t" << out->box.x << "," << out->box.y << "," << out->box.width << "x"
               << out->box.height << "\tscale=" << out->wlr->scale << "\tusable=" << u.x << "," << u.y << ","
               << u.width << "x" << u.height << "\tpower=" << (out->wlr->enabled ? "on" : "off")
+              << "\tmonitor=" << Server::outputId(out->wlr)
               << "\ttransform=" << transformName(out->wlr->transform) << "\tvrr="
               << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0) << "\n";
         }

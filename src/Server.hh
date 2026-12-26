@@ -272,6 +272,17 @@ public:
     // session.screen0.output.<name>.<key> (init-wayland): mode, scale,
     // position, transform, adaptiveSync
     std::string outputSetting(const std::string &name, const std::string &key) const;
+    // A monitor's own name: its model and serial number as it tells them,
+    // spaces as _ ("AORUS_FO32U2P_23123B004321"), "" when it tells none.
+    // Settings are looked for under the monitor on this port
+    // (AORUS_..._23123B004321@DP-1: HDMI may need others), the monitor (it
+    // follows the monitor to another port), then the port (DP-1).
+    static std::string outputId(const wlr_output *o);
+    std::map<std::string, std::string> m_outputIds; // port name: its monitor's name
+    std::vector<std::string> outputNames(const std::string &port) const; // in that order
+    // where an output's settings are written: its monitor's name when that
+    // has settings already, else the port's
+    std::string outputKeyName(const std::string &port) const;
     // mode, position, transform and adaptive sync from the settings; with
     // `changedOnly` only when they changed since they were applied (what
     // wlr-randr or kanshi set stays otherwise)

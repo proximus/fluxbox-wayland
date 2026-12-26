@@ -18,6 +18,9 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     o->data = this;
     wlr_output_init_render(o, s.allocator, s.renderer);
 
+    // its monitor's own name (model, serial): settings under it win
+    s.m_outputIds[o->name] = Server::outputId(o);
+
     wlr_output_state st;
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
@@ -40,7 +43,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         // nested and headless outputs have no modes: any size, also the
         // one from session.screen0.output.<name>.mode
         ModeSetting want;
-        std::string setting = s.config.scr("output." + std::string(o->name) + ".mode");
+        std::string setting = s.outputSetting(o->name, "mode");
         int cw = o->width, ch = o->height;
         if (!setting.empty() && parseModeSetting(setting, want)) {
             wlr_output_state_set_custom_mode(&st, want.width, want.height, want.refresh ? want.refresh : 60000);
@@ -57,7 +60,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         // session.screen0.output.<name>.mode from init-wayland comes first
         std::vector<size_t> cands = modeCandidates(infos, policy);
         ModeSetting want;
-        std::string setting = s.config.scr("output." + std::string(o->name) + ".mode");
+        std::string setting = s.outputSetting(o->name, "mode");
         if (!setting.empty()) {
             int idx = parseModeSetting(setting, want) ? findMode(infos, want) : -1;
             if (idx >= 0) {

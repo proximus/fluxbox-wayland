@@ -991,8 +991,53 @@ std::string Server::scaleSettingText() const {
     return out;
 }
 
+std::string Server::outputId(const wlr_output *o) {
+    std::string model = o->model ? trim(o->model) : "", serial = o->serial ? trim(o->serial) : "";
+    // FBWL_TEST_OUTPUT_MODEL: a model for outputs that tell none (the
+    // tests' headless ones), the port as their serial
+    if (model.empty() || model == "headless")
+        if (const char *t = getenv("FBWL_TEST_OUTPUT_MODEL"); t && *t) {
+            model = t;
+            serial = o->name ? o->name : "";
+        }
+    if (model.empty() || model == "headless")
+        return {};
+    // a setting's name has no spaces: _ instead
+    std::string id = serial.empty() ? model : model + " " + serial;
+    for (char &c : id)
+        if (c == ' ' || c == '\t' || c == ':')
+            c = '_';
+    return id;
+}
+
+std::vector<std::string> Server::outputNames(const std::string &port) const {
+    // the most specific first: the monitor on this port, the monitor, the port
+    std::vector<std::string> names;
+    auto it = m_outputIds.find(port);
+    if (it != m_outputIds.end() && !it->second.empty()) {
+        names.push_back(it->second + "@" + port);
+        names.push_back(it->second);
+    }
+    names.push_back(port);
+    return names;
+}
+
 std::string Server::outputSetting(const std::string &name, const std::string &key) const {
-    return config.scr("output." + name + "." + key, "");
+    for (const std::string &n : outputNames(name)) {
+        std::string v = config.scr("output." + n + "." + key, "");
+        if (!trim(v).empty())
+            return v;
+    }
+    return {};
+}
+
+std::string Server::outputKeyName(const std::string &port) const {
+    // the most specific name that has settings already, else the port
+    for (const std::string &n : outputNames(port))
+        for (const char *k : {"mode", "scale", "position", "transform", "adaptiveSync"})
+            if (!trim(config.scr("output." + n + "." + k, "")).empty())
+                return n;
+    return port;
 }
 
 std::string Server::outputSettingsText(const std::string &name) const {
@@ -1069,7 +1114,7 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
 }
 
 void Server::saveOutputState(Output *o) {
-    std::string base = "session.screen0.output." + o->name() + ".";
+    std::string base = "session.screen0.output." + outputKeyName(o->name()) + ".";
     auto put = [&](const char *k, const std::string &v) {
         if (!config.setWayland(base + k, v))
             wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
@@ -1201,7 +1246,7 @@ void Server::endModeTrial(bool keep) {
     if (modeTrialMenu && modeTrialMenu->visible())
         hideMenus();
     if (keep) {
-        std::string key = "session.screen0.output." + o->name() + ".mode";
+        std::string key = "session.screen0.output." + outputKeyName(o->name()) + ".mode";
         if (!config.setWayland(key, formatModeSetting(m_trial.mode)))
             wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
         return;
