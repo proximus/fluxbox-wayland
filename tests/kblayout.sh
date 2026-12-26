@@ -31,13 +31,23 @@ FBWL_TEST_KEYBOARD=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true;
 check "se,us: the first, se, of 2" "$($H remote _input | grep '^layout' | cut -f2-)" "index=1	name=se	count=2"
 check "the test keyboard has both" "$(kbgroup fbwl-test-keyboard)" 0
 
-# the toolbar tool: left click the next, right click the previous
+# the toolbar button: a left click its menu (the layouts by the keymap's
+# names, the active one checked), a right click the toolbar menu
 G=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p'); TX=$(echo "$G" | cut -d, -f1); TY=$(echo "$G" | cut -d, -f2)
-I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.3
-check "a left click on it: us" "$(layout)" us
+I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.4
+check "a left click on it: its menu" "$($H remote _menu)" open
+check "the layouts by name" "$($H remote '_menuitem Swedish (SE)' | grep -c none)$($H remote '_menuitem English (US) (US)' | grep -c none)" 00
+check "no switch yet" "$(layout)" se
+I move $($H remote '_menuitem English (US) (US)') click 1; sleep 0.4
+check "English (US) chosen: us" "$(layout)" us
 check "on the keyboard too (group 1)" "$(kbgroup fbwl-test-keyboard)" 1
-I click 3; sleep 0.3
-check "a right click: se" "$(layout)" se
+check "the menu closes" "$($H remote _menu)" closed
+I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.4
+I move $($H remote '_menuitem Swedish (SE)') click 1; sleep 0.4
+check "Swedish chosen: se" "$(layout)" se
+I move $((TX + 6)) $((TY + 8)) click 3; sleep 0.4
+check "a right click: the toolbar menu" "$($H remote '_menuitem Width Percent' | grep -c none) $(layout)" "0 se"
+I key Escape; sleep 0.2
 
 # the commands
 $H remote NextKeyboardLayout >/dev/null; sleep 0.2
@@ -78,9 +88,11 @@ check "a virtual keyboard: its own keymap, not switched" "$(kbgroup "$VK")" 0
 check "the seat's layout: us" "$(layout)" us
 kill $VP 2>/dev/null; wait $VP 2>/dev/null
 
-# layoutPerWindow: each window its own
-printf 'session.keyboard.layoutPerWindow: true\n' >> $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.5
+# layoutPerWindow: each window its own, from the button's menu
+I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.4
+I move $($H remote '_menuitem Each window') click 1; sleep 0.4
+check "Each window its own layout: in init-wayland" "$(sed -n 's/^session.keyboard.layoutPerWindow:[[:space:]]*//p' $CFG/init-wayland)" true
+I key Escape; sleep 0.2
 $H remote "SetKeyboardLayout se" >/dev/null; sleep 0.2
 . /tmp/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=one ./$B/tests/csd-client 60 0 & C1=$!

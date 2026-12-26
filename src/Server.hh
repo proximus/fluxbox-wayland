@@ -327,6 +327,7 @@ public:
     uint32_t keyboardLayout = 0;
     uint32_t keyboardLayoutCount() const;
     std::string keyboardLayoutName(uint32_t index) const; // se, us
+    std::string keyboardLayoutLongName(uint32_t index) const; // Swedish, English (US): the keymap's
     void setKeyboardLayout(uint32_t index);
     void keyboardLayoutFocused(Window *w); // layoutPerWindow: its layout again
     bool m_keymapChanging = false;         // a keymap is set: its group 0 is no switch

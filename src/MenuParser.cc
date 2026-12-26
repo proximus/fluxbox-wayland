@@ -881,6 +881,37 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
 std::unique_ptr<Menu> buildSlitMenu(Server &s) { return slitMenu(s); }
 std::unique_ptr<Menu> buildToolbarMenu(Server &s) { return toolbarMenu(s); }
 
+// The keyboard layout button's menu: the layouts (the keymap's names, the
+// active one checked; choosing one switches, two clicks: no switch by
+// mistake) and layoutPerWindow.
+std::unique_ptr<Menu> buildKeyboardLayoutMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Keyboard Layout");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        for (uint32_t i = 0; i < s.keyboardLayoutCount(); ++i) {
+            std::string shortName = s.keyboardLayoutName(i);
+            for (char &c : shortName)
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            std::string longName = s.keyboardLayoutLongName(i);
+            std::string label = iequals(longName, shortName) ? shortName : longName + " (" + shortName + ")";
+            auto &it = menu.addAction(label, [i](Server &s, CmdContext &) { s.setKeyboardLayout(i); });
+            it.selected = [&s, i] { return s.keyboardLayout == i; };
+        }
+        menu.addSeparator();
+        auto &per = menu.addAction("Each window its own layout", [](Server &s, CmdContext &) {
+            bool on = s.config.boolean("session.keyboard.layoutPerWindow", false);
+            if (!s.config.setWayland("session.keyboard.layoutPerWindow", on ? "false" : "true"))
+                wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+            // on: the focused window keeps the layout it has now
+            if (!on && s.focused)
+                s.focused->keyboardLayout = static_cast<int>(s.keyboardLayout);
+        });
+        per.selected = [&s] { return s.config.boolean("session.keyboard.layoutPerWindow", false); };
+        per.closeOnActivate = false;
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
     // the menu is built again on Reconfigure: the programs read again then
     // too (an entry edited in place does not change its directory)

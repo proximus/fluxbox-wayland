@@ -506,25 +506,6 @@ void Toolbar::render() {
                 int x0 = tx + (tool.w - (sw + gap + nw)) / 2;
                 drawKeyboardSymbol(cr, x0, ty, sw, inner_h, t.buttonPic);
                 t.clockText.font.drawInBox(cr, name, x0 + sw + gap, ty, nw + 2, inner_h, Justify::Left, t.buttonPic, 0);
-                // a thin frame like a key cap, so it stands out also in
-                // styles whose buttons have no look of their own
-                // (toolbar.button: parentrelative)
-                {
-                    double lw = std::max(1.0, std::round(inner_h / 16.0));
-                    double fx = tx + inner_h / 6.0, fy = ty + inner_h / 8.0;
-                    double fw = tool.w - inner_h / 3.0, fh = inner_h - inner_h / 4.0, r = inner_h / 6.0;
-                    cairo_save(cr);
-                    cairo_set_source_rgba(cr, t.buttonPic.rf(), t.buttonPic.gf(), t.buttonPic.bf(), 0.7);
-                    cairo_set_line_width(cr, lw);
-                    cairo_new_sub_path(cr);
-                    cairo_arc(cr, fx + fw - r, fy + r, r, -M_PI / 2, 0);
-                    cairo_arc(cr, fx + fw - r, fy + fh - r, r, 0, M_PI / 2);
-                    cairo_arc(cr, fx + r, fy + fh - r, r, M_PI / 2, M_PI);
-                    cairo_arc(cr, fx + r, fy + r, r, M_PI, 3 * M_PI / 2);
-                    cairo_close_path(cr);
-                    cairo_stroke(cr);
-                    cairo_restore(cr);
-                }
                 break;
             }
             case ToolType::Clock: {
@@ -837,7 +818,7 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     if (pressed) {
         m_downTool = ti;
         m_downBtn = btn;
-        if (ti >= 0 && (btn == 1 || (btn == 3 && m_tools[ti].type == ToolType::KeyboardLayout))) {
+        if (ti >= 0 && btn == 1) {
             ToolType tt = m_tools[ti].type;
             if (tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
                 tt == ToolType::PrevWindow || tt == ToolType::NextWindow || tt == ToolType::KeyboardLayout) {
@@ -909,12 +890,12 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
             w->lower();
         }
     } else if (tt == ToolType::KeyboardLayout) {
-        // the next layout, the right button the previous one
-        uint32_t n = m_server.keyboardLayoutCount();
+        // the left button: the layouts to choose from (two clicks, no
+        // switch by mistake); the right: the toolbar menu, like the clock
         if (clicked && btn == 1)
-            m_server.setKeyboardLayout((m_server.keyboardLayout + 1) % n);
-        else if (clicked && btn == 3)
-            m_server.setKeyboardLayout((m_server.keyboardLayout + n - 1) % n);
+            m_server.showTrayMenu(buildKeyboardLayoutMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
+        else
+            toolbarMenu();
     } else if (tt == ToolType::WorkspaceName) {
         // like fluxbox' ToolFactory: left the previous workspace, right the next
         if (clicked && btn == 1)

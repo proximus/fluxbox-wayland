@@ -524,6 +524,17 @@ std::string Server::keyboardLayoutName(uint32_t index) const {
     return layoutShortName(ks.xkb.layout.empty() ? std::string("us") : ks.xkb.layout, ks.xkb.variant, index, fallback);
 }
 
+std::string Server::keyboardLayoutLongName(uint32_t index) const {
+    for (const auto &k : keyboards)
+        if (!k->isVirtual && k->kb->keymap && index < xkb_keymap_num_layouts(k->kb->keymap)) {
+            const char *n = xkb_keymap_layout_get_name(k->kb->keymap, index);
+            if (n && *n)
+                return n;
+            break;
+        }
+    return keyboardLayoutName(index);
+}
+
 void Server::setKeyboardLayout(uint32_t index) {
     uint32_t n = keyboardLayoutCount();
     if (index >= n)
