@@ -1062,7 +1062,15 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
     if (!first && changed("mode")) {
         ModeSetting want;
         std::string m = trim(outputSetting(name, "mode"));
-        if (!m.empty() && parseModeSetting(m, want)) {
+        if (m.empty()) {
+            // no mode set any more: the one it would get at the start (the
+            // preferred resolution at its highest rate, or FBWL_OUTPUT_MODE)
+            std::vector<ModeInfo> infos = o->modeInfos(nullptr);
+            const char *pe = getenv("FBWL_OUTPUT_MODE");
+            for (size_t idx : modeCandidates(infos, parseModePolicy(pe ? pe : "highest")))
+                if (o->applyMode(infos[idx]))
+                    break;
+        } else if (parseModeSetting(m, want)) {
             std::vector<ModeInfo> infos = o->modeInfos(nullptr);
             int idx = infos.empty() ? -2 : findMode(infos, want);
             ModeInfo mi{want.width, want.height, want.refresh ? want.refresh : 60000, false};
@@ -1111,6 +1119,15 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
     }
     if (!first)
         outputLayoutChanged();
+}
+
+void Server::setOutputScaleSetting(const std::string &port, const std::string &value) {
+    std::string key = trim(outputSetting(port, "scale")).empty()
+                          ? std::string("session.screen0.scale")
+                          : "session.screen0.output." + outputKeyName(port) + ".scale";
+    if (!config.setWayland(key, value))
+        wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    applyScales();
 }
 
 void Server::saveOutputState(Output *o) {

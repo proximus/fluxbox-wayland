@@ -292,6 +292,9 @@ public:
     // an output's state as wlr-output-management (wlr-randr) set it, saved
     // in init-wayland
     void saveOutputState(Output *o);
+    // the Scale menu: `value` (a number or auto) into the monitor's own
+    // scale setting when it has one, else session.screen0.scale; applied
+    void setOutputScaleSetting(const std::string &port, const std::string &value);
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
     // Try a display mode: applied at once, kept when the user says so in
     // the menu that comes up, else the previous mode is back after 15 s

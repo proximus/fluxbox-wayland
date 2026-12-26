@@ -246,34 +246,46 @@ std::unique_ptr<Menu> applicationsMenu(Server &s, const std::string &title) {
 
 // Wayland only: the monitors' scale, saved in init-wayland (X11 fluxbox has
 // Xft.dpi). In Configuration, and anywhere with [scale] (label).
-std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title) {
+// The Scale menu of a monitor (`output`; "": the one under the pointer when
+// it opens): ticked what it has (Automatic when its scale is automatic);
+// a choice goes to its own setting when it has one
+// (session.screen0.output.<name>.scale), else to session.screen0.scale.
+std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title, const std::string &output) {
     auto m = std::make_unique<Menu>(s, title);
-    // each monitor its own scale from its size (session.screen0.scale: auto)
-    auto &autoItem = m->addAction("Automatic", [](Server &s, CmdContext &) {
-        if (!s.config.setWayland("session.screen0.scale", "auto"))
-            wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
-        s.applyScales();
-    });
-    autoItem.selected = [&s] {
-        double v;
-        return !s.scaleSetting(v);
-    };
-    autoItem.closeOnActivate = false;
-    for (int pct : {100, 125, 150, 175, 200, 250, 300}) {
-        double v = pct / 100.0;
-        auto &it = m->addAction(std::to_string(pct) + "%", [v](Server &s, CmdContext &) {
+    m->populate = [output](Menu &menu) {
+        Server &s = menu.server;
+        std::string name = output;
+        if (name.empty()) {
+            Output *o = s.cursorOutput();
+            if (!o && !s.outputs.empty())
+                o = s.outputs.front();
+            name = o ? o->name() : "";
+        }
+        auto isAuto = [&s, name] {
+            std::string own = trim(s.outputSetting(name, "scale"));
+            double g;
+            return own.empty() ? !s.scaleSetting(g) : iequals(own, "auto");
+        };
+        auto &autoItem = menu.addAction("Automatic", [name](Server &s, CmdContext &) {
+            s.setOutputScaleSetting(name, "auto");
+        });
+        autoItem.selected = isAuto;
+        autoItem.closeOnActivate = false;
+        for (int pct : {100, 125, 150, 175, 200, 250, 300}) {
+            double v = pct / 100.0;
             char buf[16];
             snprintf(buf, sizeof buf, "%g", v);
-            if (!s.config.setWayland("session.screen0.scale", buf))
-                wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
-            s.setScale(v);
-        });
-        it.selected = [&s, v] {
-            double set;
-            return s.scaleSetting(set) && std::abs(set - v) < 0.01;
-        };
-        it.closeOnActivate = false;
-    }
+            std::string value = buf;
+            auto &it = menu.addAction(std::to_string(pct) + "%", [name, value](Server &s, CmdContext &) {
+                s.setOutputScaleSetting(name, value);
+            });
+            it.selected = [&s, name, v, isAuto] {
+                Output *o = s.outputByName(name);
+                return o && !isAuto() && std::abs(o->wlr->scale - v) < 0.01;
+            };
+            it.closeOnActivate = false;
+        }
+    };
     return m;
 }
 
@@ -469,15 +481,17 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             std::string name = s.outputs.front()->name();
             menu.addSubmenu("Resolution", resolutionMenu(s, name));
             menu.addSubmenu("Refresh rate", refreshMenu(s, name));
+            menu.addSubmenu("Scale", scaleMenu(s, "Scale", name));
         } else {
+            // a submenu each, its scale too
             for (Output *o : s.outputs) {
                 auto sub = std::make_unique<Menu>(s, o->name());
                 sub->addSubmenu("Resolution", resolutionMenu(s, o->name()));
                 sub->addSubmenu("Refresh rate", refreshMenu(s, o->name()));
+                sub->addSubmenu("Scale", scaleMenu(s, "Scale", o->name()));
                 menu.addSubmenu(o->name(), std::move(sub));
             }
         }
-        menu.addSubmenu("Scale", scaleMenu(s, "Scale"));
         menu.addSubmenu("Screen off", screenOffMenu(s));
         menu.addSubmenu("Renderer", rendererMenu(s));
     };
@@ -871,7 +885,8 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
             m.addSubmenu(l, applicationsMenu(s, e.title.empty() ? l : e.title), e.icon);
         } else if (t == "scale") {
             // fluxbox-wayland only (X11 fluxbox skips unknown tags)
-            m.addSubmenu(label.empty() ? "Scale" : label, scaleMenu(s, label.empty() ? "Scale" : label), e.icon);
+            // the monitor under the pointer when it opens
+            m.addSubmenu(label.empty() ? "Scale" : label, scaleMenu(s, label.empty() ? "Scale" : label, ""), e.icon);
         } else if (t == "workspaces") {
             m.addSubmenu(label.empty() ? "Workspaces" : label, buildWorkspaceMenu(s), e.icon);
         } else if (t == "config") {

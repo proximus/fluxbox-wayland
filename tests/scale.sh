@@ -62,6 +62,17 @@ I key c; I key Right; I key d; I key Right; I key s; I key Right; I key Return; 
 check "Automatic: saved as auto" "$(sed -n 's/^session.screen0.scale:[[:space:]]*//p' $CFG/init-wayland)" auto
 check "Automatic: the headless output's own scale, 1" "$($H remote _outputs | grep -o 'scale=[0-9.]*')" scale=1
 I key Escape; sleep 0.3
+# a monitor's own scale: the menu ticks and writes that one
+printf 'session.screen0.output.HEADLESS-1.scale: 1.5\n' >> $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.8
+check "the monitor's own scale 1.5" "$($H remote _outputs | grep -o 'scale=[0-9.]*')" scale=1.5
+$H remote RootMenu >/dev/null; sleep 0.3
+I key c; I key Right; I key d; I key Right; I key s; I key Right; I key Down; I key Down; I key Down; I key Down; I key Down; I key Return; sleep 1
+check "Scale > 200%: into the monitor's own setting" "$(sed -n 's/^session.screen0.output.HEADLESS-1.scale:[[:space:]]*//p' $CFG/init-wayland)" 2
+check "the global one left (auto)" "$(sed -n 's/^session.screen0.scale:[[:space:]]*//p' $CFG/init-wayland)" auto
+check "applied: 2" "$($H remote _outputs | grep -o 'scale=[0-9.]*')" scale=2
+I key Escape; sleep 0.3
+sed -i '/^session.screen0.output.HEADLESS-1.scale:/d' $CFG/init-wayland
 # the line removed (no setting) and Reconfigure: automatic too
 sed -i 's/^session.screen0.scale:.*/session.screen0.scale: 2/' $CFG/init-wayland
 $H remote Reconfigure >/dev/null; sleep 0.8
