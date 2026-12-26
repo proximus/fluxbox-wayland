@@ -78,6 +78,20 @@ bool Menu::scrollAt(double lx, double ly, int steps) {
     return true;
 }
 
+bool Menu::clickInt(int index, int button, uint32_t timeMs) {
+    if (index < 0 || index >= static_cast<int>(items.size()) || !items[index]->intGet)
+        return false;
+    // fast clicks: 5 steps at a time (fluxbox: within 200 ms)
+    int n = m_intClicked && timeMs - m_lastIntClick <= 200 ? 5 : 1;
+    m_intClicked = true;
+    m_lastIntClick = timeMs;
+    if (button == 1)
+        adjustInt(index, -n);
+    else if (button == 3)
+        adjustInt(index, n);
+    return true;
+}
+
 bool Menu::itemCenter(const std::string &prefix, int &cx, int &cy) const {
     for (size_t i = 0; i < items.size(); ++i)
         if (items[i]->label.rfind(prefix, 0) == 0) {

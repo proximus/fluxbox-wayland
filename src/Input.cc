@@ -1161,7 +1161,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
                 bool activate = m_grab.mode == Grab::Menu || m_grab.moved;
                 m_grab.mode = Grab::None;
                 int idx = under->itemAt(cx, cy);
-                if (activate && idx >= 0)
+                // a number item: the button changes it (left less, right more)
+                if (activate && idx >= 0 && !under->clickInt(idx, button, ev->time_msec))
                     under->activate(idx, false);
             }
             return;

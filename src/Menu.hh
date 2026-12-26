@@ -53,6 +53,8 @@ public:
     Menu *parent = nullptr;
     Menu *openSubmenu = nullptr;
     int selected = -1;
+    uint32_t m_lastIntClick = 0; // time of the last click on a number item
+    bool m_intClicked = false;
     int x = 0, y = 0, width = 0, height = 0;
     NodeTag tag;
 
@@ -68,6 +70,10 @@ public:
     // the wheel (steps, negative up) over a number item of this menu: it
     // changes, up is more; false when the pointer is not on one
     bool scrollAt(double lx, double ly, int steps);
+    // a click on a number item (fluxbox' IntMenuItem::click): the left
+    // button less, the right more, clicks within 200 ms 5 steps; false
+    // when it is none
+    bool clickInt(int index, int button, uint32_t timeMs);
     // the middle of the first item whose label starts with `prefix`, in
     // layout coordinates (tests: _menuitem)
     bool itemCenter(const std::string &prefix, int &cx, int &cy) const;

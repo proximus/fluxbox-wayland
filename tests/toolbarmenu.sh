@@ -50,6 +50,18 @@ check "its label follows" "$($H remote '_menuitem Width Percent: 51' | grep -c n
 choose Escape
 menu; I move $($H remote '_menuitem Width Percent:') scroll -100; sleep 0.5; I key Escape
 check "at most 100" "$(res toolbar.widthPercent)" 100
+# no wheel: clicks, like fluxbox' IntMenuItem: left less, right more, fast
+# clicks 5 at a time; the menu stays open
+menu; I move $($H remote '_menuitem Width Percent:') click 1; sleep 0.5
+check "a left click: 99" "$(res toolbar.widthPercent)" 99
+check "the menu stays open" "$($H remote _menu)" open
+I click 3; sleep 0.5
+check "a right click: 100 again" "$(res toolbar.widthPercent)" 100
+I click 1 click 1; sleep 0.5
+check "two fast left clicks: 1 and 5 less, 94" "$(res toolbar.widthPercent)" 94
+sleep 0.3; I click 3; sleep 0.3; I click 3; sleep 0.5
+check "slow right clicks: 1 each, 96" "$(res toolbar.widthPercent)" 96
+I key Escape; sleep 0.2
 # Height: the style's height to begin with, the wheel goes on from there
 H0=$(tb geom | cut -dx -f2)
 menu; I move $($H remote '_menuitem Height:') scroll -5; sleep 0.5
