@@ -33,6 +33,7 @@ AppsFile parseApps(const std::string &text) {
     AppRule *cur = nullptr;
     int group = -1;
     bool in_group = false;
+    int groupStart = 0;
 
     while (pos < text.size()) {
         size_t end = text.find('\n', pos);
@@ -55,6 +56,7 @@ AppsFile parseApps(const std::string &text) {
             res.rules.emplace_back();
             cur = &res.rules.back();
             cur->line = lineno;
+            cur->groupLine = in_group ? groupStart : 0;
             cur->transient = tag == "transient";
             cur->pattern = takePatterns(line, p);
             skipWs(line, p);
@@ -68,6 +70,7 @@ AppsFile parseApps(const std::string &text) {
         }
         if (tag == "group") {
             in_group = true;
+            groupStart = lineno;
             ++group;
             res.groupOptions.push_back(takePatterns(line, p));
             cur = nullptr;
@@ -81,9 +84,13 @@ AppsFile parseApps(const std::string &text) {
                     if (r.group == group)
                         props.insert(props.end(), r.props.begin(), r.props.end());
                 for (auto &r : res.rules)
-                    if (r.group == group)
+                    if (r.group == group) {
                         r.props = props;
+                        r.lineEnd = lineno;
+                    }
                 in_group = false;
+            } else if (cur) {
+                cur->lineEnd = lineno;
             }
             cur = nullptr;
             continue;
@@ -103,6 +110,7 @@ AppsFile parseApps(const std::string &text) {
         }
         AppProperty prop;
         prop.name = tag;
+        prop.line = lineno;
         skipWs(line, p);
         if (p < line.size() && line[p] == '(') {
             if (auto v = takeDelimited(line, p, '(', ')'))

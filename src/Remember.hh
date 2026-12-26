@@ -6,6 +6,7 @@
 #include "ClientPattern.hh"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fbwl {
@@ -25,6 +26,19 @@ public:
     // Applies matching rules to a freshly created window.
     void apply(Client *c, Window *w);
 
+    // The window menu's Remember... (fluxbox' Remember menu): what it
+    // offers, in its order: the attribute and its label
+    static const std::vector<std::pair<std::string, std::string>> &menuAttributes();
+    // the entry of the apps file this client matches has the attribute
+    bool remembers(Client *c, const std::string &attr) const;
+    bool hasEntry(Client *c) const;
+    // remembered: forgotten; else remembered with the window's value now.
+    // The apps file is changed line by line and read again.
+    void toggle(Client *c, Window *w, const std::string &attr);
+    void forget(Client *c); // its entry out of the apps file
+    // a window closes: with [Close] {yes} its remembered values are saved
+    void clientClosing(Client *c, Window *w);
+
 private:
     struct Rule {
         ClientPattern pattern;
@@ -32,6 +46,11 @@ private:
         int matched = 0;
     };
     Rule *find(Client *c);
+    int ruleIndex(Client *c) const; // the first entry that matches (its {N} not counted), -1: none
+    std::string valueOf(Client *c, Window *w, const std::string &attr, std::string &arg) const;
+    std::string entryPattern(Client *c) const; // (name=...) (class=...) [(role=...)]
+    bool save(const std::string &text);        // the file written and read again
+    std::string m_path;
 
     Server &m_server;
     AppsFile m_file;

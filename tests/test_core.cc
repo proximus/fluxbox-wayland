@@ -1,5 +1,6 @@
 // test_core.cc - unit tests for the parsers and the theme code.
 // Part of fluxbox-wayland. MIT license, see COPYING.
+#include "AppsEdit.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
 #include "CommandParser.hh"
@@ -1305,6 +1306,65 @@ static void testLayoutNames() {
     CHECK_EQ(l + "|" + v, std::string("se|nodeadkeys"));
 }
 
+static void testAppsEdit() {
+    const std::string text = "# my apps\n[app] (name=mpv) (class=mpv)\n  [Layer]\t{2}\n  [Close]\t{yes}\n[end]\n\n"
+                             "[group] (workspace)\n[app] (name=a)\n[app] (name=b)\n  [Sticky]\t{yes}\n[end]\n"
+                             "[app] (class=Foot)\n[end]\n";
+    AppsFile f = parseApps(text);
+    CHECK_EQ(f.rules.size(), size_t(4));
+    if (f.rules.size() != 4)
+        return;
+    CHECK_EQ(f.rules[0].line, 2);
+    CHECK_EQ(f.rules[0].lineEnd, 5);
+    CHECK_EQ(f.rules[1].groupLine, 7);
+    CHECK_EQ(f.rules[2].lineEnd, 11);
+    CHECK_EQ(f.rules[3].line, 12);
+    CHECK_EQ(appsPropertyLine("position", "UPPERLEFT", "10 20"), std::string("  [Position]\t(UPPERLEFT)\t{10 20}"));
+
+    // a property set: its line replaced, the rest byte for byte
+    std::string t = appsSetProperty(text, 0, "layer", "", "6");
+    CHECK_EQ(t, std::string("# my apps\n[app] (name=mpv) (class=mpv)\n  [Layer]\t{6}\n  [Close]\t{yes}\n[end]\n\n"
+                            "[group] (workspace)\n[app] (name=a)\n[app] (name=b)\n  [Sticky]\t{yes}\n[end]\n"
+                            "[app] (class=Foot)\n[end]\n"));
+    // added before [end]
+    t = appsSetProperty(text, 3, "workspace", "", "1");
+    CHECK(t.find("[app] (class=Foot)\n  [Workspace]\t{1}\n[end]\n") != std::string::npos);
+    CHECK_EQ(t.substr(0, 100), text.substr(0, 100));
+    // removed
+    t = appsRemoveProperty(text, 0, "close");
+    CHECK(t.find("[Close]") == std::string::npos);
+    CHECK(t.find("  [Layer]\t{2}\n[end]\n") != std::string::npos);
+    // a group's [app]: not changed (an entry of its own instead)
+    CHECK_EQ(appsSetProperty(text, 1, "layer", "", "6"), text);
+    CHECK_EQ(appsRemoveRule(text, 2), text);
+    // a new entry before a line, and at the end
+    int line = 0;
+    t = appsAddRule(text, "(name=a) (class=A)", 7, line);
+    CHECK_EQ(line, 7);
+    CHECK(t.find("\n[app] (name=a) (class=A)\n[end]\n[group] (workspace)\n") != std::string::npos);
+    AppsFile f2 = parseApps(t);
+    CHECK(f2.rules.size() == 5 && f2.rules[1].line == 7 && f2.rules[1].groupLine == 0);
+    t = appsAddRule("", "(name=x)", 0, line);
+    CHECK_EQ(t, std::string("[app] (name=x)\n[end]\n"));
+    CHECK_EQ(line, 1);
+    // a rule removed: its lines, the others stay
+    t = appsRemoveRule(text, 0);
+    CHECK_EQ(t, std::string("# my apps\n\n[group] (workspace)\n[app] (name=a)\n[app] (name=b)\n  [Sticky]\t{yes}\n[end]\n"
+                            "[app] (class=Foot)\n[end]\n"));
+    // every other line exactly as it was (also indented ones)
+    t = appsRemoveRule(text, 3);
+    CHECK_EQ(t, text.substr(0, text.find("[app] (class=Foot)")));
+    // duplicates of a property: one left
+    t = appsSetProperty("[app] (name=d)\n  [Layer] {2}\n  [Layer] {4}\n[end]\n", 0, "layer", "", "8");
+    CHECK_EQ(t, std::string("[app] (name=d)\n  [Layer]\t{8}\n[end]\n"));
+    // no final newline: none added
+    CHECK_EQ(appsSetProperty("[app] (name=n)\n[end]", 0, "sticky", "", "yes"),
+             std::string("[app] (name=n)\n  [Sticky]\t{yes}\n[end]"));
+    // patterns
+    CHECK_EQ(appsEscapePattern("org.gnome.Nautilus"), std::string("org\\.gnome\\.Nautilus"));
+    CHECK_EQ(appsEscapePattern("a(b)c"), std::string("a\\(b.c"));
+}
+
 int main() {
     testStringUtil();
     testInitWayland();
@@ -1322,6 +1382,7 @@ int main() {
     testAutoScale();
     testToolbarSettings();
     testLayoutNames();
+    testAppsEdit();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();

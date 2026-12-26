@@ -211,7 +211,7 @@ Rules as in fluxbox: `[app] (pattern) … [end]`. The attributes read:
 | `[Head]` | monitor number |
 | `[Dimensions]` | `{W H}`, also in percent (`{50% 50%}`) |
 | `[Position]` | `(CENTER/UPPERLEFT/…) {X Y}` |
-| `[Layer]` | fluxbox layer number (e.g. `{2}`: Top) or name |
+| `[Layer]` | fluxbox layer number (`{2}` AboveDock, `{4}` Dock, `{6}` Top, `{8}` Normal, `{10}` Bottom, `{12}` Desktop) or name |
 | `[Deco]` | as `defaultDeco` |
 | `[Sticky]`, `[Shaded]`, `[Minimized]`, `[Fullscreen]` | `{yes}` / `{no}` |
 | `[Maximized]` | `{yes}`, `{horz}`, `{vert}`, `{no}` |
@@ -219,11 +219,15 @@ Rules as in fluxbox: `[app] (pattern) … [end]`. The attributes read:
 | `[FocusHidden]`, `[IconHidden]`, `[Hidden]` | `{yes}` / `{no}` |
 | `[FocusProtection]` | `Gain`, `Refuse`, `Deny`, `Lock`, `None` (combined with spaces or commas) |
 | `[Jump]` | `{yes}`: switch to its workspace |
+| `[FocusNewWindow]` | `{yes}` / `{no}`: takes the focus when it opens (else `focusNewWindows` decides) |
+| `[IgnoreSizeHints]` | `{yes}`: any size (the program's size steps, minimum and maximum not) |
+| `[Tab]` | `{no}`: never in a tab group with another window (Ctrl+drag, `Attach`, `[group]`) |
+| `[Close]` | `{yes}`: when it closes, its remembered values are saved again (Save on close) |
 
 `[group] (pattern) … [end]` blocks: the windows of a group become tabs
 of one window.
 
-Not yet: the Remember menu (`[extramenus]`) and the other attributes (#34).
+The window menu's `[extramenus]` is fluxbox' Remember...: Workspace, Jump to workspace, Head (with more than one monitor), Dimensions, Position, Sticky, Decorations, Shaded, Minimized, Maximized, Fullscreen, Transparency, Layer, Save on close, ticked when the window's entry has it. Choosing one remembers it with the window's value now (a new entry `(name=...) (class=...)` when it has none; for an `[app]` in a `[group]`, one before the group) or forgets it; Forget removes the entry. Only the lines of that entry change: comments, groups and the other entries stay as they are.
 
 ## Styles
 

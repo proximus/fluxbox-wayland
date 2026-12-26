@@ -626,7 +626,7 @@ const std::map<std::string, Factory> &factories() {
                 if (it != cs.end())
                     std::rotate(cs.begin(), it, it + 1);
                 for (Client *c : cs)
-                    if (pat.matches(w, c))
+                    if (w->tabbable && pat.matches(w, c)) // apps [Tab] {no}: not
                         matches.push_back(c);
             }
             if (matches.size() < 2)

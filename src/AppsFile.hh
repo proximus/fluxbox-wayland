@@ -12,6 +12,7 @@ struct AppProperty {
     std::string name;  // lower case, e.g. "workspace", "dimensions"
     std::string arg;   // optional (...) argument, e.g. "CENTER" for [Position]
     std::string value; // {...} value
+    int line = 0;      // where it is (1 the first line)
 };
 
 struct AppRule {
@@ -20,7 +21,9 @@ struct AppRule {
     std::vector<AppProperty> props;
     int group = -1;                 // index of the [group] this rule belongs to
     bool transient = false;         // [transient] rule
-    int line = 0;
+    int line = 0;                   // its [app] line
+    int lineEnd = 0;                // its [end] line (a group's for an [app] in a [group]), 0: none
+    int groupLine = 0;              // its [group]'s line, 0: not in one
 
     const AppProperty *find(const std::string &name) const {
         for (const auto &p : props)

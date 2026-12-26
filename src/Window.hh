@@ -110,6 +110,9 @@ public:
     int keyboardLayout = -1;         // layoutPerWindow: its layout, -1: not focused yet
     bool urgent = false;             // wants attention: flashes until it has the focus
     unsigned focusProtection = 0;    // FocusProtect bits (apps file, SetFocusProtection)
+    int focusNewWindow = -1;         // apps [FocusNewWindow]: 1 yes, 0 no, -1 as focusNewWindows says
+    bool ignoreSizeHints = false;    // apps [IgnoreSizeHints]: any size (no increments, min, max)
+    bool tabbable = true;            // apps [Tab] {no}: never tabbed with another window
     void setUrgent(bool on);
     bool flashOn() const { return m_flashOn; } // shown in the focused look now (flashing)
     int workspace = 0;

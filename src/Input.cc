@@ -1744,7 +1744,9 @@ Server::TabDrop Server::tabDropAt(double cx, double cy) {
         d.pos = pos;
         d.marker = {w->x + f.borderWidth + mx - 2, w->y + f.borderWidth + bev, 4, std::max(4, f.buttonSize)};
     };
-    if (h.win && h.win != src && (!titlebar_only || on_title)) {
+    if (h.win && h.win != src && (!h.win->tabbable || !src->tabbable)) {
+        // apps [Tab] {no}: no tab group with it
+    } else if (h.win && h.win != src && (!titlebar_only || on_title)) {
         d.kind = TabDrop::Attach;
         d.target = h.win;
         d.box = h.win->frameBox();

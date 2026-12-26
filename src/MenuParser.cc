@@ -14,6 +14,7 @@
 #include "Menu.hh"
 #include "MenuFile.hh"
 #include "Output.hh"
+#include "Remember.hh"
 #include "ScreenIdle.hh"
 #include "Slit.hh"
 #include "StringUtil.hh"
@@ -749,6 +750,36 @@ void fillLevel(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool w
         m.populate = [&s, entries, wm](Menu &mm) { addEntries(s, mm, entries, wm); };
 }
 
+// The window menu's Remember... (fluxbox' Remember menu): each attribute
+// ticked when the window's entry in the apps file has it; choosing one
+// remembers it with the window's value now, or forgets it. Forget: the
+// whole entry out of the apps file.
+std::unique_ptr<Menu> rememberMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Remember...");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        Menu *mm = &menu;
+        auto client = [mm]() -> Client * { return mm->targetWindow ? mm->targetWindow->active() : nullptr; };
+        for (const auto &[attr, label] : Remember::menuAttributes()) {
+            if (attr == "head" && s.outputs.size() < 2)
+                continue; // one monitor: nothing to choose
+            std::string a = attr;
+            auto &it = menu.addAction(label, [mm, a](Server &s, CmdContext &) {
+                if (mm->targetWindow && s.remember)
+                    s.remember->toggle(mm->targetWindow->active(), mm->targetWindow, a);
+            });
+            it.selected = [&s, client, a] { return s.remember && client() && s.remember->remembers(client(), a); };
+            it.closeOnActivate = false;
+        }
+        menu.addSeparator();
+        menu.addAction("Forget", [mm](Server &s, CmdContext &) {
+            if (mm->targetWindow && s.remember)
+                s.remember->forget(mm->targetWindow->active());
+        });
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> windowMenuSendTo(Server &s) {
     auto m = std::make_unique<Menu>(s, "Send To...");
     m->populate = [](Menu &menu) {
@@ -870,7 +901,8 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "alpha") {
             m.addSubmenu(label.empty() ? "Transparency" : label, windowMenuAlpha(s));
         } else if (t == "extramenus") {
-            // fluxbox adds remember menus here; not implemented
+            // fluxbox' Remember... menu: what of the window the apps file keeps
+            m.addSubmenu("Remember...", rememberMenu(s));
         } else if (t == "begin" || t == "end" || t == "encoding" || t == "endencoding") {
         } else {
             wlr_log(WLR_INFO, "menu: unsupported tag [%s]", t.c_str());

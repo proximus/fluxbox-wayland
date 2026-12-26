@@ -2,6 +2,8 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Remember.hh"
 
+#include "AppsEdit.hh"
+
 #include "FocusProtection.hh"
 #include "Client.hh"
 #include "Output.hh"
@@ -14,6 +16,7 @@
 namespace fbwl {
 
 void Remember::load(const std::string &path) {
+    m_path = path;
     bool ok = false;
     std::string text = readFile(path, &ok);
     m_file = ok ? parseApps(text) : AppsFile{};
@@ -45,11 +48,17 @@ Window *Remember::groupTarget(Client *c) {
     Rule *r = find(c);
     if (!r || r->app->group < 0)
         return nullptr;
+    // [Tab] {no}: not in a tab group
+    if (const AppProperty *t = r->app->find("tab"))
+        if (!toBool(t->value, true))
+            return nullptr;
     int g = r->app->group;
     std::string opts = toLower(g < (int)m_file.groupOptions.size() ? m_file.groupOptions[g] : "");
     bool same_ws = opts.find("workspace") != std::string::npos;
     for (Window *w : m_server.windows) {
         if (same_ws && w->workspace != m_server.currentWorkspace)
+            continue;
+        if (!w->tabbable)
             continue;
         for (Client *o : w->clients) {
             if (o == c)
@@ -178,6 +187,185 @@ void Remember::apply(Client *c, Window *w) {
     if (const AppProperty *p = a.find("jump"))
         if (yes(p->value) && w->workspace != m_server.currentWorkspace)
             m_server.setWorkspace(w->workspace);
+    if (const AppProperty *p = a.find("focusnewwindow"))
+        w->focusNewWindow = yes(p->value) ? 1 : 0;
+    if (const AppProperty *p = a.find("ignoresizehints"))
+        w->ignoreSizeHints = yes(p->value);
+    if (const AppProperty *p = a.find("tab"))
+        w->tabbable = toBool(p->value, true);
+}
+
+// --- Remember... -------------------------------------------------------------
+
+const std::vector<std::pair<std::string, std::string>> &Remember::menuAttributes() {
+    static const std::vector<std::pair<std::string, std::string>> a = {
+        {"workspace", "Workspace"},   {"jump", "Jump to workspace"}, {"head", "Head"},
+        {"dimensions", "Dimensions"}, {"position", "Position"},      {"sticky", "Sticky"},
+        {"deco", "Decorations"},      {"shaded", "Shaded"},          {"minimized", "Minimized"},
+        {"maximized", "Maximized"},   {"fullscreen", "Fullscreen"},  {"alpha", "Transparency"},
+        {"layer", "Layer"},           {"close", "Save on close"},
+    };
+    return a;
+}
+
+int Remember::ruleIndex(Client *c) const {
+    for (size_t i = 0; i < m_rules.size(); ++i) {
+        const Rule &r = m_rules[i];
+        if (r.app->transient != (c->transientFor() != nullptr) && r.app->transient)
+            continue;
+        if (r.pattern.empty() || !r.pattern.matchesClient(m_server, c))
+            continue;
+        return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool Remember::hasEntry(Client *c) const { return ruleIndex(c) >= 0; }
+
+bool Remember::remembers(Client *c, const std::string &attr) const {
+    int i = ruleIndex(c);
+    return i >= 0 && m_rules[i].app->find(attr) != nullptr;
+}
+
+std::string Remember::entryPattern(Client *c) const {
+    // like fluxbox' Remember::add: the instance and class names, the role
+    std::string p = "(name=" + appsEscapePattern(c->instanceName()) + ") (class=" + appsEscapePattern(c->className()) + ")";
+    if (!c->role().empty())
+        p += " (role=" + appsEscapePattern(c->role()) + ")";
+    return p;
+}
+
+std::string Remember::valueOf(Client *c, Window *w, const std::string &attr, std::string &arg) const {
+    arg.clear();
+    auto yn = [](bool b) { return std::string(b ? "yes" : "no"); };
+    Output *o = m_server.outputForWindow(w);
+    wlr_box area = o ? m_server.usableArea(o) : wlr_box{0, 0, 0, 0};
+    // the size and place it has when it is neither maximized nor fullscreen
+    // (maximize keeps them per direction, fullscreen in savedGeom)
+    bool fs = w->fullscreen && w->hasSavedGeom;
+    int nx = fs ? w->savedGeom.x : w->maxH ? w->savedX : w->x;
+    int ny = fs ? w->savedGeom.y : w->maxV ? w->savedY : w->y;
+    int nw = fs ? w->savedGeom.width : w->maxH ? w->savedW : w->w;
+    int nh = fs ? w->savedGeom.height : w->maxV ? w->savedH : w->h;
+    if (attr == "workspace")
+        return std::to_string(w->workspace);
+    if (attr == "jump" || attr == "close")
+        return "yes";
+    if (attr == "head")
+        return std::to_string((o ? m_server.outputIndex(o) : 0) + 1);
+    if (attr == "dimensions")
+        return std::to_string(nw) + " " + std::to_string(nh);
+    if (attr == "position") {
+        arg = "UPPERLEFT";
+        return std::to_string(nx - area.x) + " " + std::to_string(ny - area.y);
+    }
+    if (attr == "sticky")
+        return yn(w->sticky);
+    if (attr == "deco") {
+        for (const char *n : {"NORMAL", "NONE", "BORDER", "TAB", "TINY", "TOOL"})
+            if (parseDeco(n) == w->deco)
+                return n;
+        char buf[16];
+        snprintf(buf, sizeof buf, "0x%x", w->deco);
+        return buf;
+    }
+    if (attr == "shaded")
+        return yn(w->shaded);
+    if (attr == "minimized")
+        return yn(w->minimized);
+    if (attr == "maximized")
+        return w->maxH && w->maxV ? "yes" : w->maxH ? "horz" : w->maxV ? "vert" : "no";
+    if (attr == "fullscreen")
+        return yn(w->fullscreen);
+    if (attr == "alpha")
+        return std::to_string(w->focusAlpha) + " " + std::to_string(w->unfocusAlpha);
+    if (attr == "layer")
+        return std::to_string(layerToFluxboxNumber(w->layer));
+    (void)c;
+    return {};
+}
+
+bool Remember::save(const std::string &text) {
+    if (m_path.empty())
+        return false;
+    // a new file next to it, then over it: never half a file
+    std::string tmp = m_path + ".new";
+    FILE *f = fopen(tmp.c_str(), "w");
+    if (!f) {
+        wlr_log(WLR_ERROR, "apps: cannot write %s", tmp.c_str());
+        return false;
+    }
+    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok = fclose(f) == 0 && ok;
+    if (!ok || rename(tmp.c_str(), m_path.c_str()) != 0) {
+        wlr_log(WLR_ERROR, "apps: cannot write %s", m_path.c_str());
+        remove(tmp.c_str());
+        return false;
+    }
+    load(m_path);
+    return true;
+}
+
+void Remember::toggle(Client *c, Window *w, const std::string &attr) {
+    if (!c || !w)
+        return;
+    std::string text = readFile(m_path);
+    int idx = ruleIndex(c);
+    const AppRule *r = idx >= 0 ? m_rules[idx].app : nullptr;
+    // an [app] in a [group]: an entry of its own before the group (it
+    // comes first), the group stays as it is
+    bool own = r && r->groupLine == 0 && r->lineEnd > r->line;
+    if (r && own && r->find(attr)) {
+        save(appsRemoveProperty(text, static_cast<size_t>(idx), attr));
+        return;
+    }
+    if (r && !own && r->find(attr))
+        return; // the group's: not changed from here
+    if (!own) {
+        int line = 0;
+        text = appsAddRule(text, entryPattern(c), r ? r->groupLine : 0, line);
+        AppsFile f = parseApps(text);
+        idx = -1;
+        for (size_t i = 0; i < f.rules.size(); ++i)
+            if (f.rules[i].line == line)
+                idx = static_cast<int>(i);
+        if (idx < 0)
+            return;
+    }
+    std::string arg, value = valueOf(c, w, attr, arg);
+    save(appsSetProperty(text, static_cast<size_t>(idx), attr, arg, value));
+}
+
+void Remember::forget(Client *c) {
+    int idx = ruleIndex(c);
+    if (idx < 0)
+        return;
+    const AppRule *r = m_rules[idx].app;
+    if (r->groupLine > 0 || r->lineEnd <= r->line)
+        return; // in a [group]: that is edited by hand
+    save(appsRemoveRule(readFile(m_path), static_cast<size_t>(idx)));
+}
+
+void Remember::clientClosing(Client *c, Window *w) {
+    if (!c || !w)
+        return;
+    int idx = ruleIndex(c);
+    if (idx < 0)
+        return;
+    const AppRule *r = m_rules[idx].app;
+    const AppProperty *close = r->find("close");
+    if (!close || !yes(close->value) || r->groupLine > 0 || r->lineEnd <= r->line)
+        return;
+    // fluxbox' save on close: what is remembered gets the values now
+    std::string text = readFile(m_path), orig = text;
+    for (const auto &[attr, label] : menuAttributes()) {
+        if (attr == "close" || !r->find(attr))
+            continue;
+        std::string arg, value = valueOf(c, w, attr, arg);
+        text = appsSetProperty(text, static_cast<size_t>(idx), attr, arg, value);
+    }
+    if (text != orig)
+        save(text);
 }
 
 } // namespace fbwl

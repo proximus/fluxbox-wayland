@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
     struct sigaction sa = {0};
     sa.sa_handler = on_usr1;
     sigaction(SIGUSR1, &sa, NULL);
-    xdg_toplevel_set_app_id(top, "csd");
+    xdg_toplevel_set_app_id(top, getenv("CSD_APPID") ? getenv("CSD_APPID") : "csd");
     if (with_inhibit) {
         if (!inhibit_manager)
             return 1;

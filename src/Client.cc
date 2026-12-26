@@ -122,6 +122,9 @@ void Client::handleMap() {
 
 void Client::handleUnmap() {
     mapped = false;
+    // [Close] {yes} in the apps file: its remembered values saved now
+    if (window && server.remember)
+        server.remember->clientClosing(this, window);
     if (window)
         window->removeClient(this); // may delete the window
 }

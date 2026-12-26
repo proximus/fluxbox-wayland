@@ -339,6 +339,8 @@ void Window::applySizeHints(int &nw, int &nh, bool ignore_inc) const {
         return;
     }
     SizeHints sh = c->sizeHints();
+    if (ignoreSizeHints) // apps [IgnoreSizeHints]: any size
+        sh = SizeHints{};
     if (!ignore_inc) {
         if (sh.incW > 1)
             nw = sh.baseW + ((nw - sh.baseW) / sh.incW) * sh.incW;

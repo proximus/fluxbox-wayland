@@ -1267,6 +1267,8 @@ void Server::addWindow(Window *w) {
         // fluxbox: focusNewWindows, or Gain; not with Refuse; then if the
         // focused window lets it (FluxboxWindow::focusRequestFromClient)
         bool focus_new = config.scrBool("focusNewWindows", true) || w->isTransient() || !focused;
+        if (w->focusNewWindow >= 0) // apps [FocusNewWindow]
+            focus_new = w->focusNewWindow == 1;
         if (w->focusProtection & FocusProtect::Gain)
             focus_new = true;
         if (w->focusProtection & FocusProtect::Refuse)
