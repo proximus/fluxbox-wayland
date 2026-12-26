@@ -382,11 +382,12 @@ void Toolbar::layoutTools() {
             tool.w = clock_w;
             break;
         case ToolType::KeyboardLayout: {
-            // as wide as the widest name
+            // a button: a keyboard symbol and the widest name (in
+            // capitals), with room on both sides so it stands out
             int kw = 0;
             for (uint32_t i = 0; i < m_server.keyboardLayoutCount(); ++i)
-                kw = std::max(kw, t.clockText.font.textWidth(m_server.keyboardLayoutName(i)));
-            tool.w = kw + 2 * (bev + 4);
+                kw = std::max(kw, t.clockText.font.textWidth(layoutLabel(i)));
+            tool.w = keyboardSymbolWidth(inner_h) + inner_h / 4 + kw + 2 * (bev + 4) + inner_h / 2;
             break;
         }
         case ToolType::SystemTray:
@@ -494,11 +495,38 @@ void Toolbar::render() {
                 }
                 break;
             }
-            case ToolType::KeyboardLayout:
-                t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
-                t.clockText.font.drawInBox(cr, m_server.keyboardLayoutName(m_server.keyboardLayout), tx, ty, tool.w,
-                                           inner_h, t.clockText.justify, t.clockText.color, bev + 2);
+            case ToolType::KeyboardLayout: {
+                // a button like the arrows (pressed while held): a keyboard
+                // symbol and the name in capitals, in the button's picture
+                // colour, centred together
+                (pressed ? t.buttonPressed : t.button).render(cr, tx, ty, tool.w, inner_h, scale);
+                std::string name = layoutLabel(m_server.keyboardLayout);
+                int sw = keyboardSymbolWidth(inner_h), gap = inner_h / 4;
+                int nw = t.clockText.font.textWidth(name);
+                int x0 = tx + (tool.w - (sw + gap + nw)) / 2;
+                drawKeyboardSymbol(cr, x0, ty, sw, inner_h, t.buttonPic);
+                t.clockText.font.drawInBox(cr, name, x0 + sw + gap, ty, nw + 2, inner_h, Justify::Left, t.buttonPic, 0);
+                // a thin frame like a key cap, so it stands out also in
+                // styles whose buttons have no look of their own
+                // (toolbar.button: parentrelative)
+                {
+                    double lw = std::max(1.0, std::round(inner_h / 16.0));
+                    double fx = tx + inner_h / 6.0, fy = ty + inner_h / 8.0;
+                    double fw = tool.w - inner_h / 3.0, fh = inner_h - inner_h / 4.0, r = inner_h / 6.0;
+                    cairo_save(cr);
+                    cairo_set_source_rgba(cr, t.buttonPic.rf(), t.buttonPic.gf(), t.buttonPic.bf(), 0.7);
+                    cairo_set_line_width(cr, lw);
+                    cairo_new_sub_path(cr);
+                    cairo_arc(cr, fx + fw - r, fy + r, r, -M_PI / 2, 0);
+                    cairo_arc(cr, fx + fw - r, fy + fh - r, r, 0, M_PI / 2);
+                    cairo_arc(cr, fx + r, fy + fh - r, r, M_PI / 2, M_PI);
+                    cairo_arc(cr, fx + r, fy + r, r, M_PI, 3 * M_PI / 2);
+                    cairo_close_path(cr);
+                    cairo_stroke(cr);
+                    cairo_restore(cr);
+                }
                 break;
+            }
             case ToolType::Clock: {
                 std::string text = clockText();
                 m_lastClock = text;
@@ -809,10 +837,10 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     if (pressed) {
         m_downTool = ti;
         m_downBtn = btn;
-        if (ti >= 0 && btn == 1) {
+        if (ti >= 0 && (btn == 1 || (btn == 3 && m_tools[ti].type == ToolType::KeyboardLayout))) {
             ToolType tt = m_tools[ti].type;
             if (tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
-                tt == ToolType::PrevWindow || tt == ToolType::NextWindow) {
+                tt == ToolType::PrevWindow || tt == ToolType::NextWindow || tt == ToolType::KeyboardLayout) {
                 m_pressedTool = ti;
                 render();
             }
@@ -846,7 +874,7 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         return true;
     }
     ToolType tt = m_tools[ti].type;
-    if (btn == 1 && was_pressed) {
+    if (btn == 1 && was_pressed && tt != ToolType::KeyboardLayout) {
         if (tt == ToolType::PrevWorkspace)
             m_server.nextWorkspace(-1, true);
         else if (tt == ToolType::NextWorkspace)
@@ -934,6 +962,38 @@ void Toolbar::motion(double lx, double ly) {
 }
 
 void Toolbar::leave() {}
+
+// The keyboard layout button's symbol: a keyboard (outline, two rows of
+// keys, the space bar), drawn like the arrows so it is sharp at any scale.
+int Toolbar::keyboardSymbolWidth(int h) { return std::max(8, h * 5 / 6); }
+
+void Toolbar::drawKeyboardSymbol(cairo_t *cr, double x, double y, int w, int h, const Color &c) {
+    double kh = std::max(5.0, std::round(h * 0.5)); // the keyboard's height
+    double top = y + std::round((h - kh) / 2), lw = std::max(1.0, std::round(h / 14.0));
+    cairo_save(cr);
+    cairo_set_source_rgb(cr, c.rf(), c.gf(), c.bf());
+    cairo_set_line_width(cr, lw);
+    cairo_rectangle(cr, x + lw / 2, top + lw / 2, w - lw, kh - lw);
+    cairo_stroke(cr);
+    // two rows of keys and the space bar inside
+    double inner = w - 4 * lw, key = std::max(1.0, std::floor(inner / 9)), step = inner / 5;
+    double row1 = top + kh * 0.28, row2 = top + kh * 0.50, bar = top + kh * 0.72;
+    for (int i = 0; i < 5; ++i) {
+        double kx = x + 2 * lw + i * step + (step - key) / 2;
+        cairo_rectangle(cr, kx, row1 - key / 2, key, key);
+        cairo_rectangle(cr, kx, row2 - key / 2, key, key);
+    }
+    cairo_rectangle(cr, x + 2 * lw + step, bar - key / 2, 3 * step, key);
+    cairo_fill(cr);
+    cairo_restore(cr);
+}
+
+std::string Toolbar::layoutLabel(uint32_t index) const {
+    std::string n = m_server.keyboardLayoutName(index);
+    for (char &c : n)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return n;
+}
 
 int Toolbar::styleHeight() const {
     const auto &t = m_server.theme.toolbar;

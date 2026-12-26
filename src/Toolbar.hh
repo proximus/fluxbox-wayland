@@ -93,6 +93,9 @@ private:
     std::vector<Tray::Item *> trayItems() const; // visible, in systray.pinLeft/pinRight order
     int toolAt(double lx) const;
     std::string clockText() const;
+    std::string layoutLabel(uint32_t index) const; // the keyboard layout tool's text: SE, US
+    static int keyboardSymbolWidth(int h);
+    static void drawKeyboardSymbol(cairo_t *cr, double x, double y, int w, int h, const Color &c);
     void setHidden(bool hidden);
     void armDim();                          // dim after dimAfter from now
     void fadeTo(double dark, int64_t ms);   // smoothly to that darkness
