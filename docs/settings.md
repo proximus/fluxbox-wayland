@@ -90,7 +90,7 @@ A right click on the toolbar where a tool has no menu of its own (an empty part 
 | `screen0.toolbar.tools` | init | comma separated: `prevworkspace`, `workspacename`, `nextworkspace`, `iconbar`, `systemtray`, `prevwindow`, `nextwindow`, `clock` | `prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock` | | what is in it, in that order |
 | `screen0.toolbar.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `BottomLeft`, `BottomCenter`, `BottomRight` | `BottomCenter` | Toolbar → Placement | where it is (vertical placements: not yet, #10) |
 | `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | Toolbar → Width Percent | its width in percent of the monitor |
-| `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | | its height |
+| `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | Toolbar → Height | its height |
 | `screen0.toolbar.layer` | init | `AboveDock`, `Dock`, `Top`, `Normal`, `Bottom`, `Desktop` (or a fluxbox layer number) | `Dock` | Toolbar → Layer | its layer |
 | `screen0.toolbar.onhead` | init | monitor number, from 1 | `1` | | on which monitor |
 | `screen0.toolbar.autoHide` | init | `true`, `false` | `false` | Toolbar | hidden until the pointer touches its edge |

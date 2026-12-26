@@ -636,6 +636,14 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
         for (int pct : {100, 90, 80, 75, 66, 50, 33, 25})
             addChoice(*width, std::to_string(pct) + "%", "toolbar.widthPercent", std::to_string(pct), "100");
         menu.addSubmenu("Width Percent", std::move(width));
+        // fluxbox-wayland: toolbar.height (fluxbox only reads it from init);
+        // 0 is the style's height
+        auto height = std::make_unique<Menu>(s, "Height");
+        addChoice(*height, "From the style", "toolbar.height", "0", "0");
+        height->addSeparator();
+        for (int px : {18, 20, 22, 24, 26, 28, 30, 35, 40})
+            addChoice(*height, std::to_string(px), "toolbar.height", std::to_string(px), "0");
+        menu.addSubmenu("Height", std::move(height));
         addToggle(menu, "Maximize Over", "toolbar.maxOver", false);
         auto layer = std::make_unique<Menu>(s, "Layer");
         for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})

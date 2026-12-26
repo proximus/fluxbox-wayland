@@ -160,6 +160,18 @@ Configuration/
       50%
       33%
       25%
+    Height/
+      From the style
+      --
+      18
+      20
+      22
+      24
+      26
+      28
+      30
+      35
+      40
     Maximize Over
     Layer/
       AboveDock

@@ -39,6 +39,15 @@ menu; choose w Right 5 Return Escape
 check "Width Percent 50: in init" "$(res toolbar.widthPercent)" 50
 geom
 check "half as wide, centred" "$TW $TX" "$((OW / 2)) $((OW / 4))"
+# Height > 30, then From the style again
+H0=$(tb geom | cut -dx -f2)
+menu; choose h Right 3 Return Escape
+check "Height 30: in init" "$(res toolbar.height)" 30
+H1=$(tb geom | cut -dx -f2)
+check "the toolbar is 30 high (and its bevel)" "$([ "$H1" -ge 30 ] && [ "$H1" -le 40 ] && echo yes || echo "no ($H0 -> $H1)")" yes
+menu; choose h Right Return Escape
+check "Height From the style: 0" "$(res toolbar.height)" 0
+check "the style's height again" "$(tb geom | cut -dx -f2)" "$H0"
 # Placement > Top Center
 menu; choose p Right t Return Escape
 check "Placement Top Center: in init" "$(res toolbar.placement)" TopCenter
