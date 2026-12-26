@@ -11,32 +11,53 @@ namespace fbwl {
 
 namespace {
 
-// every conversion %X -> %Y (not %%X, a literal %)
+// glibc's strftime: % [flags _-0^#] [width] [E or O] conversion. The
+// position of the conversion character after the % at `i`.
+size_t conversionAt(const std::string &fmt, size_t i) {
+    size_t j = i + 1;
+    while (j < fmt.size() && std::string("_-0^#").find(fmt[j]) != std::string::npos)
+        ++j;
+    while (j < fmt.size() && fmt[j] >= '0' && fmt[j] <= '9')
+        ++j;
+    if (j < fmt.size() && (fmt[j] == 'E' || fmt[j] == 'O'))
+        ++j;
+    return j;
+}
+
+// every conversion %X -> %Y, its flags and width kept (%02k -> %02l; not
+// %%X, a literal %)
 std::string replaceCodes(const std::string &fmt, const std::vector<std::pair<char, char>> &codes) {
     std::string out;
     for (size_t i = 0; i < fmt.size(); ++i) {
-        if (fmt[i] != '%' || i + 1 >= fmt.size()) {
+        if (fmt[i] != '%') {
             out += fmt[i];
             continue;
         }
-        char c = fmt[++i];
+        size_t j = conversionAt(fmt, i);
+        if (j >= fmt.size()) {
+            out += fmt.substr(i);
+            break;
+        }
+        char c = fmt[j];
         for (const auto &[from, to] : codes)
             if (c == from) {
                 c = to;
                 break;
             }
-        out += '%';
+        out += fmt.substr(i, j - i);
         out += c;
+        i = j;
     }
     return out;
 }
 
 bool hasCode(const std::string &fmt, const std::string &codes) {
-    for (size_t i = 0; i + 1 < fmt.size(); ++i)
+    for (size_t i = 0; i < fmt.size(); ++i)
         if (fmt[i] == '%') {
-            if (codes.find(fmt[i + 1]) != std::string::npos)
+            size_t j = conversionAt(fmt, i);
+            if (j < fmt.size() && codes.find(fmt[j]) != std::string::npos)
                 return true;
-            ++i; // %% and the others
+            i = j; // past %% and the others
         }
     return false;
 }
@@ -73,18 +94,19 @@ std::string clock12h(const std::string &fmt) {
 
 std::string clock24h(const std::string &fmt) {
     std::string out = replaceCodes(fmt, {{'I', 'H'}, {'l', 'k'}, {'r', 'T'}});
-    // %p / %P and a space before them
+    // %p / %P (with flags) and a space before them
     std::string res;
     for (size_t i = 0; i < out.size(); ++i) {
-        if (out[i] == '%' && i + 1 < out.size()) {
-            if (out[i + 1] == 'p' || out[i + 1] == 'P') {
+        if (out[i] == '%') {
+            size_t j = conversionAt(out, i);
+            if (j < out.size() && (out[j] == 'p' || out[j] == 'P')) {
                 if (!res.empty() && res.back() == ' ')
                     res.pop_back();
-                ++i;
+                i = j;
                 continue;
             }
-            res += out[i];
-            res += out[++i];
+            res += out.substr(i, j - i + 1);
+            i = j;
             continue;
         }
         res += out[i];

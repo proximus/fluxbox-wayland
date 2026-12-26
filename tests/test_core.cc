@@ -1235,6 +1235,14 @@ static void testToolbarSettings() {
     CHECK_EQ(clock24h("%r"), std::string("%T"));
     CHECK_EQ(clock24h(clock12h("%d %b %k:%M")), std::string("%d %b %k:%M"));
     CHECK_EQ(clock12h("50%%H %H"), std::string("50%%H %I %p")); // %% is a literal %
+    // glibc's flags and width: %02k
+    CHECK(!clockIs12h("%d %b, %a %02k:%M:%S"));
+    CHECK_EQ(clock12h("%d %b, %a %02k:%M:%S"), std::string("%d %b, %a %02l:%M:%S %p"));
+    CHECK(clockIs12h("%d %b, %a %02l:%M:%S %p"));
+    CHECK_EQ(clock24h("%d %b, %a %02l:%M:%S %p"), std::string("%d %b, %a %02k:%M:%S"));
+    CHECK_EQ(clock24h("%-I:%M %^p"), std::string("%-H:%M"));
+    CHECK_EQ(clock12h("%OH"), std::string("%OI %p"));
+    CHECK_EQ(clock12h("x %"), std::string("x % %p")); // a lone % at the end
 
     // iconbar.mode: the pattern and the {static} {groups} options
     CHECK_EQ(iconbarPattern("{static groups} (workspace)"), std::string("(workspace)"));
