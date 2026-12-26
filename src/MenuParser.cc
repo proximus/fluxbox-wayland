@@ -4,6 +4,8 @@
 #include "Background.hh"
 #include "Client.hh"
 #include "IdlePolicy.hh"
+#include "InputConfig.hh"
+#include "KeyboardConfig.hh"
 #include "Logind.hh"
 #include "ClientPattern.hh"
 #include "DefaultFiles.hh"
@@ -898,6 +900,57 @@ std::unique_ptr<Menu> buildKeyboardLayoutMenu(Server &s) {
             it.selected = [&s, i] { return s.keyboardLayout == i; };
         }
         menu.addSeparator();
+        // layouts added or removed: session.keyboard.layout (and variant)
+        // in init-wayland; not with a keymapFile (no layout list)
+        auto cfg = [&s](const std::string &n) { return s.config.str(n); };
+        auto env = [](const char *n) -> const char * { return getenv(n); };
+        KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+        if (ks.keymapFile.empty()) {
+            uint32_t n = s.keyboardLayoutCount();
+            if (n >= kMaxKeyboardLayouts) {
+                menu.addNop("Add Layout: at most " + std::to_string(kMaxKeyboardLayouts));
+            } else {
+                auto add = std::make_unique<Menu>(s, "Add Layout");
+                add->populate = [](Menu &am) {
+                    Server &s = am.server;
+                    static std::vector<XkbLayoutInfo> list;
+                    if (list.empty())
+                        list = parseXkbLayoutList(readFile(xkbLayoutListPath()));
+                    auto choose = [](const std::string &code, const std::string &variant) {
+                        return [code, variant](Server &s, CmdContext &) { s.addKeyboardLayout(code, variant); };
+                    };
+                    for (const XkbLayoutInfo &l : list) {
+                        if (l.variants.empty()) {
+                            am.addAction(l.name, choose(l.code, ""));
+                            continue;
+                        }
+                        // the layout itself first, then its variants
+                        auto sub = std::make_unique<Menu>(s, l.name);
+                        sub->addAction(l.name, choose(l.code, ""));
+                        sub->addSeparator();
+                        for (const auto &[vcode, vname] : l.variants)
+                            sub->addAction(vname, choose(l.code, vcode));
+                        am.addSubmenu(l.name, std::move(sub));
+                    }
+                    if (list.empty())
+                        am.addNop("(no XKB layout list)");
+                };
+                menu.addSubmenu("Add Layout", std::move(add));
+            }
+            if (n > 1) {
+                auto rm = std::make_unique<Menu>(s, "Remove Layout");
+                for (uint32_t i = 0; i < n; ++i) {
+                    std::string shortName = s.keyboardLayoutName(i);
+                    for (char &c : shortName)
+                        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    std::string longName = s.keyboardLayoutLongName(i);
+                    std::string label = iequals(longName, shortName) ? shortName : longName + " (" + shortName + ")";
+                    rm->addAction(label, [i](Server &s, CmdContext &) { s.removeKeyboardLayout(i); });
+                }
+                menu.addSubmenu("Remove Layout", std::move(rm));
+            }
+            menu.addSeparator();
+        }
         auto &per = menu.addAction("Each window its own layout", [](Server &s, CmdContext &) {
             bool on = s.config.boolean("session.keyboard.layoutPerWindow", false);
             if (!s.config.setWayland("session.keyboard.layoutPerWindow", on ? "false" : "true"))

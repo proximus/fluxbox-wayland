@@ -329,6 +329,11 @@ public:
     std::string keyboardLayoutName(uint32_t index) const; // se, us
     std::string keyboardLayoutLongName(uint32_t index) const; // Swedish, English (US): the keymap's
     void setKeyboardLayout(uint32_t index);
+    // session.keyboard.layout (and variant) in init-wayland with a layout
+    // added at the end / removed; the active one stays active (when it is
+    // the one removed: the first), the windows' own ones too
+    void addKeyboardLayout(const std::string &code, const std::string &variant);
+    void removeKeyboardLayout(uint32_t index);
     void keyboardLayoutFocused(Window *w); // layoutPerWindow: its layout again
     bool m_keymapChanging = false;         // a keymap is set: its group 0 is no switch
     // FBWL_TEST_KEYBOARD=1: a keyboard that is no program's (tests: headless

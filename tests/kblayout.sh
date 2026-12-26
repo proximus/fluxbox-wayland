@@ -88,6 +88,34 @@ check "a virtual keyboard: its own keymap, not switched" "$(kbgroup "$VK")" 0
 check "the seat's layout: us" "$(layout)" us
 kill $VP 2>/dev/null; wait $VP 2>/dev/null
 
+# Add Layout (the XKB list, a layout with variants in a submenu: itself
+# first), at most 4; Remove Layout; the active one stays
+menu_open() { I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.4; }
+$H remote "SetKeyboardLayout us" >/dev/null; sleep 0.2
+menu_open
+I move $($H remote '_menuitem Add Layout') click 1; sleep 0.4
+I move $($H remote '_menuitem German') click 1; sleep 0.4
+I move $($H remote '_menuitem German') click 1; sleep 0.8
+check "Add Layout > German > German: in init-wayland" "$(sed -n 's/^session.keyboard.layout:[[:space:]]*//p' $CFG/init-wayland)" "se,us,de"
+check "three layouts, us still active" "$($H remote _input | grep '^layout' | cut -f2-)" "index=2	name=us	count=3"
+menu_open
+I move $($H remote '_menuitem Add Layout') click 1; sleep 0.4
+I move $($H remote '_menuitem German') click 1; sleep 0.4
+I move $($H remote '_menuitem German (no dead keys)') click 1; sleep 0.8
+check "a variant: de with nodeadkeys" "$(sed -n 's/^session.keyboard.\(layout\|variant\):[[:space:]]*/\1=/p' $CFG/init-wayland | tr '\n' ' ')" \
+    "layout=se,us,de,de variant=,,,nodeadkeys "
+check "both: de and de(nodeadkeys)" "$($H remote _input | grep '^layout' | cut -f2-)" "index=2	name=us	count=4"
+menu_open
+check "4 layouts: no more" "$($H remote '_menuitem Add Layout: at most 4' | grep -c none)" 0
+I move $($H remote '_menuitem Remove Layout') click 1; sleep 0.4
+I move $($H remote '_menuitem Swedish (SE)') click 1; sleep 0.8
+check "Remove Layout > Swedish: gone" "$(sed -n 's/^session.keyboard.layout:[[:space:]]*//p' $CFG/init-wayland)" "us,de,de"
+check "us still active (now the first)" "$($H remote _input | grep '^layout' | cut -f2-)" "index=1	name=us	count=3"
+# back to se,us for the rest
+printf 'session.keyboard.layout: se,us\nsession.keyboard.variant:\nsession.keyboard.options: grp:alt_shift_toggle\n' > $CFG/init-wayland
+$H remote Reconfigure >/dev/null; sleep 0.5
+$H remote "SetKeyboardLayout se" >/dev/null; sleep 0.2
+
 # layoutPerWindow: each window its own, from the button's menu
 I move $((TX + 6)) $((TY + 8)) click 1; sleep 0.4
 I move $($H remote '_menuitem Each window') click 1; sleep 0.4

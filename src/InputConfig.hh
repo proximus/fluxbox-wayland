@@ -19,6 +19,8 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace fbwl {
 
@@ -58,6 +60,26 @@ struct PointerSettings {
 // FBWL_NATURAL_SCROLL still turns natural scrolling on when nothing says.
 // Invalid values are ignored (unset).
 PointerSettings resolvePointer(const SettingLookup &cfg, const EnvLookup &env, bool touchpad);
+
+// The layouts XKB knows (rules/evdev.lst: "! layout" and "! variant"),
+// sorted by name; each with its variants (code, name), sorted by name. Not
+// "custom" (a user-defined layout file's place).
+struct XkbLayoutInfo {
+    std::string code, name;
+    std::vector<std::pair<std::string, std::string>> variants;
+};
+std::vector<XkbLayoutInfo> parseXkbLayoutList(const std::string &text);
+// $XKB_CONFIG_ROOT/rules/evdev.lst, else /usr/share/X11/xkb/rules/evdev.lst
+std::string xkbLayoutListPath();
+
+// The layout and variant settings ("se,us" and ",intl") with a layout
+// added at the end / the one at `index` removed; the variants stay in step
+// (empty when none has one).
+void addKeyboardLayout(std::string &layouts, std::string &variants, const std::string &code,
+                       const std::string &variant);
+void removeKeyboardLayout(std::string &layouts, std::string &variants, size_t index);
+// XKB has at most 4 layouts at a time
+constexpr size_t kMaxKeyboardLayouts = 4;
 
 // The short name of layout `index` for the toolbar: its code from the
 // comma separated layout setting ("se,us": se, us), with its variant when

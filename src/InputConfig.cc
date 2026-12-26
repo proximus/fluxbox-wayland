@@ -83,6 +83,102 @@ KeyboardSettings resolveKeyboard(const SettingLookup &cfg, const EnvLookup &env,
     return k;
 }
 
+std::vector<XkbLayoutInfo> parseXkbLayoutList(const std::string &text) {
+    std::vector<XkbLayoutInfo> layouts;
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> variants; // layout, (code, name)
+    std::string section;
+    for (const std::string &raw : split(text, '\n', false)) {
+        if (!raw.empty() && raw[0] == '!') {
+            section = trim(raw.substr(1));
+            continue;
+        }
+        std::string line = trim(raw);
+        if (line.empty())
+            continue;
+        size_t sp = line.find_first_of(" \t");
+        if (sp == std::string::npos)
+            continue;
+        std::string code = line.substr(0, sp), rest = trim(line.substr(sp));
+        if (section == "layout") {
+            // "custom": XKB's place for a layout file of one's own, no layout
+            if (code != "custom")
+                layouts.push_back({code, rest, {}});
+        } else if (section == "variant") {
+            // "nodeadkeys      de: German (no dead keys)"
+            size_t colon = rest.find(':');
+            if (colon == std::string::npos)
+                continue;
+            variants.push_back({trim(rest.substr(0, colon)), {code, trim(rest.substr(colon + 1))}});
+        }
+    }
+    for (auto &[layout, v] : variants)
+        for (auto &l : layouts)
+            if (l.code == layout) {
+                l.variants.push_back(v);
+                break;
+            }
+    auto byName = [](const auto &a, const auto &b) { return toLower(a) < toLower(b); };
+    std::sort(layouts.begin(), layouts.end(), [&](const XkbLayoutInfo &a, const XkbLayoutInfo &b) {
+        return byName(a.name, b.name);
+    });
+    for (auto &l : layouts)
+        std::sort(l.variants.begin(), l.variants.end(),
+                  [&](const auto &a, const auto &b) { return byName(a.second, b.second); });
+    return layouts;
+}
+
+std::string xkbLayoutListPath() {
+    const char *root = getenv("XKB_CONFIG_ROOT");
+    return std::string(root && *root ? root : "/usr/share/X11/xkb") + "/rules/evdev.lst";
+}
+
+namespace {
+
+std::vector<std::string> listOf(const std::string &s) {
+    std::vector<std::string> v = split(s, ',', false);
+    for (auto &x : v)
+        x = trim(x);
+    if (v.size() == 1 && v[0].empty())
+        v.clear();
+    return v;
+}
+
+void joinBack(const std::vector<std::string> &ls, std::vector<std::string> vs, std::string &layouts,
+              std::string &variants) {
+    vs.resize(ls.size());
+    layouts.clear();
+    for (size_t i = 0; i < ls.size(); ++i)
+        layouts += (i ? "," : "") + ls[i];
+    bool any = false;
+    for (const auto &v : vs)
+        any |= !v.empty();
+    variants.clear();
+    if (any)
+        for (size_t i = 0; i < vs.size(); ++i)
+            variants += (i ? "," : "") + vs[i];
+}
+
+} // namespace
+
+void addKeyboardLayout(std::string &layouts, std::string &variants, const std::string &code,
+                       const std::string &variant) {
+    std::vector<std::string> ls = listOf(layouts), vs = listOf(variants);
+    vs.resize(ls.size());
+    ls.push_back(trim(code));
+    vs.push_back(trim(variant));
+    joinBack(ls, vs, layouts, variants);
+}
+
+void removeKeyboardLayout(std::string &layouts, std::string &variants, size_t index) {
+    std::vector<std::string> ls = listOf(layouts), vs = listOf(variants);
+    vs.resize(ls.size());
+    if (index >= ls.size())
+        return;
+    ls.erase(ls.begin() + static_cast<long>(index));
+    vs.erase(vs.begin() + static_cast<long>(index));
+    joinBack(ls, vs, layouts, variants);
+}
+
 std::string layoutShortName(const std::string &layouts, const std::string &variants, size_t index,
                             const std::string &fallback) {
     std::vector<std::string> ls = split(layouts, ',', false), vs = split(variants, ',', false);

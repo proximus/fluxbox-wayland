@@ -164,7 +164,7 @@ All in init-wayland. Without a setting the device's or the system's value
 
 | Setting | Type / values | What it does |
 |---|---|---|
-| `session.keyboard.layout` | XKB layout, e.g. `se`, `se,us` | keyboard layout; several: switch with the toolbar tool `keyboardlayout`, `NextKeyboardLayout` or an XKB option like `grp:alt_shift_toggle` (the same layout on all keyboards; a program's virtual keyboard keeps its own) |
+| `session.keyboard.layout` | XKB layout, e.g. `se`, `se,us` | keyboard layout; several: switch with the toolbar tool `keyboardlayout`, `NextKeyboardLayout` or an XKB option like `grp:alt_shift_toggle` (the same layout on all keyboards; a program's virtual keyboard keeps its own); the button's menu also adds a layout from all XKB knows (Add Layout, at most 4) and removes one |
 | `session.keyboard.variant` | XKB variant, e.g. `nodeadkeys` | |
 | `session.keyboard.model` | XKB model, e.g. `pc105` | |
 | `session.keyboard.options` | XKB options, e.g. `ctrl:nocaps,compose:ralt` | |

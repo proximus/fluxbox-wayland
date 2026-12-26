@@ -1271,6 +1271,38 @@ static void testLayoutNames() {
     CHECK_EQ(layoutShortName("de", "nodeadkeys", 0, "x"), std::string("de")); // only one: no variant
     CHECK_EQ(layoutShortName("se", "", 2, "Third"), std::string("Third"));     // beyond the setting
     CHECK_EQ(layoutShortName("se,,us", "", 1, "Empty"), std::string("Empty"));
+
+    // the XKB list
+    auto list = parseXkbLayoutList("! model\n  pc105  Generic 105-key PC\n\n! layout\n  us   English (US)\n"
+                                   "  se   Swedish\n  de   German\n  custom  A user-defined custom Layout\n\n! variant\n  nodeadkeys  de: German (no dead keys)\n"
+                                   "  deadacute   de: German (dead acute)\n  intl  us: English (US, intl.)\n\n"
+                                   "! option\n  grp  Switching\n");
+    CHECK_EQ(list.size(), size_t(3));
+    if (list.size() == 3) {
+        CHECK_EQ(list[0].name, std::string("English (US)")); // by name
+        CHECK_EQ(list[1].code, std::string("de"));
+        CHECK_EQ(list[2].code, std::string("se"));
+        CHECK_EQ(list[1].variants.size(), size_t(2));
+        if (list[1].variants.size() == 2)
+            CHECK_EQ(list[1].variants[0].first, std::string("deadacute")); // by name too
+        CHECK(list[2].variants.empty());
+    }
+    // adding and removing in the settings, the variants in step
+    std::string l = "se,us", v = "";
+    addKeyboardLayout(l, v, "de", "");
+    CHECK_EQ(l + "|" + v, std::string("se,us,de|"));
+    addKeyboardLayout(l, v, "us", "intl");
+    CHECK_EQ(l + "|" + v, std::string("se,us,de,us|,,,intl"));
+    removeKeyboardLayout(l, v, 3);
+    CHECK_EQ(l + "|" + v, std::string("se,us,de|"));
+    removeKeyboardLayout(l, v, 0);
+    CHECK_EQ(l + "|" + v, std::string("us,de|"));
+    removeKeyboardLayout(l, v, 7); // not there
+    CHECK_EQ(l + "|" + v, std::string("us,de|"));
+    l = "";
+    v = "";
+    addKeyboardLayout(l, v, "se", "nodeadkeys");
+    CHECK_EQ(l + "|" + v, std::string("se|nodeadkeys"));
 }
 
 int main() {

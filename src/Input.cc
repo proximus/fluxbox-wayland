@@ -563,6 +563,47 @@ void Server::setKeyboardLayout(uint32_t index) {
     }
 }
 
+void Server::addKeyboardLayout(const std::string &code, const std::string &variant) {
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    std::string layouts = ks.xkb.layout.empty() ? std::string("us") : ks.xkb.layout, variants = ks.xkb.variant;
+    if (split(layouts, ',', false).size() >= kMaxKeyboardLayouts)
+        return;
+    ::fbwl::addKeyboardLayout(layouts, variants, code, variant);
+    if (!config.setWayland("session.keyboard.layout", layouts) ||
+        !config.setWayland("session.keyboard.variant", variants))
+        wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    wlr_log(WLR_INFO, "keyboard layouts: %s (variants %s)", layouts.c_str(), variants.c_str());
+    applyInputSettings(); // the keymaps with it; the active layout stays
+    if (toolbar)
+        toolbar->update();
+}
+
+void Server::removeKeyboardLayout(uint32_t index) {
+    auto cfg = [this](const std::string &n) { return config.str(n); };
+    auto env = [](const char *n) -> const char * { return getenv(n); };
+    KeyboardSettings ks = resolveKeyboard(cfg, env, systemKeyboardConfig());
+    std::string layouts = ks.xkb.layout, variants = ks.xkb.variant;
+    size_t n = split(layouts, ',', false).size();
+    if (n < 2 || index >= n)
+        return; // the last one stays
+    ::fbwl::removeKeyboardLayout(layouts, variants, index);
+    if (!config.setWayland("session.keyboard.layout", layouts) ||
+        !config.setWayland("session.keyboard.variant", variants))
+        wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    wlr_log(WLR_INFO, "keyboard layouts: %s (variants %s)", layouts.c_str(), variants.c_str());
+    // the active one and the windows' own ones move with the list
+    auto shift = [index](uint32_t i) -> uint32_t { return i == index ? 0 : i > index ? i - 1 : i; };
+    keyboardLayout = shift(keyboardLayout);
+    for (Window *w : windows)
+        if (w->keyboardLayout >= 0)
+            w->keyboardLayout = static_cast<int>(shift(static_cast<uint32_t>(w->keyboardLayout)));
+    applyInputSettings();
+    if (toolbar)
+        toolbar->update();
+}
+
 void Server::keyboardLayoutFocused(Window *w) {
     if (!w || !config.boolean("session.keyboard.layoutPerWindow", false))
         return;
