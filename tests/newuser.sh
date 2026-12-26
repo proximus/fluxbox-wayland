@@ -80,6 +80,21 @@ NORC=1 $H start >/dev/null 2>&1 || true; sleep 0.5
 check "a missing file written again" "$(grep -c '^Mod1 Tab' $HOME/.fluxbox/keys)" 1
 check "a changed file left alone" "$(head -1 $HOME/.fluxbox/menu)" "[begin] (Mine)"
 check "and used" "$($H remote _menutree | tr '\n' '|')" "Only|"
+
+# [applications] {inline}: the categories in the menu itself, between the
+# entries around it; a program installed shows the next time it opens
+printf '[begin] (Mine)\n[exec] (Top) {true}\n[applications] (Applications) {inline}\n[exit] (Exit)\n[end]\n' > $HOME/.fluxbox/menu
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "{inline}: the categories in the root menu" "$($H remote _menutree | grep '^[^ ]' | tr '\n' '|')" \
+    "Top|Development/|Accessories/|Other/|Exit|"
+mkdir -p $XDG_DATA_HOME/applications
+entry $XDG_DATA_HOME/applications/newgame.desktop "New Game" "Game;" "newgame"
+check "{inline}: a program installed, its category comes" "$($H remote _menutree | grep '^[^ ]' | tr '\n' '|')" \
+    "Top|Development/|Games/|Accessories/|Other/|Exit|"
+$H remote RootMenu >/dev/null; sleep 0.3
+check "{inline}: the menu opens (built again)" "$($H remote _menu)" open
+I key Escape; sleep 0.2
+rm $XDG_DATA_HOME/applications/newgame.desktop
 $H stop >/dev/null 2>&1
 
 # with -rc (another configuration): nothing written to ~/.fluxbox

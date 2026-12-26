@@ -128,7 +128,7 @@ The line between tabs comes from the style (`window.tab.border.width`,
 | `screen0.menu.alpha` | init | 0 … 255 | `255` | Transparency | menu opacity |
 | `screen0.menu.maxWidth` | init-wayland | pixels, 0: no limit | `512` | | the widest a menu column gets; longer items (window titles) end in "…" |
 
-Menu tags only fluxbox-wayland has (fluxbox on X11 skips them): `[applications] (label)` the installed programs by category, from their desktop entries (`~/.local/share/applications`, `/usr/share/applications`, snap and flatpak), read again when a program was installed or removed and on Reconfigure; programs with `Terminal=true` run in `$FLUXBOX_TERMINAL`, else `x-terminal-emulator`. `[scale] (label)` the Scale menu.
+Menu tags only fluxbox-wayland has (fluxbox on X11 skips them): `[applications] (label)` the installed programs by category (with `{inline}` the categories directly in the menu the tag is in, not in a submenu), from their desktop entries (`~/.local/share/applications`, `/usr/share/applications`, snap and flatpak), read again when a program was installed or removed and on Reconfigure; programs with `Terminal=true` run in `$FLUXBOX_TERMINAL`, else `x-terminal-emulator`. `[scale] (label)` the Scale menu.
 
 ## A new user
 

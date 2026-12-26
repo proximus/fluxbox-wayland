@@ -160,7 +160,9 @@ const char *categoryIconName(const std::string &key) {
     return it == icons.end() ? "applications-other" : it->second;
 }
 
-void populateApplications(Menu &menu) {
+// the category submenus, added to `menu` (its own or, {inline}, the one
+// the tag is in)
+void addApplicationGroups(Menu &menu) {
     Server &s = menu.server;
     AppMenuCache &c = appMenuCache();
     std::vector<std::string> dirs = applicationDirs();
@@ -223,6 +225,10 @@ void populateApplications(Menu &menu) {
     for (const auto &[key, label] : appCategories())
         addGroup(key, label);
     addGroup("", "Other");
+}
+
+void populateApplications(Menu &menu) {
+    addApplicationGroups(menu);
     if (menu.items.empty())
         menu.addNop("(none)");
 }
@@ -612,6 +618,20 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
 
 void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool window_menu);
 
+// [applications] (label) {inline}: the categories directly in the menu the
+// tag is in, not in a submenu of their own
+bool isInlineApps(const MenuEntry &e) { return e.tag == "applications" && iequals(trim(e.command), "inline"); }
+
+// A menu level from its entries. One with [applications] {inline} is built
+// again each time it opens (a program installed or removed), like the
+// Applications submenu; menus are closed before one opens, so none of its
+// submenus is open then.
+void fillLevel(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool wm) {
+    addEntries(s, m, entries, wm);
+    if (std::any_of(entries.begin(), entries.end(), isInlineApps))
+        m.populate = [&s, entries, wm](Menu &mm) { addEntries(s, mm, entries, wm); };
+}
+
 std::unique_ptr<Menu> windowMenuSendTo(Server &s) {
     auto m = std::make_unique<Menu>(s, "Send To...");
     m->populate = [](Menu &menu) {
@@ -678,7 +698,7 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
             m.addSeparator();
         } else if (t == "submenu") {
             auto sub = std::make_unique<Menu>(s, e.title.empty() ? label : e.title);
-            addEntries(s, *sub, e.children, wm);
+            fillLevel(s, *sub, e.children, wm);
             m.addSubmenu(label, std::move(sub), e.icon);
         } else if (t == "exit") {
             m.addCommand(label.empty() ? "Exit" : label, "Exit", e.icon);
@@ -695,6 +715,8 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "wallpapers" || t == "wallpapermenu" || t == "rootcommands") {
             // [wallpapers] (dir) {command}
             addWallpapers(m, label, e.command);
+        } else if (t == "applications" && isInlineApps(e)) {
+            addApplicationGroups(m);
         } else if (t == "applications") {
             // fluxbox-wayland only (X11 fluxbox skips unknown tags)
             std::string l = label.empty() ? "Applications" : label;
@@ -755,7 +777,7 @@ std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
         mf = parseMenuText(defaultFileText("menu"));
     }
     auto m = std::make_unique<Menu>(s, mf.title.empty() ? "Fluxbox" : mf.title);
-    addEntries(s, *m, mf.items, false);
+    fillLevel(s, *m, mf.items, false);
     return m;
 }
 
