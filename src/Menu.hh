@@ -99,6 +99,7 @@ private:
     void layout();
     int rowsPerColumn() const;
     void itemRect(int index, int &ix, int &iy) const;
+    int textGap() const;
     bool selectable(int index) const;
     void moveSelection(int dir);
 

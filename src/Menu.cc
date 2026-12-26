@@ -155,7 +155,8 @@ void Menu::layout() {
         text_w = std::max(text_w, t.frameText.font.textWidth(it->label));
     }
     int pad = m_itemH; // room for bullets / icons on both sides like fluxbox
-    m_colW = std::max(text_w + 2 * pad + 2 * t.bevelWidth, 60);
+    // and a gap between them and the text (as in the iconbar and the tabs)
+    m_colW = std::max(text_w + 2 * pad + 2 * textGap() + 2 * t.bevelWidth, 60);
     if (showTitle)
         m_colW = std::max(m_colW, t.titleText.font.textWidth(title) + 4 * t.bevelWidth + 2 * m_itemH);
     // session.screen0.menu.maxWidth (pixels, 0: none): longer items (a
@@ -178,6 +179,10 @@ void Menu::layout() {
     width = m_colW * m_columns + 2 * bw;
     height = bw + (showTitle ? m_titleH + bw : 0) + std::max(m_rows * m_itemH, n == 0 ? m_itemH : 0) + bw;
 }
+
+// between the icon (or bullet) column and the text: max(4, a quarter of an
+// item's height), like the icon-to-title gap of the iconbar and the tabs
+int Menu::textGap() const { return std::max(4, m_itemH / 4); }
 
 void Menu::itemRect(int index, int &ix, int &iy) const {
     const MenuTheme &t = server.theme.menu;
@@ -228,8 +233,9 @@ void Menu::render() {
             }
             const TextStyle &ts = hl ? t.hiliteText : t.frameText;
             Color tc = it.enabled || it.kind == MenuItem::Kind::Submenu ? ts.color : t.disableColor;
-            int pad = m_itemH;
-            t.frameText.font.drawInBox(cr, it.label, ix + pad, iy, m_colW - 2 * pad, m_itemH, ts.justify, tc, 0);
+            int pad = m_itemH, gap = textGap();
+            t.frameText.font.drawInBox(cr, it.label, ix + pad + gap, iy, m_colW - 2 * (pad + gap), m_itemH, ts.justify,
+                                       tc, 0);
 
             // icon on the left
             bool has_icon = false;
