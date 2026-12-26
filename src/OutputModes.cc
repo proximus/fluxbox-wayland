@@ -132,6 +132,38 @@ std::string describeMode(const ModeInfo &m) {
     return buf;
 }
 
+namespace {
+const char *kTransforms[] = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+}
+
+bool parseTransform(const std::string &s, int &transform) {
+    std::string t = toLower(trim(s));
+    for (int i = 0; i < 8; ++i)
+        if (t == kTransforms[i]) {
+            transform = i;
+            return true;
+        }
+    return false;
+}
+
+std::string transformName(int transform) { return transform >= 0 && transform < 8 ? kTransforms[transform] : "normal"; }
+
+bool parsePosition(const std::string &s, int &x, int &y) {
+    std::string t = trim(s);
+    for (char &c : t)
+        if (c == ',')
+            c = ' ';
+    auto w = splitWs(t);
+    if (w.size() != 2)
+        return false;
+    auto a = toInt(w[0]), b = toInt(w[1]);
+    if (!a || !b)
+        return false;
+    x = *a;
+    y = *b;
+    return true;
+}
+
 double autoScale(int widthPx, int heightPx, int widthMm, int heightMm, bool internal) {
     if (widthPx <= 0 || heightPx <= 0 || widthMm < 100 || heightMm < 50)
         return 1.0;

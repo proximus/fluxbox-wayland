@@ -117,9 +117,17 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     backgroundRect = wlr_scene_rect_create(s.bgTree, 0, 0, black);
     wlr_scene_node_lower_to_bottom(&backgroundRect->node);
 
-    wlr_output_layout_output *lo = wlr_output_layout_add_auto(s.outputLayout, o);
+    // session.screen0.output.<name>.position, else beside the others
+    int px, py;
+    wlr_output_layout_output *lo = parsePosition(s.outputSetting(o->name, "position"), px, py)
+                                       ? wlr_output_layout_add(s.outputLayout, o, px, py)
+                                       : wlr_output_layout_add_auto(s.outputLayout, o);
     sceneOutput = wlr_scene_output_create(s.scene, o);
     wlr_scene_output_layout_add_output(s.sceneLayout, lo, sceneOutput);
+    // its transform and adaptive sync (the mode and scale are set above);
+    // plugged in again: all of it again
+    s.m_appliedOutput.erase(o->name);
+    s.applyOutputSettings(this, false);
     updateBox();
 }
 

@@ -1219,6 +1219,21 @@ static void testAutoScale() {
     CHECK_EQ(autoScale(3840, 2160, 290, 163, false), 3.0);  // 336 dpi: at most 3
     CHECK_EQ(autoScale(3840, 2400, 302, 189, true), 2.5);   // 14" 4K laptop panel
     CHECK_EQ(autoScale(0, 0, 600, 340, false), 1.0);
+
+    // output.<name>.transform and .position
+    int t = -1;
+    CHECK(parseTransform("90", t) && t == 1);
+    CHECK(parseTransform(" Flipped-270 ", t) && t == 7);
+    CHECK(parseTransform("normal", t) && t == 0);
+    CHECK(!parseTransform("45", t));
+    CHECK_EQ(transformName(6), std::string("flipped-180"));
+    CHECK_EQ(transformName(9), std::string("normal"));
+    int px = 0, py = 0;
+    CHECK(parsePosition("3072,0", px, py) && px == 3072 && py == 0);
+    CHECK(parsePosition(" -1280 , 100 ", px, py) && px == -1280 && py == 100);
+    CHECK(parsePosition("10 20", px, py) && px == 10 && py == 20);
+    CHECK(!parsePosition("10", px, py));
+    CHECK(!parsePosition("a,b", px, py));
 }
 
 static void testToolbarSettings() {

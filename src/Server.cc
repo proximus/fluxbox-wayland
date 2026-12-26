@@ -955,7 +955,15 @@ bool Server::scaleSetting(double &s) const {
 
 double Server::scaleFor(const wlr_output *o, int widthPx, int heightPx) const {
     double s;
-    if (scaleSetting(s))
+    // the monitor's own (output.<name>.scale: a number or auto) first
+    std::string own = trim(outputSetting(o->name ? o->name : "", "scale"));
+    bool ownAuto = iequals(own, "auto");
+    if (!own.empty() && !ownAuto) {
+        double d = atof(own.c_str());
+        if (d > 0)
+            return std::clamp(d, 0.5, 4.0);
+    }
+    if (!ownAuto && scaleSetting(s))
         return s;
     // a laptop's own panel is looked at from closer
     std::string name = o->name ? o->name : "";
@@ -971,11 +979,115 @@ double Server::scaleFor(const wlr_output *o, int widthPx, int heightPx) const {
 
 std::string Server::scaleSettingText() const {
     double s;
-    if (!scaleSetting(s))
-        return "auto";
+    std::string out = "auto";
+    if (scaleSetting(s)) {
+        char buf[32];
+        snprintf(buf, sizeof buf, "%g", s);
+        out = buf;
+    }
+    // and each monitor's own
+    for (Output *o : outputs)
+        out += "|" + o->name() + "=" + trim(outputSetting(o->name(), "scale"));
+    return out;
+}
+
+std::string Server::outputSetting(const std::string &name, const std::string &key) const {
+    return config.scr("output." + name + "." + key, "");
+}
+
+std::string Server::outputSettingsText(const std::string &name) const {
+    std::string t;
+    for (const char *k : {"mode", "position", "transform", "adaptiveSync"})
+        t += std::string(k) + "=" + trim(outputSetting(name, k)) + ";";
+    return t;
+}
+
+void Server::applyOutputSettings(Output *o, bool changedOnly) {
+    std::string name = o->name(), sig = outputSettingsText(name);
+    if (changedOnly && m_appliedOutput[name] == sig)
+        return;
+    bool first = m_appliedOutput.find(name) == m_appliedOutput.end();
+    std::string before = first ? std::string() : m_appliedOutput[name];
+    m_appliedOutput[name] = sig;
+    auto changed = [&](const char *k) {
+        std::string want = std::string(k) + "=" + trim(outputSetting(name, k)) + ";";
+        return first || before.find(want) == std::string::npos;
+    };
+    // the mode (at the start the output chose it already)
+    if (!first && changed("mode")) {
+        ModeSetting want;
+        std::string m = trim(outputSetting(name, "mode"));
+        if (!m.empty() && parseModeSetting(m, want)) {
+            std::vector<ModeInfo> infos = o->modeInfos(nullptr);
+            int idx = infos.empty() ? -2 : findMode(infos, want);
+            ModeInfo mi{want.width, want.height, want.refresh ? want.refresh : 60000, false};
+            if (idx >= 0)
+                mi = infos[idx];
+            if (idx == -1 || !o->applyMode(mi))
+                wlr_log(WLR_ERROR, "%s: mode %s not usable", name.c_str(), m.c_str());
+        }
+    }
+    // transform and adaptive sync: tested, adaptive sync left out when the
+    // monitor cannot (wlroots: not all can)
+    wlr_output_state st;
+    wlr_output_state_init(&st);
+    bool any = false;
+    int t = WL_OUTPUT_TRANSFORM_NORMAL;
+    std::string ts = trim(outputSetting(name, "transform"));
+    if (!ts.empty() && !parseTransform(ts, t))
+        wlr_log(WLR_ERROR, "%s: transform %s: normal, 90, 180, 270, flipped, flipped-90, ...", name.c_str(), ts.c_str());
+    if (changed("transform") && static_cast<int>(o->wlr->transform) != t) {
+        wlr_output_state_set_transform(&st, static_cast<wl_output_transform>(t));
+        any = true;
+    }
+    bool vrr = toBool(outputSetting(name, "adaptiveSync"), false);
+    bool vrrNow = o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    if (changed("adaptiveSync") && vrr != vrrNow) {
+        wlr_output_state_set_adaptive_sync_enabled(&st, vrr);
+        any = true;
+        if (!wlr_output_test_state(o->wlr, &st)) {
+            wlr_log(WLR_ERROR, "%s: adaptive sync not possible here", name.c_str());
+            st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+        }
+    }
+    if (any && !wlr_output_commit_state(o->wlr, &st))
+        wlr_log(WLR_ERROR, "%s: could not set transform %s", name.c_str(), transformName(t).c_str());
+    wlr_output_state_finish(&st);
+    // the place in the layout: given, else automatic
+    if (changed("position")) {
+        int x, y;
+        std::string ps = trim(outputSetting(name, "position"));
+        if (parsePosition(ps, x, y))
+            wlr_output_layout_add(outputLayout, o->wlr, x, y);
+        else if (!first)
+            wlr_output_layout_add_auto(outputLayout, o->wlr);
+        if (!ps.empty() && !parsePosition(ps, x, y))
+            wlr_log(WLR_ERROR, "%s: position %s: X,Y", name.c_str(), ps.c_str());
+    }
+    if (!first)
+        outputLayoutChanged();
+}
+
+void Server::saveOutputState(Output *o) {
+    std::string base = "session.screen0.output." + o->name() + ".";
+    auto put = [&](const char *k, const std::string &v) {
+        if (!config.setWayland(base + k, v))
+            wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    };
+    if (o->wlr->current_mode)
+        put("mode", formatModeSetting({o->wlr->current_mode->width, o->wlr->current_mode->height,
+                                       o->wlr->current_mode->refresh, false}));
     char buf[32];
-    snprintf(buf, sizeof buf, "%g", s);
-    return buf;
+    snprintf(buf, sizeof buf, "%g", o->wlr->scale);
+    put("scale", buf);
+    wlr_box box;
+    wlr_output_layout_get_box(outputLayout, o->wlr, &box);
+    put("position", std::to_string(box.x) + "," + std::to_string(box.y));
+    put("transform", transformName(o->wlr->transform));
+    put("adaptiveSync", o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? "true" : "false");
+    // what is applied now: Reconfigure leaves it
+    m_appliedOutput[o->name()] = outputSettingsText(o->name());
+    m_appliedScale = scaleSettingText();
 }
 
 void Server::applyScales() {
@@ -1161,6 +1273,9 @@ void Server::reloadEverything(bool restart) {
     // its own); otherwise the scales stay, also ones set with wlr-randr
     if (scaleSettingText() != m_appliedScale)
         applyScales();
+    // a monitor's mode, place, transform, adaptive sync changed
+    for (Output *o : outputs)
+        applyOutputSettings(o, true);
     if (restart)
         clearImageCache(); // pixmaps of the style and icons read again
     for (Window *w : windows)

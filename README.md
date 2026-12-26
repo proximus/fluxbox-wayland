@@ -257,6 +257,23 @@ one of that resolution). `SetOutputMode [<output>] <WxH[@Hz]>` does the same
 from the keys file, e.g. `Control Mod1 F12 :SetOutputMode DP-1 3840x2160@120`.
 Names of the monitors: `fluxbox-remote-wayland _outputs`.
 
+Each monitor can have its own settings in `init-wayland`, used at the start,
+when it is plugged in and on Reconfigure when they changed:
+
+```
+session.screen0.output.DP-1.mode:          3840x2160@240
+session.screen0.output.DP-1.scale:         1.25
+session.screen0.output.DP-1.position:      0,0
+session.screen0.output.DP-1.transform:     normal
+session.screen0.output.DP-1.adaptiveSync:  true
+```
+
+`scale` wins over `session.screen0.scale` (or `auto`: from the monitor's
+size); `transform` is `normal`, `90`, `180`, `270` or a `flipped` one;
+`adaptiveSync` is VRR, when the monitor and card can. What `wlr-randr` or
+`kanshi` change is saved there too (the rest of the file is kept), so it is
+still so at the next login, and Reconfigure leaves it.
+
 ## System tray
 
 The toolbar's `systemtray` tool (in fluxbox' default `toolbar.tools`) shows

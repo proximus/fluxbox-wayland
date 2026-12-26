@@ -142,8 +142,12 @@ Started without `-rc` and a file of `init`, `keys` or `menu` missing in `~/.flux
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
-| `screen0.scale` | init-wayland | `auto`, or a number, e.g. `1`, `1.25`, `1.5`, `2` | `auto` | Display → Scale (Automatic, 100 % …) | the scale of all monitors; `auto` (or no line): each monitor its own from its size and resolution, about 110 dpi (135 on a laptop's own panel) in steps of 0.25 from 1 to 3, e.g. 1.25 for a 32" 4K, 1.5 for a 27" 4K, 1 when the monitor does not tell its size |
+| `screen0.scale` | init-wayland | `auto`, or a number (a monitor's own `output.<name>.scale` wins), e.g. `1`, `1.25`, `1.5`, `2` | `auto` | Display → Scale (Automatic, 100 % …) | the scale of all monitors; `auto` (or no line): each monitor its own from its size and resolution, about 110 dpi (135 on a laptop's own panel) in steps of 0.25 from 1 to 3, e.g. 1.25 for a 32" 4K, 1.5 for a 27" 4K, 1 when the monitor does not tell its size |
 | `screen0.output.<name>.mode` | init-wayland | `WIDTHxHEIGHT@HZ`; `<name>` as in `fluxbox-remote-wayland _outputs` (e.g. `DP-1`) | the monitor's preferred | Display → Resolution / Refresh rate | a monitor's mode |
+| `screen0.output.<name>.scale` | init-wayland | `auto` or a number | (`screen0.scale`) | | this monitor's own scale, wins over `screen0.scale` |
+| `screen0.output.<name>.position` | init-wayland | `X,Y` (layout coordinates) | beside the others | | where it is; monitors without one go beside those with one |
+| `screen0.output.<name>.transform` | init-wayland | `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270` | `normal` | | turned or mirrored |
+| `screen0.output.<name>.adaptiveSync` | init-wayland | `true`, `false` | `false` | | variable refresh rate (VRR/FreeSync/G-Sync), when the monitor and card can |
 | `session.renderer` | init-wayland | `auto`, `gles2`, `vulkan`, `pixman` | `auto` | Display → Renderer | the renderer, at the next login (`WLR_RENDERER` wins) |
 | `screen0.rootCommand` | init | command | | | run at start for the wallpaper (fbsetbg and the like) |
 

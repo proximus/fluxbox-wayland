@@ -49,6 +49,14 @@ void OutputManagement::apply(wlr_output_configuration_v1 *cfg, bool test) {
             else
                 wlr_output_layout_remove(m_server.outputLayout, head->state.output);
         }
+        // what wlr-randr / kanshi set: in init-wayland, so it stays
+        wl_list_for_each(head, &cfg->heads, link) {
+            if (!head->state.enabled)
+                continue;
+            for (Output *o : m_server.outputs)
+                if (o->wlr == head->state.output)
+                    m_server.saveOutputState(o);
+        }
     }
     if (ok)
         wlr_output_configuration_v1_send_succeeded(cfg);

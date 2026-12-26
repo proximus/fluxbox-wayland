@@ -53,4 +53,12 @@ std::string refreshLabel(int mhz);
 // the aspect ratio in cm (160 x 90 or 160 x 100 mm, some TVs) or over 400 dpi.
 double autoScale(int widthPx, int heightPx, int widthMm, int heightMm, bool internal);
 
+// session.screen0.output.<name>.transform: normal, 90, 180, 270, flipped,
+// flipped-90, flipped-180, flipped-270 (the names wlr-randr uses): the
+// wl_output transform (0..7); false for anything else
+bool parseTransform(const std::string &s, int &transform);
+std::string transformName(int transform);
+// .position: "X,Y" (or "X Y"), layout coordinates
+bool parsePosition(const std::string &s, int &x, int &y);
+
 } // namespace fbwl

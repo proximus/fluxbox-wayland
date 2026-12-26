@@ -269,6 +269,18 @@ public:
     std::string rcPath() const;     // the init file in use
     void setScale(double s);        // all outputs, applied right away
     void applyScales();             // each output its scaleFor (the setting or its automatic one)
+    // session.screen0.output.<name>.<key> (init-wayland): mode, scale,
+    // position, transform, adaptiveSync
+    std::string outputSetting(const std::string &name, const std::string &key) const;
+    // mode, position, transform and adaptive sync from the settings; with
+    // `changedOnly` only when they changed since they were applied (what
+    // wlr-randr or kanshi set stays otherwise)
+    void applyOutputSettings(Output *o, bool changedOnly);
+    std::string outputSettingsText(const std::string &name) const;
+    std::map<std::string, std::string> m_appliedOutput; // name: outputSettingsText applied
+    // an output's state as wlr-output-management (wlr-randr) set it, saved
+    // in init-wayland
+    void saveOutputState(Output *o);
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
     // Try a display mode: applied at once, kept when the user says so in
     // the menu that comes up, else the previous mode is back after 15 s
