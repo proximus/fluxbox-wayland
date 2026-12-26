@@ -34,6 +34,62 @@ MenuItem &Menu::addCommand(const std::string &label, const std::string &cmd, con
     return *items.back();
 }
 
+MenuItem &Menu::addInt(const std::string &label, int min, int max, int step, std::function<int()> get,
+                       std::function<void(Server &, int)> set) {
+    auto it = std::make_unique<MenuItem>();
+    it->intLabel = label;
+    it->intMin = min;
+    it->intMax = max;
+    it->intStep = std::max(1, step);
+    it->intGet = std::move(get);
+    it->intSet = std::move(set);
+    it->label = label + ": " + std::to_string(std::clamp(it->intGet(), min, max));
+    it->closeOnActivate = false; // a click changes nothing: the menu stays
+    items.push_back(std::move(it));
+    return *items.back();
+}
+
+bool Menu::adjustInt(int index, int delta) {
+    if (index < 0 || index >= static_cast<int>(items.size()) || !items[index]->intGet)
+        return false;
+    MenuItem &it = *items[index];
+    int cur = std::clamp(it.intGet(), it.intMin, it.intMax);
+    int v = std::clamp(cur + delta * it.intStep, it.intMin, it.intMax);
+    if (v != cur && it.intSet)
+        it.intSet(server, v); // may reconfigure: the menu stays (as for a toggle)
+    it.label = it.intLabel + ": " + std::to_string(std::clamp(it.intGet(), it.intMin, it.intMax));
+    if (m_visible) {
+        // the label's width may change (9 -> 10); keep the place
+        int ox = x, oy = y;
+        layout();
+        x = ox;
+        y = oy;
+        render();
+    }
+    return true;
+}
+
+bool Menu::scrollAt(double lx, double ly, int steps) {
+    int idx = itemAt(lx, ly);
+    if (idx < 0 || !items[idx]->intGet)
+        return false;
+    if (steps != 0)
+        adjustInt(idx, -steps);
+    return true;
+}
+
+bool Menu::itemCenter(const std::string &prefix, int &cx, int &cy) const {
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i]->label.rfind(prefix, 0) == 0) {
+            int ix, iy;
+            itemRect(static_cast<int>(i), ix, iy);
+            cx = x + ix + m_colW / 2;
+            cy = y + iy + m_itemH / 2;
+            return true;
+        }
+    return false;
+}
+
 MenuItem &Menu::addAction(const std::string &label, std::function<void(Server &, CmdContext &)> fn) {
     auto it = std::make_unique<MenuItem>();
     it->label = label;
@@ -121,6 +177,9 @@ void Menu::itemRect(int index, int &ix, int &iy) const {
 void Menu::render() {
     if (!m_tree)
         return;
+    for (auto &it : items)
+        if (it->intGet)
+            it->label = it->intLabel + ": " + std::to_string(std::clamp(it->intGet(), it->intMin, it->intMax));
     const MenuTheme &t = server.theme.menu;
     double scale = server.renderScale;
     m_image->draw(width, height, scale, [&](cairo_t *cr) {
@@ -428,6 +487,10 @@ bool Menu::handleKey(uint32_t sym) {
     // the deepest open submenu gets the key
     if (openSubmenu && openSubmenu->selected >= 0)
         return openSubmenu->handleKey(sym);
+    // a number item: Left and Right change it
+    if (selected >= 0 && items[selected]->intGet &&
+        (sym == XKB_KEY_Left || sym == XKB_KEY_Right || sym == XKB_KEY_KP_Left || sym == XKB_KEY_KP_Right))
+        return adjustInt(selected, sym == XKB_KEY_Right || sym == XKB_KEY_KP_Right ? 1 : -1);
     switch (sym) {
     case XKB_KEY_Up:
     case XKB_KEY_KP_Up:

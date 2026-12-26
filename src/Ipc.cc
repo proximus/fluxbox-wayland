@@ -382,6 +382,22 @@ std::string Ipc::handle(const std::string &line) {
         Menu *m = s.openMenu();
         return m ? "open" : "closed";
     }
+    if (cmd == "_menuitem") {
+        // _menuitem PREFIX: the middle of the first item of the open menus
+        // (the deepest first) whose label starts with PREFIX, "x y"
+        std::string t = trim(line);
+        size_t sp = t.find_first_of(" \t");
+        std::string prefix = sp == std::string::npos ? std::string() : trim(t.substr(sp));
+        std::vector<Menu *> chain;
+        for (Menu *m = s.openMenu(); m; m = m->openSubmenu)
+            chain.insert(chain.begin(), m);
+        for (Menu *m : chain) {
+            int cx, cy;
+            if (m->itemCenter(prefix, cx, cy))
+                return std::to_string(cx) + " " + std::to_string(cy);
+        }
+        return "none";
+    }
     if (cmd == "_menuwidth") {
         // _menuwidth: the open menu's width in pixels, borders included
         Menu *m = s.openMenu();

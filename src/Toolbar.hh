@@ -58,6 +58,8 @@ public:
     wlr_box box() const; // layout position and size, borders included
     // toolbar.autoRaise: in the AboveDock layer while the pointer is on it
     bool raised() const { return m_raised; }
+    // the style's height without the bevel (toolbar.height 0)
+    int styleHeight() const;
 
     NodeTag tag;
     wlr_scene_tree *tree = nullptr;

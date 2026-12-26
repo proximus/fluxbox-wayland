@@ -34,28 +34,41 @@ geom; I move $((TX + TW - 10)) $((TY + 8)) click 3; sleep 0.4
 check "a right click on the clock: the toolbar menu" "$($H remote _menu)" open
 I key Escape; sleep 0.2
 
-# Width Percent > 50%
-menu; choose w Right 5 Return Escape
-check "Width Percent 50: in init" "$(res toolbar.widthPercent)" 50
+# Width Percent: a number (fluxbox' IntMenuItem): the wheel over it, down
+# less, up more; Left / Right while it is selected
+menu
+check "Width Percent: a number item, 100" "$($H remote '_menuitem Width Percent: 100' | grep -c none)" 0
+I move $($H remote '_menuitem Width Percent:') scroll 50; sleep 0.5
+check "the wheel down 50 times: 50" "$(res toolbar.widthPercent)" 50
 geom
 check "half as wide, centred" "$TW $TX" "$((OW / 2)) $((OW / 4))"
-# Height > 30, then From the style again
+I scroll -2; sleep 0.3
+check "up 2: 52" "$(res toolbar.widthPercent)" 52
+choose w Right Right Left Left Left
+check "Right, Right, Left x3: 51" "$(res toolbar.widthPercent)" 51
+check "its label follows" "$($H remote '_menuitem Width Percent: 51' | grep -c none)" 0
+choose Escape
+menu; I move $($H remote '_menuitem Width Percent:') scroll -100; sleep 0.5; I key Escape
+check "at most 100" "$(res toolbar.widthPercent)" 100
+# Height: the style's height to begin with, the wheel goes on from there
 H0=$(tb geom | cut -dx -f2)
-menu; choose h Right 3 Return Escape
-check "Height 30: in init" "$(res toolbar.height)" 30
-H1=$(tb geom | cut -dx -f2)
-check "the toolbar is 30 high (and its bevel)" "$([ "$H1" -ge 30 ] && [ "$H1" -le 40 ] && echo yes || echo "no ($H0 -> $H1)")" yes
-menu; choose h Right Return Escape
-check "Height From the style: 0" "$(res toolbar.height)" 0
+menu; I move $($H remote '_menuitem Height:') scroll -5; sleep 0.5
+check "Height up 5: the toolbar 5 higher" "$(tb geom | cut -dx -f2)" "$((H0 + 5))"
+HS=$(res toolbar.height)
+check "in init: a height (the style's + 5)" "$([ "${HS:-0}" -gt 5 ] && echo yes)" yes
+I move $($H remote '_menuitem Height from the style') click 1; sleep 0.5
+check "Height from the style: 0" "$(res toolbar.height)" 0
 check "the style's height again" "$(tb geom | cut -dx -f2)" "$H0"
+check "the number shows the style's height again" "$($H remote "_menuitem Height: $((HS - 5))" | grep -c none)" 0
+I key Escape; sleep 0.2
 # Placement > Top Center
 menu; choose p Right t Return Escape
 check "Placement Top Center: in init" "$(res toolbar.placement)" TopCenter
 geom
 check "at the top" "$TY" 0
-# Alpha > 50%
-menu; choose a a a Right 5 Return Escape
-check "Alpha 50%" "$(res toolbar.alpha)" 127
+# Alpha: steps of 5
+menu; I move $($H remote '_menuitem Alpha:') scroll 3; sleep 0.5; I key Escape
+check "Alpha down 3: 240" "$(res toolbar.alpha)" 240
 # Auto raise
 menu; choose a a Return Escape
 check "Auto raise: in init" "$(res toolbar.autoRaise)" true

@@ -29,6 +29,13 @@ struct MenuItem {
     std::function<bool()> selected; // shows a check mark when true
     bool enabled = true;
     bool closeOnActivate = true;
+    // a number (fluxbox' IntMenuItem): shown as "intLabel: value"; the
+    // wheel over it, or Left/Right while it is selected, changes it by
+    // intStep within intMin..intMax
+    std::function<int()> intGet;
+    std::function<void(Server &, int)> intSet;
+    int intMin = 0, intMax = 0, intStep = 1;
+    std::string intLabel;
 };
 
 class Menu {
@@ -54,6 +61,16 @@ public:
     MenuItem &addSubmenu(const std::string &label, std::unique_ptr<Menu> sub, const std::string &icon = {});
     void addSeparator();
     MenuItem &addNop(const std::string &label);
+    MenuItem &addInt(const std::string &label, int min, int max, int step, std::function<int()> get,
+                     std::function<void(Server &, int)> set);
+    // a number item changed by delta steps; false when it is none
+    bool adjustInt(int index, int delta);
+    // the wheel (steps, negative up) over a number item of this menu: it
+    // changes, up is more; false when the pointer is not on one
+    bool scrollAt(double lx, double ly, int steps);
+    // the middle of the first item whose label starts with `prefix`, in
+    // layout coordinates (tests: _menuitem)
+    bool itemCenter(const std::string &prefix, int &cx, int &cy) const;
     void clear() { items.clear(); }
 
     void show(int x, int y, Menu *parent = nullptr);

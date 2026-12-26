@@ -913,6 +913,11 @@ void Toolbar::motion(double lx, double ly) {
 
 void Toolbar::leave() {}
 
+int Toolbar::styleHeight() const {
+    const auto &t = m_server.theme.toolbar;
+    return t.effectiveHeight() - 2 * t.bevelWidth;
+}
+
 void Toolbar::setRaised(bool above) {
     if (above == m_raised)
         return;

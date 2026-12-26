@@ -632,18 +632,28 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
         addToggle(menu, "Visible", "toolbar.visible", true);
         addToggle(menu, "Auto hide", "toolbar.autoHide", false);
         addToggle(menu, "Auto raise", "toolbar.autoRaise", false);
-        auto width = std::make_unique<Menu>(s, "Width Percent");
-        for (int pct : {100, 90, 80, 75, 66, 50, 33, 25})
-            addChoice(*width, std::to_string(pct) + "%", "toolbar.widthPercent", std::to_string(pct), "100");
-        menu.addSubmenu("Width Percent", std::move(width));
+        // numbers like fluxbox' IntMenuItem: the wheel over them (or
+        // Left/Right) changes them, the toolbar at once
+        auto setInt = [](const char *res) {
+            std::string r = res;
+            return [r](Server &s, int v) { setAndApply(s, r, std::to_string(v)); };
+        };
+        menu.addInt("Width Percent", 10, 100, 1, [&s] { return s.config.scrInt("toolbar.widthPercent", 100); },
+                    setInt("toolbar.widthPercent"));
         // fluxbox-wayland: toolbar.height (fluxbox only reads it from init);
-        // 0 is the style's height
-        auto height = std::make_unique<Menu>(s, "Height");
-        addChoice(*height, "From the style", "toolbar.height", "0", "0");
-        height->addSeparator();
-        for (int px : {18, 20, 22, 24, 26, 28, 30, 35, 40})
-            addChoice(*height, std::to_string(px), "toolbar.height", std::to_string(px), "0");
-        menu.addSubmenu("Height", std::move(height));
+        // 0 is the style's height, shown as what it is (the wheel goes on from there)
+        menu.addInt("Height", 10, 99, 1, [&s] {
+            int h = s.config.scrInt("toolbar.height", 0);
+            return h > 0 && h < 100 ? h : s.toolbar ? s.toolbar->styleHeight() : 0;
+        }, setInt("toolbar.height"));
+        auto &styleH = menu.addAction("Height from the style", [](Server &s, CmdContext &) {
+            setAndApply(s, "toolbar.height", "0");
+        });
+        styleH.selected = [&s] {
+            int h = s.config.scrInt("toolbar.height", 0);
+            return !(h > 0 && h < 100);
+        };
+        styleH.closeOnActivate = false;
         addToggle(menu, "Maximize Over", "toolbar.maxOver", false);
         auto layer = std::make_unique<Menu>(s, "Layer");
         for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})
@@ -656,7 +666,8 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
                                     std::pair{"Bottom Center", "BottomCenter"}, std::pair{"Bottom Right", "BottomRight"}})
             addChoice(*place, label, "toolbar.placement", value, "BottomCenter");
         menu.addSubmenu("Placement", std::move(place));
-        menu.addSubmenu("Alpha", alphaMenu(s, "Alpha", "toolbar.alpha"));
+        menu.addInt("Alpha", 0, 255, 5, [&s] { return s.config.scrInt("toolbar.alpha", 255); },
+                    setInt("toolbar.alpha"));
         menu.addSubmenu("Dim when idle", toolbarDimMenu(s));
         menu.addSeparator();
         menu.addSubmenu("Iconbar", iconbarMenu(s));

@@ -82,7 +82,7 @@ The line between tabs comes from the style (`window.tab.border.width`,
 
 ## Toolbar
 
-A right click on the toolbar where a tool has no menu of its own (an empty part of the iconbar, the clock, the arrows) opens the toolbar menu, also Configuration → Toolbar: the settings below marked Toolbar, and the Iconbar and Clock submenus. On the workspace name a left click goes to the previous workspace, a right click to the next (fluxbox).
+A right click on the toolbar where a tool has no menu of its own (an empty part of the iconbar, the clock, the arrows) opens the toolbar menu, also Configuration → Toolbar: the settings below marked Toolbar, and the Iconbar and Clock submenus. Width Percent, Height and Alpha are numbers there, like fluxbox' IntMenuItem: the mouse wheel over them (or Left/Right) changes them, the toolbar at once. On the workspace name a left click goes to the previous workspace, a right click to the next (fluxbox).
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|

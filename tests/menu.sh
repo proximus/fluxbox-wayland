@@ -151,27 +151,9 @@ Configuration/
     Visible
     Auto hide
     Auto raise
-    Width Percent/
-      100%
-      90%
-      80%
-      75%
-      66%
-      50%
-      33%
-      25%
-    Height/
-      From the style
-      --
-      18
-      20
-      22
-      24
-      26
-      28
-      30
-      35
-      40
+    Width Percent: 100
+    Height: 17
+    Height from the style
     Maximize Over
     Layer/
       AboveDock
@@ -187,13 +169,7 @@ Configuration/
       Bottom Left
       Bottom Center
       Bottom Right
-    Alpha/
-      100%
-      90%
-      80%
-      70%
-      60%
-      50%
+    Alpha: 255
     Dim when idle/
       Never
       After 5 seconds

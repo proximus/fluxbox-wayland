@@ -1390,6 +1390,8 @@ void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
 
     if (Menu *m = openMenu()) {
         if (Menu *under = m->menuAt(cx, cy)) {
+            if (under->scrollAt(cx, cy, steps))
+                return; // a number item (Height: 23) takes the wheel
             for (int i = 0; i < std::abs(steps); ++i)
                 under->handleKey(steps < 0 ? XKB_KEY_Up : XKB_KEY_Down);
             return;
