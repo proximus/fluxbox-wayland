@@ -1,0 +1,42 @@
+#!/bin/sh
+# trace.sh - FBWL_TRACE: debugging traces by category. xdg logs what a
+# Wayland window is told (configure), acknowledges and commits; categories
+# not asked for stay quiet; unknown names are reported; FBWL_TRACE_X11=1
+# (the older name) traces X11 windows and grabs.
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+LOG=/tmp/fbwl-headless.log
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+has() { grep -c -- "$1" $LOG | awk '{print ($1 > 0) ? "yes" : "no"}'; }
+
+# xdg (and a name that is no category)
+FBWL_TRACE="xdg,bogus" $H start >/dev/null 2>&1; sleep 0.5
+check "the categories are logged" "$(has 'trace: xdg')" yes
+check "an unknown category is reported" "$(has "FBWL_TRACE: no category 'bogus'")" yes
+$H run "foot -T traced"; sleep 1.5
+check "the first commit (before its title)" "$(has "xdg foot#[0-9]* '[^']*': initial commit")" yes
+$H remote "Maximize" >/dev/null; sleep 0.8
+CFG=$(grep "xdg foot#[0-9]* 'traced': configure #[0-9]* [0-9]*x[0-9]* maximized" $LOG | tail -1)
+check "the maximize configure" "$([ -n "$CFG" ] && echo yes || echo no)" yes
+SERIAL=$(echo "$CFG" | sed 's/.*configure #\([0-9]*\) .*/\1/')
+SIZE=$(echo "$CFG" | sed 's/.*configure #[0-9]* \([0-9]*x[0-9]*\) .*/\1/')
+check "its acknowledgement" "$(has "xdg foot#[0-9]* 'traced': ack #$SERIAL\$")" yes
+check "the commit at its size" "$(has "xdg foot#[0-9]* 'traced': commit $SIZE (configure #$SERIAL)")" yes
+check "the window has that size" "$($H remote _windows | awk -F'\t' '/title=traced/ {print $11}')" "client=$SIZE"
+check "no x11 trace" "$(has '] x11 0x')" no
+check "no grab trace" "$(has '] grab: ')" no
+$H stop
+
+# off: no trace lines
+$H start >/dev/null 2>&1; sleep 0.5
+$H run "foot -T untraced"; sleep 1.5
+$H remote "Maximize" >/dev/null; sleep 0.8
+check "no trace without FBWL_TRACE" "$(has '] xdg \|trace: ')" no
+$H stop
+
+# the older name
+FBWL_TRACE_X11=1 $H start >/dev/null 2>&1; sleep 0.5
+check "FBWL_TRACE_X11=1 is x11 and grab" "$(grep -o 'trace: .*' $LOG | head -1 | sed 's/ *$//')" "trace: x11 grab"
+$H stop
+exit $fail

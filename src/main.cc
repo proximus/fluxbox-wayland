@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "DefaultFiles.hh"
 #include "Server.hh"
+#include "Trace.hh"
 #include "StringUtil.hh"
 
 #include <csignal>
@@ -81,7 +82,9 @@ static void usage(const char *argv0) {
            "  FBWL_OUTPUT_MODE      highest (default: preferred resolution at the highest\n"
            "                        refresh rate) or preferred (the monitor's preferred mode)\n"
            "  FBWL_ALLOW_REMOTE     allow fluxbox-remote-wayland even without allowRemoteActions\n"
-           "  FBWL_TRACE_X11        log X11 client requests and replies (debugging)\n"
+           "  FBWL_TRACE            debugging traces, comma separated: x11 (X11 windows),\n"
+           "                        xdg (Wayland windows), grab (moves, resizes), sync\n"
+           "                        (explicit sync), or all. FBWL_TRACE_X11=1: x11,grab\n"
            "  XKB_DEFAULT_LAYOUT    keyboard layout (also _MODEL, _VARIANT, _OPTIONS)\n",
            FBWL_VERSION, argv0);
 }
@@ -148,6 +151,17 @@ int main(int argc, char **argv) {
         }
     }
     wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, nullptr);
+    {
+        TraceSpec t = traceSpecFromEnv(getenv("FBWL_TRACE"), getenv("FBWL_TRACE_X11"));
+        for (const std::string &u : t.unknown)
+            wlr_log(WLR_ERROR, "FBWL_TRACE: no category '%s' (there are %s, and all)", u.c_str(),
+                    traceCategoryNames().c_str());
+        setTraceMask(t.mask);
+        if (t.mask)
+            wlr_log(WLR_INFO, "trace: %s%s%s%s", traceOn(TraceCategory::X11) ? "x11 " : "",
+                    traceOn(TraceCategory::Xdg) ? "xdg " : "", traceOn(TraceCategory::Grab) ? "grab " : "",
+                    traceOn(TraceCategory::Sync) ? "sync" : "");
+    }
 
     if (!getenv("XDG_RUNTIME_DIR")) {
         fprintf(stderr, "XDG_RUNTIME_DIR is not set\n");

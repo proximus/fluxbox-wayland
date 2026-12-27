@@ -263,7 +263,7 @@ off parts of it.
 | `FBWL_XEMBED` | `0`: off | no X11 tray (fluxbox-wayland-xembed) for X11 programs' tray icons |
 | `FBWL_LOGIND` | `0`: off | no logind (sleep inhibitor, lock before sleep, session lock from loginctl) |
 | `FBWL_REPEAT_RATE`, `FBWL_REPEAT_DELAY`, `FBWL_NATURAL_SCROLL` | as `session.keyboard.*`, `session.pointer.naturalScroll` | when the settings do not say |
-| `FBWL_TRACE_X11` | `1` | logs every X11 window's requests and configures (debugging) |
+| `FBWL_TRACE` | `x11`, `xdg`, `grab`, `sync`, `all` (comma separated) | debugging traces in the log: X11 windows' requests and configures; Wayland windows' configures, acks, commits and requests; moves and resizes; each commit's explicit sync points. `FBWL_TRACE_X11=1` (the older name) is `x11,grab` |
 | `XKB_DEFAULT_LAYOUT`, `XKB_DEFAULT_VARIANT`, `XKB_DEFAULT_MODEL`, `XKB_DEFAULT_OPTIONS` | XKB names | the keyboard when `session.keyboard.*` does not say |
 
 ## Commands only fluxbox-wayland has

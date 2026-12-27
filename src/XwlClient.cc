@@ -3,6 +3,7 @@
 #include "Client.hh"
 #include "Output.hh"
 #include "Server.hh"
+#include "Trace.hh"
 #include "Slit.hh"
 #include "Window.hh"
 
@@ -10,21 +11,10 @@
 
 namespace fbwl {
 
-// FBWL_TRACE_X11=1 logs what X11 clients request and what we answer, to
-// debug clients that fight the window manager (resizing, focus loops).
-static bool traceX11() {
-    static const bool on = [] {
-        const char *e = getenv("FBWL_TRACE_X11");
-        return e && *e && *e != '0';
-    }();
-    return on;
-}
-#define XTRACE(xs, fmt, ...)                                                                        \
-    do {                                                                                            \
-        if (traceX11())                                                                             \
-            wlr_log(WLR_INFO, "x11 0x%x %s: " fmt, (xs)->window_id, (xs)->title ? (xs)->title : "", \
-                    ##__VA_ARGS__);                                                                 \
-    } while (0)
+// FBWL_TRACE=x11: what X11 clients request and what we answer, to debug
+// clients that fight the window manager (resizing, focus loops)
+#define XTRACE(xs, fmt, ...)                                                                                           \
+    FBWL_TRACE(X11, "x11 0x%x %s: " fmt, (xs)->window_id, (xs)->title ? (xs)->title : "", ##__VA_ARGS__)
 
 // X11 applications draw at the real resolution (see Server::xScale):
 // layout <-> X11 pixel coordinates, and the size their buffers are shown at.

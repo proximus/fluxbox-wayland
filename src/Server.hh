@@ -30,6 +30,7 @@ class Keys;
 class LayerSurface;
 class Menu;
 class Output;
+class SyncRelease;
 class OutputManagement;
 class Remember;
 class Logind;
@@ -330,6 +331,8 @@ public:
     void scheduleRedraw();      // decorations, toolbar after theme change
     void saveRC();
     uint32_t nowMsec() const;
+    // "surface xdg_toplevel of 'Title' (the shown tab) pid 123", for logs
+    std::string describeSurface(wlr_surface *surf) const;
     void setCursorImage(const char *name);
     void warpCursor(double lx, double ly);
     void notifyWindowChanged(Window *w); // title, state: toolbar, foreign toplevel
@@ -481,20 +484,7 @@ private:
     // neither the surface's current buffer nor released after 3 s is
     // logged (a program waiting for its release point waits forever), and
     // again when it is released.
-    struct HeldBuffer {
-        wlr_buffer *buffer = nullptr;
-        wlr_surface *surface = nullptr;
-        uint32_t since = 0; // ms, when it was committed
-        bool logged = false;
-        Listener release, destroy;
-    };
-    std::map<wlr_buffer *, std::unique_ptr<HeldBuffer>> m_heldBuffers;
-    std::vector<std::unique_ptr<HeldBuffer>> m_heldDone; // released: deleted on the next loop turn
-    wl_event_source *m_heldIdle = nullptr;
-    wl_event_source *m_heldTimer = nullptr;
-    void watchSyncBuffer(wlr_surface *surf);
-    void checkHeldBuffers();
-    std::string describeSurface(wlr_surface *surf) const;
+    std::unique_ptr<SyncRelease> m_sync; // explicit sync release points of every commit
     bool m_bellRung = false;
     bool m_typed = false;                  // a key was pressed at all
     Client *m_activatedClient = nullptr;   // last client told it is activated

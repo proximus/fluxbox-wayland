@@ -3,11 +3,38 @@
 #include "Client.hh"
 #include "Output.hh"
 #include "Server.hh"
+#include "Trace.hh"
 #include "Window.hh"
 
 namespace fbwl {
 
 namespace {
+
+// FBWL_TRACE=xdg: what xdg-shell windows are told (configures), what they
+// acknowledge and commit, and what they ask for
+#define XDGTRACE(fmt, ...) FBWL_TRACE(Xdg, "xdg %s: " fmt, traceName().c_str(), ##__VA_ARGS__)
+
+std::string configureStates(const struct wlr_xdg_toplevel_configure *c) {
+    std::string s;
+    if (c->maximized)
+        s += " maximized";
+    if (c->fullscreen)
+        s += " fullscreen";
+    if (c->resizing)
+        s += " resizing";
+    if (c->activated)
+        s += " activated";
+    if (c->suspended)
+        s += " suspended";
+    if (c->tiled) {
+        char t[24];
+        snprintf(t, sizeof t, " tiled=0x%x", c->tiled);
+        s += t;
+    }
+    if (c->fields & WLR_XDG_TOPLEVEL_CONFIGURE_BOUNDS)
+        s += " bounds=" + std::to_string(c->bounds.width) + "x" + std::to_string(c->bounds.height);
+    return s;
+}
 
 class XdgClient : public Client {
 public:
@@ -49,10 +76,23 @@ public:
                                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
                 if (m_deco)
                     wlr_xdg_toplevel_decoration_v1_set_mode(m_deco, decoMode());
+                XDGTRACE("initial commit");
                 return;
             }
             handleCommit();
+            if (traceOn(TraceCategory::Xdg))
+                traceCommit();
         });
+        if (traceOn(TraceCategory::Xdg)) {
+            m_traceConfigure.connect(&t->base->events.configure, [this](void *data) {
+                auto *cfg = static_cast<wlr_xdg_surface_configure *>(data);
+                const struct wlr_xdg_toplevel_configure *c = cfg->toplevel_configure;
+                XDGTRACE("configure #%u %dx%d%s", cfg->serial, c->width, c->height, configureStates(c).c_str());
+            });
+            m_traceAck.connect(&t->base->events.ack_configure, [this](void *data) {
+                XDGTRACE("ack #%u", static_cast<wlr_xdg_surface_configure *>(data)->serial);
+            });
+        }
         m_destroy.connect(&t->events.destroy, [this](void *) {
             m_map.disconnect();
             m_unmap.disconnect();
@@ -69,19 +109,27 @@ public:
             m_setParent.disconnect();
             m_decoDestroy.disconnect();
             m_decoMode.disconnect();
+            m_traceConfigure.disconnect();
+            m_traceAck.disconnect();
+            XDGTRACE("destroyed");
             handleDestroy();
         });
         m_title.connect(&t->events.set_title, [this](void *) { handleTitleChange(); });
         m_appid.connect(&t->events.set_app_id, [this](void *) { handleTitleChange(); });
-        m_reqMove.connect(&t->events.request_move, [this](void *) { handleRequestMove(); });
+        m_reqMove.connect(&t->events.request_move, [this](void *) {
+            XDGTRACE("request move");
+            handleRequestMove();
+        });
         m_reqResize.connect(&t->events.request_resize, [this](void *data) {
             auto *ev = static_cast<wlr_xdg_toplevel_resize_event *>(data);
+            XDGTRACE("request resize edges 0x%x", ev->edges);
             handleRequestResize(ev->edges);
         });
         m_reqMax.connect(&t->events.request_maximize, [this](void *) {
             if (!m_top->base->initialized)
                 return;
             bool want = m_top->requested.maximized;
+            XDGTRACE("request maximize %d%s", want, window ? "" : " (not mapped)");
             if (window)
                 handleRequestMaximize(want, want, false);
             else
@@ -90,12 +138,16 @@ public:
         m_reqFull.connect(&t->events.request_fullscreen, [this](void *) {
             if (!m_top->base->initialized)
                 return;
+            XDGTRACE("request fullscreen %d%s", m_top->requested.fullscreen, window ? "" : " (not mapped)");
             if (window)
                 handleRequestFullscreen(m_top->requested.fullscreen);
             else
                 wlr_xdg_surface_schedule_configure(m_top->base);
         });
-        m_reqMin.connect(&t->events.request_minimize, [this](void *) { handleRequestMinimize(true); });
+        m_reqMin.connect(&t->events.request_minimize, [this](void *) {
+            XDGTRACE("request minimize");
+            handleRequestMinimize(true);
+        });
         m_reqMenu.connect(&t->events.request_show_window_menu, [this](void *data) {
             auto *ev = static_cast<wlr_xdg_toplevel_show_window_menu_event *>(data);
             if (window) {
@@ -293,6 +345,26 @@ private:
     bool m_clipped = false;
     Listener m_map, m_unmap, m_commit, m_destroy, m_title, m_appid, m_reqMove, m_reqResize, m_reqMax,
         m_reqFull, m_reqMin, m_reqMenu, m_setParent, m_decoDestroy, m_decoMode;
+    Listener m_traceConfigure, m_traceAck; // FBWL_TRACE=xdg
+
+    // "firefox_firefox#45 'Title'": the app and its toplevel's object id
+    std::string traceName() const {
+        return appId() + "#" + std::to_string(wl_resource_get_id(m_top->resource)) + " '" + title() + "'";
+    }
+    // a commit that changed the size or acknowledged another configure
+    int m_tracedW = -1, m_tracedH = -1;
+    uint32_t m_tracedSerial = 0;
+    void traceCommit() {
+        const wlr_box &g = m_top->base->geometry;
+        uint32_t serial = m_top->base->current.configure_serial;
+        if (g.width == m_tracedW && g.height == m_tracedH && serial == m_tracedSerial)
+            return;
+        m_tracedW = g.width;
+        m_tracedH = g.height;
+        m_tracedSerial = serial;
+        XDGTRACE("commit %dx%d (configure #%u)%s", g.width, g.height, serial,
+                 m_top->base->surface->mapped ? "" : " (not mapped)");
+    }
 };
 
 // Popups are owned by their parent's scene tree and only need to be kept on

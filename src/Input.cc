@@ -15,6 +15,7 @@
 #include "ScreenIdle.hh"
 #include "Tray.hh"
 #include "Server.hh"
+#include "Trace.hh"
 #include "StringUtil.hh"
 #include "Slit.hh"
 #include "TextDialog.hh"
@@ -1631,8 +1632,7 @@ void Server::beginMove(Window *w) {
     if (w->isMaximized() && config.scrBool("maxDisableMove", false))
         return;
     hideMenus();
-    if (getenv("FBWL_TRACE_X11"))
-        wlr_log(WLR_INFO, "grab: move \"%s\"", w->title().c_str());
+    FBWL_TRACE(Grab, "grab: move \"%s\"", w->title().c_str());
     m_grab.mode = Grab::Move;
     m_grab.win = w;
     m_grab.startX = cursor->x;
@@ -1660,8 +1660,7 @@ void Server::beginResize(Window *w, uint32_t edges) {
             c->setTiled(0);
         }
     }
-    if (getenv("FBWL_TRACE_X11"))
-        wlr_log(WLR_INFO, "grab: resize \"%s\" edges 0x%x", w->title().c_str(), edges);
+    FBWL_TRACE(Grab, "grab: resize \"%s\" edges 0x%x", w->title().c_str(), edges);
     m_grab.mode = Grab::Resize;
     m_grab.win = w;
     m_grab.edges = edges;
@@ -1918,8 +1917,8 @@ void Server::endGrab(bool cancel) {
             ow->moveResize(m_grab.pendX, m_grab.pendY, m_grab.pendW, m_grab.pendH);
     }
     Window *w = m_grab.win;
-    if (getenv("FBWL_TRACE_X11") && (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize))
-        wlr_log(WLR_INFO, "grab: end%s", cancel ? " (cancelled)" : "");
+    if (m_grab.mode == Grab::Move || m_grab.mode == Grab::Resize)
+        FBWL_TRACE(Grab, "grab: end%s", cancel ? " (cancelled)" : "");
     bool alive = w && std::find(windows.begin(), windows.end(), w) != windows.end();
     if (m_grab.mode == Grab::Resize && alive) {
         for (Client *c : w->clients)

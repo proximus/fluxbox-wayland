@@ -32,7 +32,7 @@ gdkpixbuf = dependency('gdk-pixbuf-2.0')
 xcb       = dependency('xcb')
 xcb_icccm = dependency('xcb-icccm')
 libinput  = dependency('libinput')
-libdrm    = dependency('libdrm').partial_dependency(compile_args: true, includes: true)
+libdrm    = dependency('libdrm') # also drmSyncobjTimelineSignal (SyncRelease.cc)
 threads   = dependency('threads')
 libsystemd = dependency('libsystemd') # sd-bus: the system tray (StatusNotifierItem)
 gio       = dependency('gio-2.0')    # the icon theme setting (GSettings)
@@ -71,6 +71,7 @@ srcs = files(
   'src/Clipboard.cc',
   'src/Tooltip.cc',
   'src/TextDialog.cc',
+  'src/SyncRelease.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -102,6 +103,8 @@ core_srcs = files(
   'src/DesktopApps.cc',
   'src/ToolbarSettings.cc',
   'src/AppsEdit.cc',
+  'src/Trace.cc',
+  'src/ReleaseLedger.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

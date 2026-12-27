@@ -557,9 +557,16 @@ change of `session.screen0.workspaces` send their windows to the last one.
 ## Debugging
 
 * The log of the session is `~/.local/state/fluxbox-wayland/fluxbox-wayland.log`.
-* `export FBWL_TRACE_X11=1` in `~/.fluxbox/startup-wayland.env` logs every
-  request of X11 applications (configure, move, resize, activate, focus) and
-  every reply, for applications that fight the window manager.
+* `export FBWL_TRACE=xdg,x11` in `~/.fluxbox/startup-wayland.env` traces
+  windows in the log, for applications that fight the window manager or
+  hang: `xdg` what Wayland windows are told (configures), acknowledge,
+  commit and ask for (maximize, fullscreen, move, resize); `x11` every
+  request of X11 applications and every reply; `grab` interactive moves and
+  resizes; `sync` each commit's explicit sync points; `all` all of them.
+  (`FBWL_TRACE_X11=1`, the older name, is `x11,grab`.)
+* A buffer whose explicit sync release point was never signalled is logged
+  as an error (and signalled), naming its surface: such a program (Firefox
+  on NVIDIA) would wait for it forever.
 * `fluxbox-remote-wayland _menutree` prints the root menu as it was built
   from the menu file (and its includes), one item per line.
 

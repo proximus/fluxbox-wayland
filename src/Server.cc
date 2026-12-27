@@ -23,6 +23,7 @@
 #include "StringUtil.hh"
 #include "Logind.hh"
 #include "Slit.hh"
+#include "SyncRelease.hh"
 #include "TextDialog.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
@@ -226,14 +227,7 @@ Server::~Server() {
     if (m_xembedTimer)
         wl_event_source_remove(m_xembedTimer);
     m_xembedTimer = nullptr;
-    m_heldBuffers.clear(); // their listeners on buffers
-    m_heldDone.clear();
-    if (m_heldIdle)
-        wl_event_source_remove(m_heldIdle);
-    m_heldIdle = nullptr;
-    if (m_heldTimer)
-        wl_event_source_remove(m_heldTimer);
-    m_heldTimer = nullptr;
+    m_sync.reset(); // its listeners on buffers, its timeline references
     logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
@@ -437,6 +431,7 @@ bool Server::init(const Options &o) {
     // surface outside its window) gets no output frames, so a frame
     // callback it asks for would never come: schedule a frame, the output
     // frame handler then calls back such surfaces of visible windows.
+    m_sync = std::make_unique<SyncRelease>(*this);
     m_newSurface.connect(&compositor->events.new_surface, [this](void *d) {
         struct Watch {
             Server *server;
@@ -446,27 +441,20 @@ bool Server::init(const Options &o) {
         auto *w = new Watch{this, static_cast<wlr_surface *>(d), {}, {}};
         w->commit.connect(&w->surface->events.commit, [w](void *) {
             Server *s = w->server;
+            wlr_surface *surf = w->surface;
+            // every commit's explicit sync release point, whatever shows it
+            s->m_sync->commit(surf);
             // A surface that is not in the scene at all: without a role yet
             // (Firefox draws its restored windows' content into one before
             // it makes it a subsurface) or the icon of a drag that ended
             // (Firefox draws its drag icon once more after a drop on
-            // itself). wlroots signals the explicit sync release of a
-            // buffer only for surfaces in the scene, so Firefox' renderer
-            // waited for it forever on NVIDIA: signal it when the buffer is
-            // released, like the scene; and call it back (below).
-            wlr_surface *surf = w->surface;
-            s->watchSyncBuffer(surf); // diagnostic: explicit sync buffers held long
+            // itself): call it back (below), wlroots does not.
             bool outside = !surf->role || (surf->role->name && !strcmp(surf->role->name, "wl_data_device-icon") &&
                                            !s->m_dragIconSurfaces.count(surf));
-            if (outside) {
+            if (outside)
                 s->m_outsideSurfaces.insert(surf);
-                if ((surf->current.committed & WLR_SURFACE_STATE_BUFFER) && surf->buffer && surf->buffer->source &&
-                    surf->buffer->source->n_locks > 0)
-                    if (auto *st = wlr_linux_drm_syncobj_v1_get_surface_state(surf))
-                        wlr_linux_drm_syncobj_v1_state_signal_release_with_buffer(st, surf->buffer->source);
-            } else {
+            else
                 s->m_outsideSurfaces.erase(surf);
-            }
             if (wl_list_empty(&w->surface->current.frame_callback_list) || !wl_list_empty(&w->surface->current_outputs))
                 return;
             // at the refresh rate, like a shown surface
@@ -489,10 +477,7 @@ bool Server::init(const Options &o) {
             wl_event_source_timer_update(s->m_hiddenFrameTimer, ms);
         });
         w->destroy.connect(&w->surface->events.destroy, [w](void *) {
-            // its watched buffers: no surface any more
-            for (auto &[b, h] : w->server->m_heldBuffers)
-                if (h->surface == w->surface)
-                    h->surface = nullptr;
+            w->server->m_sync->surfaceGone(w->surface);
             w->server->m_outsideSurfaces.erase(w->surface);
             w->server->m_dragIconSurfaces.erase(w->surface);
             delete w;
@@ -2540,76 +2525,6 @@ void Server::showX11Cursor() {
     float sc = static_cast<float>(xScale);
     wlr_cursor_set_buffer(cursor, b, static_cast<int32_t>(std::lround(m_xCursorHotX / sc)),
                           static_cast<int32_t>(std::lround(m_xCursorHotY / sc)), sc);
-}
-
-void Server::watchSyncBuffer(wlr_surface *surf) {
-    if (!(surf->current.committed & WLR_SURFACE_STATE_BUFFER) || !surf->buffer || !surf->buffer->source)
-        return;
-    if (!wlr_linux_drm_syncobj_v1_get_surface_state(surf))
-        return; // not an explicit sync client
-    wlr_buffer *b = surf->buffer->source;
-    auto it = m_heldBuffers.find(b);
-    if (it != m_heldBuffers.end()) {
-        it->second->surface = surf;
-        it->second->since = nowMsec(); // committed again
-        return;
-    }
-    auto h = std::make_unique<HeldBuffer>();
-    h->buffer = b;
-    h->surface = surf;
-    h->since = nowMsec();
-    HeldBuffer *hp = h.get();
-    auto done = [this, hp](bool destroyed) {
-        auto it = m_heldBuffers.find(hp->buffer);
-        if (it == m_heldBuffers.end() || it->second.get() != hp)
-            return; // done already (released, then destroyed)
-        if (hp->logged)
-            wlr_log(WLR_INFO, "explicit sync: buffer %p %s after %u ms", static_cast<void *>(hp->buffer),
-                    destroyed ? "destroyed" : "released", nowMsec() - hp->since);
-        // off the buffer now: wlroots asserts that nothing listens to a
-        // buffer's destroy any more once it is emitted (it aborted when
-        // Firefox' buffers went away). Not deleted here, we are in one of
-        // its listeners: on the next turn of the event loop.
-        hp->release.disconnect();
-        hp->destroy.disconnect();
-        m_heldDone.push_back(std::move(it->second));
-        m_heldBuffers.erase(it);
-        if (!m_heldIdle)
-            m_heldIdle = wl_event_loop_add_idle(loop, [](void *d) {
-                auto *s = static_cast<Server *>(d);
-                s->m_heldIdle = nullptr;
-                s->m_heldDone.clear();
-            }, this);
-    };
-    h->release.connect(&b->events.release, [done](void *) { done(false); });
-    h->destroy.connect(&b->events.destroy, [done](void *) { done(true); });
-    m_heldBuffers[b] = std::move(h);
-    if (!m_heldTimer) {
-        m_heldTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
-            auto *s = static_cast<Server *>(d);
-            s->checkHeldBuffers();
-            if (!s->m_heldBuffers.empty())
-                wl_event_source_timer_update(s->m_heldTimer, 2000);
-            return 0;
-        }, this);
-    }
-    wl_event_source_timer_update(m_heldTimer, 2000);
-}
-
-void Server::checkHeldBuffers() {
-    uint32_t now = nowMsec();
-    for (auto &[b, h] : m_heldBuffers) {
-        if (h->logged || now - h->since < 3000)
-            continue;
-        // the surface's current buffer is held by right (it is shown)
-        if (h->surface && h->surface->buffer && h->surface->buffer->source == b)
-            continue;
-        h->logged = true;
-        wlr_log(WLR_ERROR, "explicit sync: buffer %p of %s not released for %u ms (not its current one: the program "
-                "may wait for its release point)",
-                static_cast<void *>(b), h->surface ? describeSurface(h->surface).c_str() : "a destroyed surface",
-                now - h->since);
-    }
 }
 
 std::string Server::describeSurface(wlr_surface *surf) const {
