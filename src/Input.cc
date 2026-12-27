@@ -66,6 +66,7 @@ const char *edgeCursor(uint32_t e) {
 struct Hit {
     NodeTag *tag = nullptr;
     wlr_surface *surface = nullptr;
+    wlr_scene_buffer *buffer = nullptr; // the surface's scene buffer
     double sx = 0, sy = 0;
     Window *win = nullptr;
     FrameHit frame;
@@ -139,6 +140,19 @@ bool marginHit(Server &s, double lx, double ly, Hit &h) {
     return false;
 }
 
+// A layout position in the surface pixels of the scene buffer b, as
+// wlr_scene_node_at gives them under the pointer: relative to where b is
+// now, through its point_accepts_input (crops, X11 surfaces shown smaller or
+// larger than their buffer). The position may be outside the surface.
+void bufferLocal(wlr_scene_buffer *b, double lx, double ly, double *sx, double *sy) {
+    int nx = 0, ny = 0;
+    wlr_scene_node_coords(&b->node, &nx, &ny);
+    *sx = lx - nx;
+    *sy = ly - ny;
+    if (b->point_accepts_input)
+        b->point_accepts_input(b, sx, sy);
+}
+
 Hit hitTest(Server &s, double lx, double ly) {
     Hit h;
     double nx, ny;
@@ -151,6 +165,7 @@ Hit hitTest(Server &s, double lx, double ly) {
         wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
         if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(b)) {
             h.surface = ss->surface;
+            h.buffer = b;
             h.sx = nx;
             h.sy = ny;
         }
@@ -837,6 +852,16 @@ void Server::refreshTooltipSoon() {
     }, this);
 }
 
+void Server::setGrabBuffer(wlr_scene_buffer *b) {
+    m_grabBuffer = b;
+    m_grabBufferDestroy.disconnect();
+    if (b)
+        m_grabBufferDestroy.connect(&b->node.events.destroy, [this](void *) {
+            m_grabBuffer = nullptr;
+            m_grabBufferDestroy.disconnect();
+        });
+}
+
 void Server::processCursorMotion(uint32_t time, bool from_device) {
     double cx = cursor->x, cy = cursor->y;
     // no tooltip unless the end of this sets one (grabs, menus, dialogs return early)
@@ -1017,12 +1042,12 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
             }
             return;
         }
-        if (m_grab.passToClient && m_pointerFocusSurface) {
-            // implicit grab: keep sending motion to the pressed surface (in
-            // X11 pixels for X11 surfaces, which are shown at 1/xScale)
-            double f = wlr_xwayland_surface_try_from_wlr_surface(m_pointerFocusSurface) ? xScale : 1.0;
-            wlr_seat_pointer_notify_motion(seat, time, m_grab.pressSx + (cx - m_grab.startX) * f,
-                                           m_grab.pressSy + (cy - m_grab.startY) * f);
+        if (m_grab.passToClient && m_pointerFocusSurface && m_grabBuffer) {
+            // implicit grab: motion goes to the pressed surface, relative to
+            // where it is now (gkrellm moves its own window while dragged)
+            double sx, sy;
+            bufferLocal(m_grabBuffer, cx, cy, &sx, &sy);
+            wlr_seat_pointer_notify_motion(seat, time, sx, sy);
         }
         return;
     }
@@ -1488,10 +1513,10 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     m_grab.edges = fh.edges;
     m_grab.startX = cx;
     m_grab.startY = cy;
+    setGrabBuffer(nullptr);
     if (fh.part == FramePart::Client && !consumed_client && h.surface) {
         m_grab.passToClient = true;
-        m_grab.pressSx = h.sx; // surface-local press position
-        m_grab.pressSy = h.sy;
+        setGrabBuffer(h.buffer);
         if (seat->pointer_state.focused_surface != h.surface)
             wlr_seat_pointer_notify_enter(seat, h.surface, h.sx, h.sy);
         m_pointerFocusSurface = h.surface;

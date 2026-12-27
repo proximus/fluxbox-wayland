@@ -460,7 +460,6 @@ private:
         bool resizePending = false;
         int pendX = 0, pendY = 0, pendW = 0, pendH = 0;
         bool outline = false; // fluxbox' outline resize: applied on release
-        double pressSx = 0, pressSy = 0; // surface-local press position (Pending, passToClient)
         std::vector<int> pressedButtons;
     } m_grab;
 
@@ -522,6 +521,12 @@ private:
     std::vector<std::unique_ptr<Command>> m_oneShotCommands;
     void endCycling();
     wlr_surface *m_pointerFocusSurface = nullptr;
+    // the scene buffer of the client surface a button press went to (an
+    // implicit grab): motion goes to it until the release, at where it is
+    // then; nullptr once it is destroyed
+    wlr_scene_buffer *m_grabBuffer = nullptr;
+    Listener m_grabBufferDestroy;
+    void setGrabBuffer(wlr_scene_buffer *b);
     wl_event_source *m_autoRaiseTimer = nullptr;
     Window *m_autoRaiseTarget = nullptr;
     int m_exitCode = 0;

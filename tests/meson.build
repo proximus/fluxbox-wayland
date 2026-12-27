@@ -93,5 +93,6 @@ executable('dnd-client', 'dnd-client.c', xdg_client_protos, dependencies: [wayla
 executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 executable('x11-trayicon', 'x11-trayicon.c', dependencies: [xcb])
 executable('x11-position', 'x11-position.c', dependencies: [xcb, xcb_icccm])
+executable('x11-selfmove', 'x11-selfmove.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh
 executable('sni-item', 'sni-item.c', dependencies: [libsystemd])
