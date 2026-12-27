@@ -127,7 +127,7 @@ A right click on the toolbar where a tool has no menu of its own (an empty part 
 
 | Setting | File | Type / values | Default | Menu | What it does |
 |---|---|---|---|---|---|
-| `session.menuFile` | init | path | `~/.fluxbox/menu` | | the root menu |
+| `session.menuFile` | init | path | `~/.fluxbox/menu` | | the root menu; like fluxbox, read again when it opens after it (or a file it includes) changed, no Reconfigure needed; the window menu (`screen0.windowMenu`) too |
 | `screen0.menuDelay` | init | milliseconds | `200` | | before a submenu opens under the pointer |
 | `screen0.menu.alpha` | init | 0 … 255 | `255` | Transparency | menu opacity |
 | `screen0.menu.maxWidth` | init-wayland | pixels, 0: no limit | `512` | | the widest a menu column gets; longer items (window titles) end in "…" |

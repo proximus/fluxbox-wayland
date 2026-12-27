@@ -35,6 +35,7 @@
 #include <wayland-version.h>
 #include <set>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 namespace fbwl {
@@ -907,11 +908,39 @@ void Server::loadConfig() {
         background = std::make_unique<Background>(*this);
 }
 
+namespace {
+// a file's modification time and size ("-" when it is not there)
+std::string fileStamp(const std::string &path) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0)
+        return "-";
+    return std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "/" +
+           std::to_string(st.st_size);
+}
+} // namespace
+
 void Server::rebuildMenus() {
     hideMenus();
-    rootMenu = buildMenuFromFile(*this, config.menuFile());
-    windowMenu = buildWindowMenu(*this, config.windowMenuFile());
+    std::vector<std::string> rootFiles, winFiles;
+    rootMenu = buildMenuFromFile(*this, config.menuFile(), &rootFiles);
+    windowMenu = buildWindowMenu(*this, config.windowMenuFile(), &winFiles);
     workspaceMenu = buildWorkspaceMenu(*this);
+    // what they were read from, also when the file is not there (made later)
+    m_menuStamps.clear();
+    std::vector<std::string> all = {config.menuFile(), config.windowMenuFile()};
+    all.insert(all.end(), rootFiles.begin(), rootFiles.end());
+    all.insert(all.end(), winFiles.begin(), winFiles.end());
+    for (const std::string &f : all)
+        if (std::find_if(m_menuStamps.begin(), m_menuStamps.end(), [&](const auto &p) { return p.first == f; }) ==
+            m_menuStamps.end())
+            m_menuStamps.push_back({f, fileStamp(f)});
+}
+
+bool Server::menuFilesChanged() const {
+    for (const auto &[f, stamp] : m_menuStamps)
+        if (fileStamp(f) != stamp)
+            return true;
+    return false;
 }
 
 void Server::runStartup() {
@@ -2173,6 +2202,22 @@ Menu *Server::openMenu() const {
 void Server::showMenu(Menu *m, int x, int y, bool kbd) {
     if (!m || locked)
         return;
+    // the root or window menu after its file changed: read again first
+    // (not while a menu is open: we may be in one of its items)
+    if ((m == rootMenu.get() || m == windowMenu.get()) && !openMenu() && menuFilesChanged()) {
+        bool win = m == windowMenu.get();
+        Window *target = win ? m->targetWindow : nullptr;
+        std::string title = win ? m->title : std::string();
+        wlr_log(WLR_INFO, "menu files changed: read again");
+        rebuildMenus();
+        m = win ? windowMenu.get() : rootMenu.get();
+        if (!m)
+            return;
+        if (win) {
+            m->targetWindow = target;
+            m->title = title;
+        }
+    }
     hideMenus();
     if (kbd) {
         // keyboard opened menus appear at the pointer like fluxbox

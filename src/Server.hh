@@ -311,6 +311,10 @@ public:
     void hideMenus();
     Menu *openMenu() const;
     void rebuildMenus();
+    // like fluxbox: the root and window menu are read again when they open
+    // after one of their files changed (no Reconfigure needed)
+    std::vector<std::pair<std::string, std::string>> m_menuStamps; // file, its time and size
+    bool menuFilesChanged() const;
     void showWindowMenu(Window *w, int x, int y, bool kbd);
     void showClientMenu(const std::string &pattern, int x, int y, bool kbd);
 

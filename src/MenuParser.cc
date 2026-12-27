@@ -1012,11 +1012,13 @@ std::unique_ptr<Menu> buildKeyboardLayoutMenu(Server &s) {
     return m;
 }
 
-std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
+std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path, std::vector<std::string> *files) {
     // the menu is built again on Reconfigure: the programs read again then
     // too (an entry edited in place does not change its directory)
     appMenuCache().loaded = false;
     MenuFile mf = parseMenuFile(path);
+    if (files)
+        *files = mf.files;
     for (const auto &e : mf.errors)
         wlr_log(WLR_INFO, "menu: %s", e.c_str());
     if (mf.items.empty() && !mf.errors.empty()) {
@@ -1028,8 +1030,10 @@ std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path) {
     return m;
 }
 
-std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path) {
+std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path, std::vector<std::string> *files) {
     MenuFile mf = parseMenuFile(path);
+    if (files)
+        *files = mf.files;
     if (mf.items.empty()) {
         mf = parseMenuText("[begin]\n[shade]\n[stick]\n[maximize]\n[iconify]\n[raise]\n[lower]\n"
                            "[sendto]\n[layer]\n[alpha]\n[separator]\n[close]\n[end]\n");

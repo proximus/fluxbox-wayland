@@ -268,5 +268,20 @@ I key Escape; sleep 0.3
 sed -i 's/\[exec\] (Term) {foot}/[exec] (Term) {foot}\n  [exec] (Added) {true}/' $CFG/menu
 $H remote Reconfigure >/dev/null; sleep 0.5
 check "Reconfigure reads the changed menu" "$($H remote _menutree | sed -n 2p)" Added
+# like fluxbox: a changed menu file is read again when the root menu
+# opens, without Reconfigure; an [include]d file too
+printf '[begin] (Changed)\n[exec] (Edited) {true}\n[include] (%s/included)\n[end]\n' $CFG > $CFG/menu.auto
+printf '[exec] (From the include) {true}\n' > $CFG/included
+$H remote "SetResourceValue session.menuFile $CFG/menu.auto" >/dev/null; sleep 0.3
+$H remote Reconfigure >/dev/null; sleep 0.5
+check "the menu file in use" "$($H remote _menutree | tr '\n' '|')" "Edited|From the include|"
+printf '[begin] (Changed)\n[exec] (Edited again) {true}\n[include] (%s/included)\n[end]\n' $CFG > $CFG/menu.auto
+check "changed, not opened yet: as before" "$($H remote _menutree | head -1)" Edited
+$H remote RootMenu >/dev/null; sleep 0.4
+I key Escape; sleep 0.2
+check "the new entry" "$($H remote _menutree | head -1)" "Edited again"
+printf '[exec] (The include changed) {true}\n' > $CFG/included
+$H remote RootMenu >/dev/null; sleep 0.4; I key Escape; sleep 0.2
+check "an included file changed: read again too" "$($H remote _menutree | sed -n 2p)" "The include changed"
 $H stop
 exit $fail

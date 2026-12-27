@@ -111,8 +111,9 @@ private:
 };
 
 // Builders (MenuParser.cc)
-std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path);
-std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path);
+// `files`: the files read ([include] too), for reading them again when one changes
+std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path, std::vector<std::string> *files = nullptr);
+std::unique_ptr<Menu> buildWindowMenu(Server &s, const std::string &path, std::vector<std::string> *files = nullptr);
 std::unique_ptr<Menu> buildWorkspaceMenu(Server &s);
 std::unique_ptr<Menu> buildClientMenu(Server &s, const std::string &pattern);
 std::unique_ptr<Menu> buildSlitMenu(Server &s);
