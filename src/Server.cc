@@ -2566,8 +2566,12 @@ void Server::watchSyncBuffer(wlr_surface *surf) {
         if (hp->logged)
             wlr_log(WLR_INFO, "explicit sync: buffer %p %s after %u ms", static_cast<void *>(hp->buffer),
                     destroyed ? "destroyed" : "released", nowMsec() - hp->since);
-        // not deleted here: we are in one of its listeners. Deleted on
-        // the next turn of the event loop (its listeners with it)
+        // off the buffer now: wlroots asserts that nothing listens to a
+        // buffer's destroy any more once it is emitted (it aborted when
+        // Firefox' buffers went away). Not deleted here, we are in one of
+        // its listeners: on the next turn of the event loop.
+        hp->release.disconnect();
+        hp->destroy.disconnect();
         m_heldDone.push_back(std::move(it->second));
         m_heldBuffers.erase(it);
         if (!m_heldIdle)
