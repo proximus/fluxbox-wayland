@@ -472,6 +472,25 @@ private:
     uint32_t m_lastBellMs = 0;             // session.bellCommand, not more often than every 200 ms
     std::unordered_set<wlr_surface *> m_dragIconSurfaces; // icons of drags going on (in the scene)
     std::unordered_set<wlr_surface *> m_outsideSurfaces;  // committed surfaces not in the scene
+    // Diagnostic (explicit sync, Firefox on NVIDIA): a buffer an explicit
+    // sync client committed is watched until it is released; one that is
+    // neither the surface's current buffer nor released after 3 s is
+    // logged (a program waiting for its release point waits forever), and
+    // again when it is released.
+    struct HeldBuffer {
+        wlr_buffer *buffer = nullptr;
+        wlr_surface *surface = nullptr;
+        uint32_t since = 0; // ms, when it was committed
+        bool logged = false;
+        Listener release, destroy;
+    };
+    std::map<wlr_buffer *, std::unique_ptr<HeldBuffer>> m_heldBuffers;
+    std::vector<std::unique_ptr<HeldBuffer>> m_heldDone; // released: deleted on the next loop turn
+    wl_event_source *m_heldIdle = nullptr;
+    wl_event_source *m_heldTimer = nullptr;
+    void watchSyncBuffer(wlr_surface *surf);
+    void checkHeldBuffers();
+    std::string describeSurface(wlr_surface *surf) const;
     bool m_bellRung = false;
     bool m_typed = false;                  // a key was pressed at all
     Client *m_activatedClient = nullptr;   // last client told it is activated
