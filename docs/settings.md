@@ -245,6 +245,26 @@ Keys fluxbox-wayland reads beyond fluxbox 1.3, or that changed:
 | `window.justify` | `left`, `center`, `right` | window titles (also in the tabs) |
 | `toolbar.iconbar.focused.justify`, `toolbar.iconbar.unfocused.justify` | `left`, `center`, `right` | iconbar titles (without them `toolbar.justify`) |
 | `window.menuicon.pixmap` (also `.focus`/`.unfocus`) | image | the MenuIcon button; without it the menu symbol |
+| `menu.frame.justify`, `menu.title.justify` | `left`, `center`, `right` | fluxbox' own: menu entries and titles (e.g. in the overlay: all menus left aligned whatever the style) |
+
+## Environment
+
+Set in `~/.fluxbox/startup-wayland.env` (read before the compositor
+starts). The settings above are the usual way; these override or switch
+off parts of it.
+
+| Variable | Values | What it does |
+|---|---|---|
+| `FBWL_SCALE` | number | the scale of all monitors, over `screen0.scale` and the monitors' own |
+| `FBWL_OUTPUT_MODE` | `highest` (default), `preferred` | a monitor's mode without a setting: the preferred resolution at its highest rate, or the mode it marks as preferred |
+| `FBWL_ALLOW_CSD` | set: on | programs that insist on drawing their own decorations may (else fluxbox decorates everything) |
+| `FBWL_STYLES_DIR` | directory | where styles are also looked for |
+| `FBWL_TRAY` | `0`: off | no system tray (StatusNotifierItem host) |
+| `FBWL_XEMBED` | `0`: off | no X11 tray (fluxbox-wayland-xembed) for X11 programs' tray icons |
+| `FBWL_LOGIND` | `0`: off | no logind (sleep inhibitor, lock before sleep, session lock from loginctl) |
+| `FBWL_REPEAT_RATE`, `FBWL_REPEAT_DELAY`, `FBWL_NATURAL_SCROLL` | as `session.keyboard.*`, `session.pointer.naturalScroll` | when the settings do not say |
+| `FBWL_TRACE_X11` | `1` | logs every X11 window's requests and configures (debugging) |
+| `XKB_DEFAULT_LAYOUT`, `XKB_DEFAULT_VARIANT`, `XKB_DEFAULT_MODEL`, `XKB_DEFAULT_OPTIONS` | XKB names | the keyboard when `session.keyboard.*` does not say |
 
 ## Commands only fluxbox-wayland has
 
