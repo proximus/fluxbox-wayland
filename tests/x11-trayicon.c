@@ -38,7 +38,9 @@ int main(int argc, char **argv) {
     xcb_atom_t tray = atom(c, sel_name);
 
     xcb_window_t win = xcb_generate_id(c);
-    uint32_t values[] = {0xff0000, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_EXPOSURE};
+    // no button events selected, like pystray's X11 backend: the tray's
+    // clicks must come anyway (to the window's maker)
+    uint32_t values[] = {0xff0000, XCB_EVENT_MASK_EXPOSURE};
     xcb_create_window(c, XCB_COPY_FROM_PARENT, win, scr->root, 0, 0, 32, 32, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT,
                       scr->root_visual, XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, values);
 

@@ -164,8 +164,10 @@ void sendButton(Icon &ic, int button) {
         ev.event_y = kSize / 2;
         ev.state = press ? 0 : static_cast<uint16_t>(XCB_BUTTON_MASK_1 << (button - 1));
         ev.same_screen = 1;
-        xcb_send_event(X, 0, ic.window, press ? XCB_EVENT_MASK_BUTTON_PRESS : XCB_EVENT_MASK_BUTTON_RELEASE,
-                       reinterpret_cast<const char *>(&ev));
+        // no event mask: to the program that made the window, whatever it
+        // selected (pystray's X11 backend selects no button events: sent
+        // with ButtonPress as mask, the click went to nobody)
+        xcb_send_event(X, 0, ic.window, XCB_EVENT_MASK_NO_EVENT, reinterpret_cast<const char *>(&ev));
     }
     xcb_flush(X);
 }
