@@ -226,15 +226,28 @@ void Output::commitFrame() {
         adaptiveSyncRefused = true;
     }
     bool vrr = plan.enabled != has && !adaptiveSyncRefused;
+    bool wantsTearing = server.tearingClient(this) != nullptr;
+    if (!wantsTearing)
+        tearingRefused = false; // asked for again the next time
     if (!vrr && !wlr_scene_output_needs_frame(sceneOutput))
         return;
-    bool ok = false;
+    bool ok = false, tear = false;
     wlr_output_state st;
     wlr_output_state_init(&st);
     if (wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
         if (vrr)
             wlr_output_state_set_adaptive_sync_enabled(&st, plan.enabled);
+        // a tearing page flip needs a new buffer (a frame of its own)
+        tear = wantsTearing && !tearingRefused && (st.committed & WLR_OUTPUT_STATE_BUFFER);
+        st.tearing_page_flip = tear;
         ok = wlr_output_commit_state(wlr, &st);
+        if (tear && !ok) {
+            wlr_log(WLR_INFO, "%s: tearing page flips refused: the frames wait for the refresh", name().c_str());
+            tearingRefused = true;
+            tear = false;
+            st.tearing_page_flip = false;
+            ok = wlr_output_commit_state(wlr, &st);
+        }
         if (vrr && !ok) {
             wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(),
                     plan.enabled ? "on" : "off");
@@ -246,6 +259,7 @@ void Output::commitFrame() {
         }
     }
     wlr_output_state_finish(&st);
+    lastTearing = ok && tear;
     if (!ok)
         return;
     ++frames;

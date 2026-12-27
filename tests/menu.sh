@@ -124,6 +124,7 @@ Configuration/
         Always
       --
       Off now
+    Allow tearing
     Renderer/
       Running: Software
       WLR_RENDERER=pixman decides

@@ -44,6 +44,12 @@ public:
     bool adaptiveSyncRefused = false;
     void adaptiveSyncSettingChanged(); // try again, at the next frame
     uint64_t frames = 0;               // frames committed (_outputs)
+    // Tearing page flips for the client Server::tearingClient names. When
+    // the driver refuses one the frame waits for the refresh instead, and
+    // none is asked for again until no client wants it any more (wlroots
+    // logs each refused one).
+    bool tearingRefused = false;
+    bool lastTearing = false; // the last frame was a tearing page flip (_outputs)
 
 private:
     void commitFrame();

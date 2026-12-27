@@ -517,6 +517,14 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             }
         }
         menu.addSubmenu("Screen off", screenOffMenu(s));
+        // games asking for vsync off (tearing-control-v1) in fullscreen
+        auto &tearing = menu.addAction("Allow tearing", [](Server &s, CmdContext &) {
+            if (!s.config.setWayland("session.screen0.allowTearing", s.allowTearing ? "false" : "true"))
+                wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
+            s.allowTearing = !s.allowTearing;
+        });
+        tearing.selected = [&s] { return s.allowTearing; };
+        tearing.closeOnActivate = false;
         menu.addSubmenu("Renderer", rendererMenu(s));
     };
     return m;

@@ -135,7 +135,7 @@ std::string Ipc::handle(const std::string &line) {
               << "\tapp=" << (c ? c->appId() : "") << "\ttitle=" << w->title()
               << "\ticon=" << (c ? c->iconSource() : "none") << "\turgent=" << w->urgent
               << "\tflash=" << w->flashOn() << "\tprotect=" << focusProtectionName(w->focusProtection)
-              << "\ttabtitles=";
+              << "\ttearing=" << s.tearingHint(c) << "\ttabtitles=";
             for (size_t i = 0; i < w->clients.size(); ++i)
                 o << (i ? "|" : "") << w->clients[i]->displayTitle();
             o << "\n";
@@ -165,7 +165,8 @@ std::string Ipc::handle(const std::string &line) {
               << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0)
               << "\tvrrmode=" << adaptiveSyncSettingValue(s.adaptiveSyncMode(out->name()))
               << "\tvrrwant=" << (s.adaptiveSyncPlan(out).enabled ? 1 : 0)
-              << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames << "\n";
+              << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames
+              << "\ttearing=" << (out->lastTearing ? 1 : 0) << "\n";
         }
         return o.str();
     }

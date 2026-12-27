@@ -636,6 +636,7 @@ void Server::initProtocols() {
     wlr_fractional_scale_manager_v1_create(display, 1);
     wlr_xdg_output_manager_v1_create(display, outputLayout);
     wlr_alpha_modifier_v1_create(display);
+    tearingControl = wlr_tearing_control_manager_v1_create(display, 1);
     wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
 
     // Explicit synchronization (linux-drm-syncobj-v1). Needed by the NVIDIA
@@ -858,6 +859,7 @@ void Server::loadConfig() {
     std::string tfm = toLower(config.scr("tabFocusModel", "ClickToTabFocus"));
     mouseTabFocus = tfm == "sloppytabfocus" || tfm == "mousetabfocus";
     workspaceCount = std::clamp(config.scrInt("workspaces", 4), 1, 64);
+    allowTearing = config.scrBool("allowTearing", false);
     workspaceNames = config.workspaceNames();
     if (currentWorkspace >= workspaceCount)
         currentWorkspace = workspaceCount - 1;
@@ -1233,6 +1235,23 @@ bool Server::fullscreenShownOn(const Output *o) const {
         if (w->fullscreen && w->isVisible() && outputForWindow(w) == o)
             return true;
     return false;
+}
+
+std::string Server::tearingHint(const Client *c) const {
+    wlr_surface *s = c ? c->surface() : nullptr;
+    if (!s || !tearingControl)
+        return "vsync";
+    return wlr_tearing_control_manager_v1_surface_hint_from_surface(tearingControl, s) ==
+                   WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC
+               ? "async"
+               : "vsync";
+}
+
+Client *Server::tearingClient(const Output *o) const {
+    if (!allowTearing || !focused || !focused->fullscreen || !focused->isVisible() || outputForWindow(focused) != o)
+        return nullptr;
+    Client *c = focused->active();
+    return tearingHint(c) == "async" ? c : nullptr;
 }
 
 AdaptiveSyncPlan Server::adaptiveSyncPlan(const Output *o) const {

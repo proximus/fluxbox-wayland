@@ -308,6 +308,16 @@ public:
     AdaptiveSyncMode adaptiveSyncMode(const std::string &port) const;
     bool fullscreenShownOn(const Output *o) const;
     AdaptiveSyncPlan adaptiveSyncPlan(const Output *o) const;
+    // Tearing (tearing-control-v1): a game asks for its frames to be shown
+    // at once, not at the next refresh (vsync off: the lowest latency, it
+    // may tear). Allowed with session.screen0.allowTearing (init-wayland).
+    wlr_tearing_control_manager_v1 *tearingControl = nullptr;
+    bool allowTearing = false;
+    // the client whose frames may tear on a monitor now: the focused window
+    // shown fullscreen on it, its surface asking for async presentation;
+    // nullptr when none (or tearing is not allowed)
+    Client *tearingClient(const Output *o) const;
+    std::string tearingHint(const Client *c) const; // "async" or "vsync" (_windows)
     // FBWL_TEST_OUTPUT_VRR=1: outputs count as having adaptive sync on for
     // holding them steady (the tests' headless ones cannot have it)
     bool testOutputVrr = false;
