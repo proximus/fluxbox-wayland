@@ -299,10 +299,13 @@ fluxbox-wayland is the `org.kde.StatusNotifierWatcher` on the session bus
   `settings.ini`, or `session.iconTheme` in `init-wayland`) like in GTK:
   `-symbolic` icons in the toolbar's text colour, generic names as
   fallbacks; or as pixels from the application.
-* XEmbed tray icons of X11 programs are not shown: run tray programs in
-  their StatusNotifierItem mode, e.g. `nm-applet --indicator`
-  (blueman-applet, solaar, flameshot and AppIndicator programs use it on
-  their own).
+* XEmbed tray icons of X11 programs (Wine programs, old Java/Swing and
+  Tk, GTK2 builds) are there too: `fluxbox-wayland-xembed`, started with
+  XWayland, owns the X11 tray (`_NET_SYSTEM_TRAY_S0`) like KDE's
+  `xembedsniproxy`, offers each icon as a StatusNotifierItem and sends
+  clicks and the wheel back to the program (as button events: a program
+  that takes only real input events does not react). It leaves the X11
+  tray to another program that has it already; `FBWL_XEMBED=0` turns it off.
 * `fluxbox-remote-wayland _tray` lists the items.
 
 ## Slit
@@ -476,7 +479,7 @@ Put such variables in `~/.fluxbox/startup-wayland.env`, which
 
 ## Differences from X11 fluxbox
 
-Not available (yet): XEmbed tray icons (see System tray), KDE dock apps
+Not available (yet): KDE dock apps
 in the slit (`slit.acceptKdeDockapps`), WindowMaker style dock apps that
 draw in an icon window (`wmclock`, most `wm*` programs),
 vertical toolbars, rounded corners. HDR is the next milestone (wlroots 0.19 provides

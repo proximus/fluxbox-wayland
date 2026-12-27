@@ -19,6 +19,7 @@ Build-Depends:
  libgdk-pixbuf-2.0-dev,
  libxcb1-dev,
  libxcb-icccm4-dev,
+ libxcb-damage0-dev,
  libsystemd-dev,
  libglib2.0-dev,
  fonts-dejavu-core,

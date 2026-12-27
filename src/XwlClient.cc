@@ -6,6 +6,8 @@
 #include "Slit.hh"
 #include "Window.hh"
 
+#include <cstring>
+
 namespace fbwl {
 
 // FBWL_TRACE_X11=1 logs what X11 clients request and what we answer, to
@@ -122,6 +124,10 @@ public:
 private:
     void onMap() {
         if (m_tree)
+            return;
+        // the X11 tray's icon containers (fluxbox-wayland-xembed): their
+        // pictures go to the tray, the windows are not shown
+        if (m_xs->instance && !strcmp(m_xs->instance, "fbwl-xembed"))
             return;
         m_tree = wlr_scene_tree_create(m_server.unmanagedTree);
         m_tree->node.data = &m_tag;

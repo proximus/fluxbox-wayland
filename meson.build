@@ -13,6 +13,7 @@ add_project_arguments([
     '-DWLR_USE_UNSTABLE',
     '-DFBWL_VERSION="@0@"'.format(meson.project_version()),
     '-DFBWL_DATADIR="@0@"'.format(get_option('prefix') / get_option('datadir') / 'fluxbox-wayland'),
+    '-DFBWL_LIBEXECDIR="@0@"'.format(get_option('prefix') / get_option('libexecdir') / 'fluxbox-wayland'),
     '-Wno-unused-parameter',
     '-Wno-missing-field-initializers',
   ], language: ['c', 'cpp'])
@@ -125,6 +126,12 @@ executable('fluxbox-wayland', srcs,
 )
 
 executable('fluxbox-remote-wayland', 'src/remote/fluxbox-remote.cc', install: true)
+# the X11 tray (XEmbed) -> StatusNotifierItem bridge, started by the compositor
+xcb_damage = dependency('xcb-damage')
+executable('fluxbox-wayland-xembed', 'src/fluxbox-wayland-xembed.cc',
+  dependencies: [xcb, xcb_damage, libsystemd],
+  install: true, install_dir: get_option('libexecdir') / 'fluxbox-wayland',
+)
 
 install_data('data/fluxbox-wayland.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
 install_data('data/startfluxbox-wayland', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')

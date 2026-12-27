@@ -222,6 +222,10 @@ Server::~Server() {
         wl_event_source_remove(m_tooltipIdle);
     tooltip.reset();    // its timer and scene node
     m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
+    reapXembed(true); // the X11 tray helper: its icons back to the root window
+    if (m_xembedTimer)
+        wl_event_source_remove(m_xembedTimer);
+    m_xembedTimer = nullptr;
     m_heldBuffers.clear(); // their listeners on buffers
     m_heldDone.clear();
     if (m_heldIdle)
@@ -810,6 +814,7 @@ void Server::initXwayland() {
     }, this);
     m_xwlReady.connect(&xwayland->events.ready, [this](void *) {
         wlr_log(WLR_INFO, "XWayland ready: its window manager is connected");
+        startXembed(); // X11 programs' tray icons into the tray
         wlr_xwayland_set_seat(xwayland, seat);
         initX11Icons();
         loadXresources();
@@ -931,6 +936,70 @@ std::string fileStamp(const std::string &path) {
            std::to_string(st.st_size);
 }
 } // namespace
+
+// The X11 tray (XEmbed icons of Wine, old Java, Tk, GTK2 programs) as
+// StatusNotifierItems in our tray: fluxbox-wayland-xembed, next to us (a
+// build directory) or where the package puts it. Not without a tray, nor
+// with FBWL_XEMBED=0; it leaves the X11 tray to another program that has it.
+void Server::startXembed() {
+    if (!tray || m_xembedPid > 0)
+        return;
+    if (const char *e = getenv("FBWL_XEMBED"); e && !strcmp(e, "0"))
+        return;
+    std::string path;
+    char self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (n > 0) {
+        self[n] = 0;
+        std::string p = dirName(self) + "/fluxbox-wayland-xembed";
+        if (access(p.c_str(), X_OK) == 0)
+            path = p;
+    }
+    if (path.empty() && access(FBWL_LIBEXECDIR "/fluxbox-wayland-xembed", X_OK) == 0)
+        path = FBWL_LIBEXECDIR "/fluxbox-wayland-xembed";
+    if (path.empty()) {
+        wlr_log(WLR_INFO, "fluxbox-wayland-xembed not found: no tray icons of X11 programs");
+        return;
+    }
+    pid_t pid = fork();
+    if (pid < 0)
+        return;
+    if (pid == 0) {
+        sigset_t set;
+        sigemptyset(&set);
+        sigprocmask(SIG_SETMASK, &set, nullptr);
+        for (int sig : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGCHLD})
+            signal(sig, SIG_DFL);
+        execl(path.c_str(), "fluxbox-wayland-xembed", static_cast<char *>(nullptr));
+        _exit(127);
+    }
+    m_xembedPid = pid;
+    wlr_log(WLR_INFO, "started %s (pid %d)", path.c_str(), pid);
+    // it ends by itself when another program has the X11 tray: reaped then
+    if (!m_xembedTimer)
+        m_xembedTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+            auto *s = static_cast<Server *>(d);
+            s->reapXembed(false);
+            if (s->m_xembedPid > 0)
+                wl_event_source_timer_update(s->m_xembedTimer, 5000);
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_xembedTimer, 5000);
+}
+
+void Server::reapXembed(bool wait) {
+    if (m_xembedPid <= 0)
+        return;
+    if (wait)
+        kill(m_xembedPid, SIGTERM);
+    int status = 0;
+    pid_t r = waitpid(m_xembedPid, &status, wait ? 0 : WNOHANG);
+    if (r == m_xembedPid) {
+        if (!wait)
+            wlr_log(WLR_INFO, "fluxbox-wayland-xembed ended (status %d)", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        m_xembedPid = 0;
+    }
+}
 
 void Server::rebuildMenus() {
     hideMenus();

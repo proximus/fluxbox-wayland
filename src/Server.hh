@@ -174,6 +174,11 @@ public:
     bool lockShownOnAllOutputs() const;   // every monitor shows the lock screen
     int lockStarts = 0;                   // how often the lock command was started
     std::unique_ptr<Tray> tray;             // the system tray (toolbar systemtray tool)
+    // fluxbox-wayland-xembed: X11 programs' tray icons (XEmbed) into the tray
+    pid_t m_xembedPid = 0;
+    wl_event_source *m_xembedTimer = nullptr;
+    void startXembed();
+    void reapXembed(bool wait);
     std::unique_ptr<Menu> trayMenu;         // the open menu of a tray item
     void showTrayMenu(std::unique_ptr<Menu> m, int x, int y);
 
