@@ -581,7 +581,7 @@ bool Server::init(const Options &o) {
     m_clockTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
         auto *s = static_cast<Server *>(d);
         if (s->toolbar)
-            s->toolbar->updateClock();
+            s->toolbar->updateEachSecond();
         wl_event_source_timer_update(s->m_clockTimer, 1000 - static_cast<int>(s->nowMsec() % 1000));
         return 0;
     }, this);

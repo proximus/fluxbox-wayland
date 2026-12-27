@@ -23,7 +23,8 @@ public:
 
     void reconfigure();          // config/theme change
     void update();               // re-render contents
-    void updateClock();          // called every second
+    void updateEachSecond();     // the clock and fps tools, called on every whole second
+    std::string fpsText() const; // the fps tool's text ("" without one)
     void arrange();              // position on its output, reserve space
     void toggleVisible();
     void toggleAbove();
@@ -66,7 +67,7 @@ public:
 
 private:
     enum class ToolType { PrevWorkspace, WorkspaceName, NextWorkspace, Iconbar, SystemTray,
-                          PrevWindow, NextWindow, Clock, KeyboardLayout, Button };
+                          PrevWindow, NextWindow, Clock, KeyboardLayout, Fps, Button };
     struct Tool {
         ToolType type;
         std::string name; // for custom buttons
@@ -126,6 +127,12 @@ private:
     std::string m_iconifiedPre = "( ", m_iconifiedPost = " )"; // iconbar.iconifiedPattern around %t
     std::vector<std::string> m_pinLeft, m_pinRight;            // systray.pinLeft/pinRight, lower case
     std::string m_lastClock;
+    // the fps tool: the frames its monitor committed per second, counted on
+    // every whole second
+    int m_fps = 0;
+    uint64_t m_fpsFrames = 0;
+    uint32_t m_fpsAtMs = 0;
+    std::string m_lastFps;
     wl_event_source *m_hideTimer = nullptr;
     // dimming: a black rectangle over it, its alpha faded
     wlr_scene_rect *m_dimRect = nullptr;

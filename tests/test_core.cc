@@ -1280,6 +1280,13 @@ static void testToolbarSettings() {
     CHECK_EQ(iconbarWithOption("{static groups} (workspace)", "static", false), std::string("{groups} (workspace)"));
     CHECK_EQ(iconbarWithOption("{static} (workspace)", "static", false), std::string("(workspace)"));
     CHECK_EQ(iconbarWithOption("{static groups}", "groups", false), std::string("{static}"));
+    // the fps tool's text: %d the number, %% a %, nothing else read
+    CHECK_EQ(formatFps("%d fps", 240), std::string("240 fps"));
+    CHECK_EQ(formatFps("%d Hz", 48), std::string("48 Hz"));
+    CHECK_EQ(formatFps("%d%%", 7), std::string("7%"));
+    CHECK_EQ(formatFps("%s %n %x", 1), std::string("%s %n %x"));
+    CHECK_EQ(formatFps("fps", 5), std::string("fps"));
+    CHECK_EQ(formatFps("%d/%d", 3), std::string("3/3"));
 }
 
 static void testLayoutNames() {

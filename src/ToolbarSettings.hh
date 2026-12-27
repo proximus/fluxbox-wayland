@@ -26,4 +26,8 @@ std::string iconbarWithPattern(const std::string &mode, const std::string &patte
 // the mode with an option on or off, the pattern kept
 std::string iconbarWithOption(const std::string &mode, const std::string &option, bool on);
 
+// The fps tool's text (toolbar.fpsFormat): each %d the number, %% a %,
+// the rest as it is (not a printf format: any text is safe).
+std::string formatFps(const std::string &fmt, int fps);
+
 } // namespace fbwl

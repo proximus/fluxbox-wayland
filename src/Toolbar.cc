@@ -7,6 +7,7 @@
 #include "IdlePolicy.hh"
 #include "Image.hh"
 #include "Output.hh"
+#include "ToolbarSettings.hh"
 #include "StringUtil.hh"
 #include "Window.hh"
 
@@ -130,6 +131,8 @@ void Toolbar::reconfigure() {
             tool.type = ToolType::Clock;
         else if (n == "keyboardlayout")
             tool.type = ToolType::KeyboardLayout; // fluxbox-wayland
+        else if (n == "fps")
+            tool.type = ToolType::Fps; // fluxbox-wayland
         else
             continue; // button.* tools and spacers are not supported yet
         m_tools.push_back(tool);
@@ -367,6 +370,12 @@ void Toolbar::layoutTools() {
         if (c >= '0' && c <= '9')
             c = '0';
     int clock_w = t.clockText.font.textWidth(sample) + 2 * (bev + 4);
+    // the fps tool: room for three digits
+    std::string fpsSample = formatFps(m_server.config.scr("toolbar.fpsFormat", "%d fps"), 888);
+    for (auto &c : fpsSample)
+        if (c >= '0' && c <= '9')
+            c = '0';
+    int fps_w = t.clockText.font.textWidth(fpsSample) + 2 * (bev + 4);
     for (Tool &tool : m_tools) {
         switch (tool.type) {
         case ToolType::PrevWorkspace:
@@ -380,6 +389,9 @@ void Toolbar::layoutTools() {
             break;
         case ToolType::Clock:
             tool.w = clock_w;
+            break;
+        case ToolType::Fps:
+            tool.w = fps_w;
             break;
         case ToolType::KeyboardLayout: {
             // a button: a keyboard symbol and the widest name (in
@@ -511,6 +523,15 @@ void Toolbar::render() {
             case ToolType::Clock: {
                 std::string text = clockText();
                 m_lastClock = text;
+                t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
+                t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
+                                           t.clockText.color, bev + 2);
+                break;
+            }
+            case ToolType::Fps: {
+                // drawn like the clock (styles have no fps tool)
+                std::string text = fpsText();
+                m_lastFps = text;
                 t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
                 t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
                                            t.clockText.color, bev + 2);
@@ -683,13 +704,31 @@ void Toolbar::update() {
     m_server.refreshTooltipSoon(); // buttons came, went or changed under the pointer
 }
 
-void Toolbar::updateClock() {
+std::string Toolbar::fpsText() const {
+    for (const Tool &t : m_tools)
+        if (t.type == ToolType::Fps)
+            return formatFps(m_server.config.scr("toolbar.fpsFormat", "%d fps"), m_fps);
+    return {};
+}
+
+void Toolbar::updateEachSecond() {
     if (!m_visible || !m_output)
         return;
-    bool has_clock = false;
-    for (auto &t : m_tools)
+    bool has_clock = false, has_fps = false;
+    for (auto &t : m_tools) {
         has_clock |= t.type == ToolType::Clock;
-    if (has_clock && clockText() != m_lastClock)
+        has_fps |= t.type == ToolType::Fps;
+    }
+    if (has_fps) {
+        // the frames since the last count, per second of time between
+        uint32_t now = m_server.nowMsec();
+        uint64_t frames = m_output->frames;
+        if (m_fpsAtMs && now > m_fpsAtMs && frames >= m_fpsFrames)
+            m_fps = static_cast<int>((frames - m_fpsFrames) * 1000 / (now - m_fpsAtMs));
+        m_fpsFrames = frames;
+        m_fpsAtMs = now;
+    }
+    if ((has_clock && clockText() != m_lastClock) || (has_fps && fpsText() != m_lastFps))
         render();
 }
 

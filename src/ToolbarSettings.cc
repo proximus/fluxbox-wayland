@@ -152,4 +152,20 @@ std::string iconbarWithOption(const std::string &mode, const std::string &option
     return joinMode(words, rest);
 }
 
+std::string formatFps(const std::string &fmt, int fps) {
+    std::string out;
+    for (size_t i = 0; i < fmt.size(); ++i) {
+        if (fmt[i] == '%' && i + 1 < fmt.size() && fmt[i + 1] == 'd') {
+            out += std::to_string(fps);
+            ++i;
+        } else if (fmt[i] == '%' && i + 1 < fmt.size() && fmt[i + 1] == '%') {
+            out += '%';
+            ++i;
+        } else {
+            out += fmt[i];
+        }
+    }
+    return out;
+}
+
 } // namespace fbwl
