@@ -1400,10 +1400,14 @@ static void testAdaptiveSync() {
     for (M m : {M::Off, M::On, M::Fullscreen})
         CHECK(parseAdaptiveSyncMode(adaptiveSyncSettingValue(m)) == m);
     CHECK_EQ(std::string(adaptiveSyncSettingValue(M::On)), std::string("true"));
-    CHECK(!adaptiveSyncWanted(M::Off, true));
-    CHECK(adaptiveSyncWanted(M::On, false));
-    CHECK(!adaptiveSyncWanted(M::Fullscreen, false));
-    CHECK(adaptiveSyncWanted(M::Fullscreen, true));
+    using P = AdaptiveSyncPlan;
+    CHECK(adaptiveSyncPlan(M::Off, false) == (P{false, false}));
+    CHECK(adaptiveSyncPlan(M::Off, true) == (P{false, false}));
+    CHECK(adaptiveSyncPlan(M::On, false) == (P{true, false}));
+    CHECK(adaptiveSyncPlan(M::On, true) == (P{true, false}));
+    // fullscreen: on all the time (no switching), steady on the desktop
+    CHECK(adaptiveSyncPlan(M::Fullscreen, false) == (P{true, true}));
+    CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
 }
 
 static void testTrace() {

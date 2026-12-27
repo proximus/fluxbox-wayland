@@ -164,7 +164,8 @@ std::string Ipc::handle(const std::string &line) {
               << "\ttransform=" << transformName(out->wlr->transform) << "\tvrr="
               << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0)
               << "\tvrrmode=" << adaptiveSyncSettingValue(s.adaptiveSyncMode(out->name()))
-              << "\tvrrwant=" << (s.adaptiveSyncWanted(out) ? 1 : 0) << "\n";
+              << "\tvrrwant=" << (s.adaptiveSyncPlan(out).enabled ? 1 : 0)
+              << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames << "\n";
         }
         return o.str();
     }

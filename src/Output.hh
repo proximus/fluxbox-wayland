@@ -36,12 +36,14 @@ public:
     bool applyMode(const ModeInfo &m); // tested, then committed
     std::string name() const { return wlr->name ? wlr->name : ""; }
 
-    // Adaptive sync (VRR) is switched in the frame commits, when what the
-    // monitor's setting and what it shows want (Server::adaptiveSyncWanted)
-    // differs from what it has. When the driver refuses, it is not tried
-    // again until the setting changes.
+    // Adaptive sync (VRR) as the monitor's setting and what it shows want
+    // it (Server::adaptiveSyncPlan): switched in a frame commit when that
+    // differs from what it has (when the driver refuses, not tried again
+    // until the setting changes); held steady at the highest rate by
+    // asking for the next frame after each one.
     bool adaptiveSyncRefused = false;
     void adaptiveSyncSettingChanged(); // try again, at the next frame
+    uint64_t frames = 0;               // frames committed (_outputs)
 
 private:
     void commitFrame();

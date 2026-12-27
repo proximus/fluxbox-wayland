@@ -304,10 +304,13 @@ public:
     void setOutputScaleSetting(const std::string &port, const std::string &value);
     // adaptive sync (VRR): a monitor's setting (AdaptiveSync.hh; unknown
     // values count as the default), whether a visible fullscreen window is
-    // on it, and so whether it should have it now
+    // on it, and so what it should do now
     AdaptiveSyncMode adaptiveSyncMode(const std::string &port) const;
     bool fullscreenShownOn(const Output *o) const;
-    bool adaptiveSyncWanted(const Output *o) const;
+    AdaptiveSyncPlan adaptiveSyncPlan(const Output *o) const;
+    // FBWL_TEST_OUTPUT_VRR=1: outputs count as having adaptive sync on for
+    // holding them steady (the tests' headless ones cannot have it)
+    bool testOutputVrr = false;
     // the Adaptive sync menu: into the monitor's own setting
     void setAdaptiveSyncSetting(const std::string &port, AdaptiveSyncMode m);
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland

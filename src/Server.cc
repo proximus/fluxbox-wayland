@@ -432,6 +432,8 @@ bool Server::init(const Options &o) {
     // callback it asks for would never come: schedule a frame, the output
     // frame handler then calls back such surfaces of visible windows.
     m_sync = std::make_unique<SyncRelease>(*this);
+    if (const char *t = getenv("FBWL_TEST_OUTPUT_VRR"); t && *t == '1')
+        testOutputVrr = true;
     m_newSurface.connect(&compositor->events.new_surface, [this](void *d) {
         struct Watch {
             Server *server;
@@ -1233,9 +1235,9 @@ bool Server::fullscreenShownOn(const Output *o) const {
     return false;
 }
 
-bool Server::adaptiveSyncWanted(const Output *o) const {
+AdaptiveSyncPlan Server::adaptiveSyncPlan(const Output *o) const {
     AdaptiveSyncMode m = adaptiveSyncMode(o->name());
-    return fbwl::adaptiveSyncWanted(m, m == AdaptiveSyncMode::Fullscreen && fullscreenShownOn(o));
+    return fbwl::adaptiveSyncPlan(m, m == AdaptiveSyncMode::Fullscreen && fullscreenShownOn(o));
 }
 
 void Server::setAdaptiveSyncSetting(const std::string &port, AdaptiveSyncMode m) {
@@ -1263,10 +1265,10 @@ void Server::saveOutputState(Output *o) {
     wlr_output_layout_get_box(outputLayout, o->wlr, &box);
     put("position", std::to_string(box.x) + "," + std::to_string(box.y));
     put("transform", transformName(o->wlr->transform));
-    // adaptive sync only when wlr-randr changed it (the setting may be
-    // fullscreen: then it is on or off as the monitor shows)
+    // adaptive sync only when wlr-randr changed it (it stays on with the
+    // setting fullscreen: writing true would lose the steady desktop)
     bool vrr = o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-    if (vrr != adaptiveSyncWanted(o)) {
+    if (vrr != adaptiveSyncPlan(o).enabled) {
         put("adaptiveSync", vrr ? "true" : "false");
         o->adaptiveSyncSettingChanged();
     }

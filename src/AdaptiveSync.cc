@@ -26,8 +26,13 @@ const char *adaptiveSyncSettingValue(AdaptiveSyncMode m) {
     return "fullscreen";
 }
 
-bool adaptiveSyncWanted(AdaptiveSyncMode m, bool fullscreenShown) {
-    return m == AdaptiveSyncMode::On || (m == AdaptiveSyncMode::Fullscreen && fullscreenShown);
+AdaptiveSyncPlan adaptiveSyncPlan(AdaptiveSyncMode m, bool fullscreenShown) {
+    switch (m) {
+    case AdaptiveSyncMode::Off: return {false, false};
+    case AdaptiveSyncMode::On: return {true, false};
+    case AdaptiveSyncMode::Fullscreen: return {true, !fullscreenShown};
+    }
+    return {};
 }
 
 } // namespace fbwl

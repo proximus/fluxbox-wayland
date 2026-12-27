@@ -210,35 +210,49 @@ void Output::updateBox() {
     }
 }
 
-// like wlr_scene_output_commit, with the adaptive sync change in the same
+// Like wlr_scene_output_commit, with the adaptive sync change in the same
 // commit (a separate one could fail on DRM while the frame's page flip is
-// pending)
+// pending). Held steady, the next frame is asked for once this one is
+// committed: wlroots calls back after its page flip, so the monitor gets a
+// frame at every refresh, at its highest rate even with VRR on. Nothing
+// changed, the scene renders nothing (its damage since the buffer was
+// last used is empty). Only after a committed frame: a failed one has no
+// page flip to wait for and would be asked for again at once.
 void Output::commitFrame() {
-    bool want = server.adaptiveSyncWanted(this);
+    AdaptiveSyncPlan plan = server.adaptiveSyncPlan(this);
     bool has = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-    if (want && !has && !wlr->adaptive_sync_supported && !adaptiveSyncRefused) {
+    if (plan.enabled && !has && !wlr->adaptive_sync_supported && !adaptiveSyncRefused) {
         wlr_log(WLR_INFO, "%s: no adaptive sync (the monitor or the graphics card cannot)", name().c_str());
         adaptiveSyncRefused = true;
     }
-    bool vrr = want != has && !adaptiveSyncRefused;
+    bool vrr = plan.enabled != has && !adaptiveSyncRefused;
     if (!vrr && !wlr_scene_output_needs_frame(sceneOutput))
         return;
+    bool ok = false;
     wlr_output_state st;
     wlr_output_state_init(&st);
     if (wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
         if (vrr)
-            wlr_output_state_set_adaptive_sync_enabled(&st, want);
-        bool ok = wlr_output_commit_state(wlr, &st);
+            wlr_output_state_set_adaptive_sync_enabled(&st, plan.enabled);
+        ok = wlr_output_commit_state(wlr, &st);
         if (vrr && !ok) {
-            wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(), want ? "on" : "off");
+            wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(),
+                    plan.enabled ? "on" : "off");
             adaptiveSyncRefused = true;
             st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
-            wlr_output_commit_state(wlr, &st);
+            ok = wlr_output_commit_state(wlr, &st);
         } else if (vrr) {
-            wlr_log(WLR_INFO, "%s: adaptive sync %s", name().c_str(), want ? "on" : "off");
+            wlr_log(WLR_INFO, "%s: adaptive sync %s", name().c_str(), plan.enabled ? "on" : "off");
         }
     }
     wlr_output_state_finish(&st);
+    if (!ok)
+        return;
+    ++frames;
+    // without adaptive sync the rate is fixed anyway
+    bool vrrOn = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED || server.testOutputVrr;
+    if (plan.steady && vrrOn && wlr->enabled)
+        wlr_output_schedule_frame(wlr);
 }
 
 void Output::adaptiveSyncSettingChanged() {
