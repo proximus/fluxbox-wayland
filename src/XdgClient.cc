@@ -174,11 +174,16 @@ public:
     }
     int width() const override { return m_top->base->geometry.width; }
     int height() const override { return m_top->base->geometry.height; }
+    // The window should be w x h: the client is told when that is not what
+    // it was told last (m_top->scheduled, the size of the configure being
+    // prepared or of the last one sent). Whether it answered yet does not
+    // matter: told again it would only get the same configure again (mpv
+    // busy drawing got one every few milliseconds), and a size of its own
+    // it chose instead is its answer.
     void configure(int, int, int w, int h) override {
         if (!m_top->base->initialized)
             return;
-        if (m_top->scheduled.width == w && m_top->scheduled.height == h &&
-            m_top->current.width == w && m_top->current.height == h)
+        if (m_top->scheduled.width == w && m_top->scheduled.height == h)
             return;
         wlr_xdg_toplevel_set_size(m_top, w, h);
     }

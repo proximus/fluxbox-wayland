@@ -89,6 +89,8 @@ endforeach
 executable('activate-client', 'activate-client.c', activate_protos, xdg_client_protos, dependencies: [wayland_c])
 # drag and drop within a window with the icon under the pointer, for tests/dnd.sh
 executable('dnd-client', 'dnd-client.c', xdg_client_protos, dependencies: [wayland_c])
+# a window that answers configures late (a busy video player), for tests/configure.sh
+executable('slow-client', 'slow-client.c', xdg_client_protos, dependencies: [wayland_c])
 # an X11 window with a _NET_WM_ICON for tests/icons.sh
 executable('x11-icon', 'x11-icon.c', dependencies: [xcb])
 executable('x11-trayicon', 'x11-trayicon.c', dependencies: [xcb])
