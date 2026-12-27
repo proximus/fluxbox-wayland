@@ -463,8 +463,10 @@ public:
             }
             if (sh->flags & (XCB_ICCCM_SIZE_HINT_US_POSITION | XCB_ICCCM_SIZE_HINT_P_POSITION)) {
                 h.hasPosition = true;
-                h.x = fromX(m_xs->x, sc);
-                h.y = fromX(m_xs->y, sc);
+                // where it was when mapped: the new frame configures the
+                // window to its own corner before the placement asks
+                h.x = fromX(m_mapX, sc);
+                h.y = fromX(m_mapY, sc);
             }
         }
         return h;
@@ -516,8 +518,8 @@ private:
             // after the scene's commit handler, which sets the buffer size
             m_shownSize.connect(&m_xs->surface->events.commit, [this](void *) { updateShownSize(); });
         }
-        m_lastX = m_xs->x;
-        m_lastY = m_xs->y;
+        m_lastX = m_mapX = m_xs->x;
+        m_lastY = m_mapY = m_xs->y;
         m_lastW = m_xs->width;
         m_lastH = m_xs->height;
         XTRACE(m_xs, "map %d,%d %dx%d fullscreen=%d maximized=%d,%d decorations=0x%x", m_xs->x, m_xs->y,
@@ -584,6 +586,7 @@ private:
     uint32_t m_windowId; // its key in Server::x11Clients
     wlr_scene_surface *m_surfaceNode = nullptr;
     int m_lastX = 0, m_lastY = 0, m_lastW = -1, m_lastH = -1;
+    int m_mapX = 0, m_mapY = 0; // the position asked for when mapped
     bool m_resizing = false, m_inFlight = false, m_pending = false, m_forceSend = false;
     int m_pendX = 0, m_pendY = 0, m_pendW = 0, m_pendH = 0;
     wl_event_source *m_paceTimer = nullptr;
