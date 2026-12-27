@@ -97,7 +97,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         if (!sceneOutput)
             return;
         server.applyPendingResize();
-        wlr_scene_output_commit(sceneOutput, nullptr);
+        commitFrame();
         timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         wlr_scene_output_send_frame_done(sceneOutput, &now);
@@ -208,6 +208,42 @@ void Output::updateBox() {
         wlr_scene_node_set_position(&lockBlank->node, box.x, box.y);
         wlr_scene_rect_set_size(lockBlank, box.width, box.height);
     }
+}
+
+// like wlr_scene_output_commit, with the adaptive sync change in the same
+// commit (a separate one could fail on DRM while the frame's page flip is
+// pending)
+void Output::commitFrame() {
+    bool want = server.adaptiveSyncWanted(this);
+    bool has = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    if (want && !has && !wlr->adaptive_sync_supported && !adaptiveSyncRefused) {
+        wlr_log(WLR_INFO, "%s: no adaptive sync (the monitor or the graphics card cannot)", name().c_str());
+        adaptiveSyncRefused = true;
+    }
+    bool vrr = want != has && !adaptiveSyncRefused;
+    if (!vrr && !wlr_scene_output_needs_frame(sceneOutput))
+        return;
+    wlr_output_state st;
+    wlr_output_state_init(&st);
+    if (wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
+        if (vrr)
+            wlr_output_state_set_adaptive_sync_enabled(&st, want);
+        bool ok = wlr_output_commit_state(wlr, &st);
+        if (vrr && !ok) {
+            wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(), want ? "on" : "off");
+            adaptiveSyncRefused = true;
+            st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+            wlr_output_commit_state(wlr, &st);
+        } else if (vrr) {
+            wlr_log(WLR_INFO, "%s: adaptive sync %s", name().c_str(), want ? "on" : "off");
+        }
+    }
+    wlr_output_state_finish(&st);
+}
+
+void Output::adaptiveSyncSettingChanged() {
+    adaptiveSyncRefused = false;
+    wlr_output_schedule_frame(wlr);
 }
 
 } // namespace fbwl

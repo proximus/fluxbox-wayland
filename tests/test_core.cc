@@ -1,5 +1,6 @@
 // test_core.cc - unit tests for the parsers and the theme code.
 // Part of fluxbox-wayland. MIT license, see COPYING.
+#include "AdaptiveSync.hh"
 #include "AppsEdit.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
@@ -1383,6 +1384,28 @@ static void testAppsEdit() {
     CHECK_EQ(appsEscapePattern("a(b)c"), std::string("a\\(b.c"));
 }
 
+static void testAdaptiveSync() {
+    using M = AdaptiveSyncMode;
+    CHECK(parseAdaptiveSyncMode("") == M::Fullscreen); // the default
+    CHECK(parseAdaptiveSyncMode("fullscreen") == M::Fullscreen);
+    CHECK(parseAdaptiveSyncMode(" FullScreen ") == M::Fullscreen);
+    CHECK(parseAdaptiveSyncMode("true") == M::On);
+    CHECK(parseAdaptiveSyncMode("on") == M::On);
+    CHECK(parseAdaptiveSyncMode("1") == M::On);
+    CHECK(parseAdaptiveSyncMode("false") == M::Off);
+    CHECK(parseAdaptiveSyncMode("Off") == M::Off);
+    CHECK(parseAdaptiveSyncMode("no") == M::Off);
+    CHECK(!parseAdaptiveSyncMode("sometimes"));
+    // what the menu writes reads back as the same
+    for (M m : {M::Off, M::On, M::Fullscreen})
+        CHECK(parseAdaptiveSyncMode(adaptiveSyncSettingValue(m)) == m);
+    CHECK_EQ(std::string(adaptiveSyncSettingValue(M::On)), std::string("true"));
+    CHECK(!adaptiveSyncWanted(M::Off, true));
+    CHECK(adaptiveSyncWanted(M::On, false));
+    CHECK(!adaptiveSyncWanted(M::Fullscreen, false));
+    CHECK(adaptiveSyncWanted(M::Fullscreen, true));
+}
+
 static void testTrace() {
     const unsigned x11 = unsigned(TraceCategory::X11), xdg = unsigned(TraceCategory::Xdg),
                    grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync);
@@ -1536,6 +1559,7 @@ int main() {
     testLayoutNames();
     testAppsEdit();
     testTrace();
+    testAdaptiveSync();
     testReleaseLedger();
     testToolbarDim();
     testSlitLayout();

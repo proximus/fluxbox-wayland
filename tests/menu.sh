@@ -103,6 +103,10 @@ Configuration/
       200%
       250%
       300%
+    Adaptive sync/
+      Off
+      On
+      Fullscreen only
     Screen off/
       After 5 minutes
       After 10 minutes

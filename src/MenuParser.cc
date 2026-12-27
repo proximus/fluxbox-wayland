@@ -289,6 +289,28 @@ std::unique_ptr<Menu> scaleMenu(Server &s, const std::string &title, const std::
     return m;
 }
 
+// Wayland only: a monitor's adaptive sync (VRR), saved in init-wayland as
+// session.screen0.output.<name>.adaptiveSync; applied at once.
+std::unique_ptr<Menu> adaptiveSyncMenu(Server &s, const std::string &output) {
+    auto m = std::make_unique<Menu>(s, "Adaptive sync");
+    m->populate = [output](Menu &menu) {
+        Server &s = menu.server;
+        const std::pair<const char *, AdaptiveSyncMode> choices[] = {
+            {"Off", AdaptiveSyncMode::Off},
+            {"On", AdaptiveSyncMode::On},
+            {"Fullscreen only", AdaptiveSyncMode::Fullscreen},
+        };
+        for (const auto &[label, mode] : choices) {
+            auto &it = menu.addAction(label, [output, mode](Server &s, CmdContext &) {
+                s.setAdaptiveSyncSetting(output, mode);
+            });
+            it.selected = [&s, output, mode] { return s.adaptiveSyncMode(output) == mode; };
+            it.closeOnActivate = false;
+        }
+    };
+    return m;
+}
+
 // Wayland only: the renderer, saved in init-wayland as session.renderer.
 // It cannot be changed in a running session: it applies at the next login
 // (or Restart, which closes the windows).
@@ -482,6 +504,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             menu.addSubmenu("Resolution", resolutionMenu(s, name));
             menu.addSubmenu("Refresh rate", refreshMenu(s, name));
             menu.addSubmenu("Scale", scaleMenu(s, "Scale", name));
+            menu.addSubmenu("Adaptive sync", adaptiveSyncMenu(s, name));
         } else {
             // a submenu each, its scale too
             for (Output *o : s.outputs) {
@@ -489,6 +512,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
                 sub->addSubmenu("Resolution", resolutionMenu(s, o->name()));
                 sub->addSubmenu("Refresh rate", refreshMenu(s, o->name()));
                 sub->addSubmenu("Scale", scaleMenu(s, "Scale", o->name()));
+                sub->addSubmenu("Adaptive sync", adaptiveSyncMenu(s, o->name()));
                 menu.addSubmenu(o->name(), std::move(sub));
             }
         }

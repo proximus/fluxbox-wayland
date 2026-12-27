@@ -104,6 +104,7 @@ core_srcs = files(
   'src/ToolbarSettings.cc',
   'src/AppsEdit.cc',
   'src/Trace.cc',
+  'src/AdaptiveSync.cc',
   'src/ReleaseLedger.cc',
 )
 

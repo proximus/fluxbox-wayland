@@ -162,7 +162,9 @@ std::string Ipc::handle(const std::string &line) {
               << u.width << "x" << u.height << "\tpower=" << (out->wlr->enabled ? "on" : "off")
               << "\tmonitor=" << Server::outputId(out->wlr)
               << "\ttransform=" << transformName(out->wlr->transform) << "\tvrr="
-              << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0) << "\n";
+              << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0)
+              << "\tvrrmode=" << adaptiveSyncSettingValue(s.adaptiveSyncMode(out->name()))
+              << "\tvrrwant=" << (s.adaptiveSyncWanted(out) ? 1 : 0) << "\n";
         }
         return o.str();
     }

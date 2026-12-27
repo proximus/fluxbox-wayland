@@ -1176,8 +1176,14 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
                 wlr_log(WLR_ERROR, "%s: mode %s not usable", name.c_str(), m.c_str());
         }
     }
-    // transform and adaptive sync: tested, adaptive sync left out when the
-    // monitor cannot (wlroots: not all can)
+    // adaptive sync: switched in the monitor's next frame (Output::commitFrame)
+    if (changed("adaptiveSync")) {
+        std::string v = trim(outputSetting(name, "adaptiveSync"));
+        if (!parseAdaptiveSyncMode(v))
+            wlr_log(WLR_ERROR, "%s: adaptiveSync %s: false, true or fullscreen", name.c_str(), v.c_str());
+        o->adaptiveSyncSettingChanged();
+    }
+    // the transform: tested
     wlr_output_state st;
     wlr_output_state_init(&st);
     bool any = false;
@@ -1188,16 +1194,6 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
     if (changed("transform") && static_cast<int>(o->wlr->transform) != t) {
         wlr_output_state_set_transform(&st, static_cast<wl_output_transform>(t));
         any = true;
-    }
-    bool vrr = toBool(outputSetting(name, "adaptiveSync"), false);
-    bool vrrNow = o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-    if (changed("adaptiveSync") && vrr != vrrNow) {
-        wlr_output_state_set_adaptive_sync_enabled(&st, vrr);
-        any = true;
-        if (!wlr_output_test_state(o->wlr, &st)) {
-            wlr_log(WLR_ERROR, "%s: adaptive sync not possible here", name.c_str());
-            st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
-        }
     }
     if (any && !wlr_output_commit_state(o->wlr, &st))
         wlr_log(WLR_ERROR, "%s: could not set transform %s", name.c_str(), transformName(t).c_str());
@@ -1226,6 +1222,31 @@ void Server::setOutputScaleSetting(const std::string &port, const std::string &v
     applyScales();
 }
 
+AdaptiveSyncMode Server::adaptiveSyncMode(const std::string &port) const {
+    return parseAdaptiveSyncMode(outputSetting(port, "adaptiveSync")).value_or(AdaptiveSyncMode::Fullscreen);
+}
+
+bool Server::fullscreenShownOn(const Output *o) const {
+    for (Window *w : windows)
+        if (w->fullscreen && w->isVisible() && outputForWindow(w) == o)
+            return true;
+    return false;
+}
+
+bool Server::adaptiveSyncWanted(const Output *o) const {
+    AdaptiveSyncMode m = adaptiveSyncMode(o->name());
+    return fbwl::adaptiveSyncWanted(m, m == AdaptiveSyncMode::Fullscreen && fullscreenShownOn(o));
+}
+
+void Server::setAdaptiveSyncSetting(const std::string &port, AdaptiveSyncMode m) {
+    std::string key = "session.screen0.output." + outputKeyName(port) + ".adaptiveSync";
+    if (!config.setWayland(key, adaptiveSyncSettingValue(m)))
+        wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    m_appliedOutput[port] = outputSettingsText(port); // applied here: Reconfigure leaves it
+    if (Output *o = outputByName(port))
+        o->adaptiveSyncSettingChanged();
+}
+
 void Server::saveOutputState(Output *o) {
     std::string base = "session.screen0.output." + outputKeyName(o->name()) + ".";
     auto put = [&](const char *k, const std::string &v) {
@@ -1242,7 +1263,13 @@ void Server::saveOutputState(Output *o) {
     wlr_output_layout_get_box(outputLayout, o->wlr, &box);
     put("position", std::to_string(box.x) + "," + std::to_string(box.y));
     put("transform", transformName(o->wlr->transform));
-    put("adaptiveSync", o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? "true" : "false");
+    // adaptive sync only when wlr-randr changed it (the setting may be
+    // fullscreen: then it is on or off as the monitor shows)
+    bool vrr = o->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    if (vrr != adaptiveSyncWanted(o)) {
+        put("adaptiveSync", vrr ? "true" : "false");
+        o->adaptiveSyncSettingChanged();
+    }
     // what is applied now: Reconfigure leaves it
     m_appliedOutput[o->name()] = outputSettingsText(o->name());
     m_appliedScale = scaleSettingText();

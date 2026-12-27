@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "AdaptiveSync.hh"
 #include "Config.hh"
 #include "KeysParser.hh"
 #include "Listener.hh"
@@ -301,6 +302,14 @@ public:
     // the Scale menu: `value` (a number or auto) into the monitor's own
     // scale setting when it has one, else session.screen0.scale; applied
     void setOutputScaleSetting(const std::string &port, const std::string &value);
+    // adaptive sync (VRR): a monitor's setting (AdaptiveSync.hh; unknown
+    // values count as the default), whether a visible fullscreen window is
+    // on it, and so whether it should have it now
+    AdaptiveSyncMode adaptiveSyncMode(const std::string &port) const;
+    bool fullscreenShownOn(const Output *o) const;
+    bool adaptiveSyncWanted(const Output *o) const;
+    // the Adaptive sync menu: into the monitor's own setting
+    void setAdaptiveSyncSetting(const std::string &port, AdaptiveSyncMode m);
     void loadXresources();          // ~/.Xresources and Xft.dpi into XWayland
     // Try a display mode: applied at once, kept when the user says so in
     // the menu that comes up, else the previous mode is back after 15 s
