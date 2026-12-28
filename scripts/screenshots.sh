@@ -4,7 +4,7 @@
 # tabs, the root menu, the toolbar with iconbar and clock, and gkrellm in
 # the slit (when installed).
 #
-#   scripts/screenshots.sh [STYLE...]   (default: the styles in README)
+#   scripts/screenshots.sh [STYLE...]   (default: the README's screenshots)
 #
 # Needs a build (build/), foot, grim and htop; gkrellm and xterm are used
 # when they are there. Writes docs/screenshots/<style>.png.
