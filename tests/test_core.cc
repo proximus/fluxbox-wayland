@@ -4,6 +4,7 @@
 #include "AppsEdit.hh"
 #include "AudioCommands.hh"
 #include "MediaPlayers.hh"
+#include "DdcCommands.hh"
 #include "Programs.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
@@ -1436,6 +1437,28 @@ static void testAdaptiveSync() {
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
 }
 
+static void testDdc() {
+    const char *detect = "Display 1\n   I2C bus:          /dev/i2c-2\n   DRM connector:    card1-DP-1\n"
+                         "   Monitor:          GBT:AORUS FO32U2P:24090B001535\n\n"
+                         "Display 2\n   I2C bus:          /dev/i2c-7\n   DRM_connector:    card1-HDMI-A-1\n"
+                         "Invalid display\n   I2C bus:          /dev/i2c-9\n";
+    auto b = parseDdcDetect(detect);
+    CHECK_EQ(b.size(), size_t(2));
+    CHECK_EQ(b["DP-1"], 2);
+    CHECK_EQ(b["HDMI-A-1"], 7);
+    CHECK(parseDdcDetect("").empty());
+    auto l = parseDdcGetvcp("VCP 10 C 80 100\n");
+    CHECK(l && l->current == 80 && l->max == 100);
+    CHECK(!parseDdcGetvcp("VCP 10 ERR\n"));
+    CHECK(!parseDdcGetvcp("nothing"));
+    CHECK_EQ(ddcPercent({40, 200}), 20);
+    CHECK_EQ(ddcValue(55, 200), 110);
+    CHECK_EQ(ddcValue(150, 100), 100);
+    using V = std::vector<std::string>;
+    CHECK(ddcSetBrightness(2, 70) == (V{"ddcutil", "--bus", "2", "--noverify", "setvcp", "10", "70"}));
+    CHECK(ddcGetBrightness(2) == (V{"ddcutil", "--bus", "2", "getvcp", "10", "--terse"}));
+}
+
 static void testMediaPlayers() {
     using P = MediaPlayer;
     std::vector<P> none;
@@ -1666,6 +1689,7 @@ int main() {
     testTrace();
     testSpecialKeys();
     testMediaPlayers();
+    testDdc();
     testAdaptiveSync();
     testReleaseLedger();
     testToolbarDim();

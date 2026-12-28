@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Commands.hh"
 #include "Audio.hh"
+#include "Brightness.hh"
 #include "Mpris.hh"
 
 #include "FocusProtection.hh"
@@ -384,6 +385,19 @@ const std::map<std::string, Factory> &factories() {
     f["togglemute"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.audio->toggleMute(false); }; };
     f["togglemicmute"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) { s.audio->toggleMute(true); };
+    };
+    // SetBrightness +10% / -10% / 50%: the monitor under the pointer
+    f["setbrightness"] = [](const std::string &a) -> Fn {
+        std::optional<LevelChange> c = parseLevelChange(a);
+        return [c, a](Server &s, CmdContext &) {
+            if (!c) {
+                wlr_log(WLR_ERROR, "SetBrightness %s: +10%%, -10%% or 50%%", a.c_str());
+                return;
+            }
+            Output *o = s.cursorOutput();
+            if (o)
+                s.brightness->change(o->name(), *c);
+        };
     };
     // the playing media player (MPRIS)
     auto media = [](Mpris::Command c) {
@@ -1065,7 +1079,7 @@ std::unique_ptr<Command> buildCommand(Server &s, const ParsedCommand &pc) {
         return nullptr;
     }
     // level changes repeat while their key is held
-    bool repeat = pc.name == "setvolume";
+    bool repeat = pc.name == "setvolume" || pc.name == "setbrightness";
     return std::make_unique<FnCommand>(it->second(pc.args), repeat);
 }
 

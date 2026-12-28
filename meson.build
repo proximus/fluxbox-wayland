@@ -77,6 +77,7 @@ srcs = files(
   'src/LevelOsd.cc',
   'src/UserBus.cc',
   'src/Mpris.cc',
+  'src/Brightness.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -113,6 +114,7 @@ core_srcs = files(
   'src/AudioCommands.cc',
   'src/Programs.cc',
   'src/MediaPlayers.cc',
+  'src/DdcCommands.cc',
   'src/ReleaseLedger.cc',
 )
 

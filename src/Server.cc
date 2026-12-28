@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Server.hh"
 #include "Background.hh"
+#include "Brightness.hh"
 #include "Client.hh"
 #include "ClientPattern.hh"
 #include "Commands.hh"
@@ -232,6 +233,7 @@ Server::~Server() {
     processes.reset(); // first: no answer comes to what follows any more
     audio.reset();
     mpris.reset(); // its session bus connection
+    brightness.reset();
     levelOsd.reset(); // its timer and scene node
     m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
     reapXembed(true); // the X11 tray helper: its icons back to the root window
@@ -547,6 +549,7 @@ bool Server::init(const Options &o) {
     processes = std::make_unique<ProcessRunner>(loop);
     audio = std::make_unique<Audio>(*this);
     mpris = std::make_unique<Mpris>(*this);
+    brightness = std::make_unique<Brightness>(*this);
     levelOsd = std::make_unique<LevelOsd>(*this);
 
     const char *sock = wl_display_add_socket_auto(display);

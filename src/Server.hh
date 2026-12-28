@@ -35,6 +35,7 @@ class SyncRelease;
 class ProcessRunner;
 class Audio;
 class Mpris;
+class Brightness;
 class LevelOsd;
 class OutputManagement;
 class Remember;
@@ -166,6 +167,7 @@ public:
     std::unique_ptr<ProcessRunner> processes; // programs whose answer is read (wpctl, ddcutil)
     std::unique_ptr<Audio> audio;            // SetVolume, ToggleMute, ToggleMicMute
     std::unique_ptr<Mpris> mpris;            // MediaPlayPause, MediaNext, ... (MPRIS)
+    std::unique_ptr<Brightness> brightness;  // SetBrightness (DDC/CI)
     std::unique_ptr<LevelOsd> levelOsd;      // the volume and brightness level on screen
     void refreshTooltipSoon();              // a title changed, buttons came or went: look again
     // the topmost node at a point that takes input: not the drag icons (a

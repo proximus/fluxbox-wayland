@@ -107,7 +107,9 @@ const char *Keys::specialKeyDefaults() {
            "XF86AudioPause :MediaPlayPause\n"
            "XF86AudioNext :MediaNext\n"
            "XF86AudioPrev :MediaPrevious\n"
-           "XF86AudioStop :MediaStop\n";
+           "XF86AudioStop :MediaStop\n"
+           "XF86MonBrightnessUp :SetBrightness +10%\n"
+           "XF86MonBrightnessDown :SetBrightness -10%\n";
 }
 
 bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContext &ctx, Command **ran) {
