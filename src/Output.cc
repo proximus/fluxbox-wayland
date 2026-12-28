@@ -104,12 +104,28 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         server.cursorFrameDone(&now);
         server.hiddenSurfacesFrameDone(&box, &now);
     });
+    // A commit that disables the output or changes its mode or format makes
+    // wlroots destroy the swapchain while it applies it, before the commit
+    // event: let go of our frame first. Held past that, the scene's damage
+    // ring kept a buffer the swapchain freed, and writing to it crashed
+    // when the monitor went away.
+    m_precommit.connect(&o->events.precommit, [this](void *data) {
+        const wlr_output_state *st = static_cast<wlr_output_event_precommit *>(data)->state;
+        if (st->committed &
+            (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_RENDER_FORMAT))
+            holdShownBuffer(nullptr);
+    });
     m_commit.connect(&o->events.commit, [this](void *data) {
         const wlr_output_state *st = static_cast<wlr_output_event_commit *>(data)->state;
         if ((st->committed & WLR_OUTPUT_STATE_ENABLED) && !st->enabled)
             holdShownBuffer(nullptr);
         else if (st->committed & WLR_OUTPUT_STATE_BUFFER)
-            holdShownBuffer(st->buffer);
+            // only a frame of our own (rendered into the output's
+            // swapchain): a client's buffer shown directly (direct
+            // scan-out) is its own, gone with it; held past it, the
+            // release corrupted memory when its monitor went away
+            holdShownBuffer(wlr->swapchain && wlr_swapchain_has_buffer(wlr->swapchain, st->buffer) ? st->buffer
+                                                                                              : nullptr);
     });
     m_requestState.connect(&o->events.request_state, [this](void *data) {
         auto *ev = static_cast<wlr_output_event_request_state *>(data);
@@ -183,6 +199,7 @@ bool Output::applyMode(const ModeInfo &want) {
 }
 
 Output::~Output() {
+    m_precommit.disconnect();
     m_commit.disconnect();
     holdShownBuffer(nullptr);
     m_frame.disconnect();
@@ -239,8 +256,12 @@ void Output::commitFrame() {
     if (!vrr && !wlr_scene_output_needs_frame(sceneOutput)) {
         // without adaptive sync the rate is fixed anyway
         bool vrrOn = has || server.testOutputVrr;
-        if (plan.steady && vrrOn && wlr->enabled && m_shownBuffer)
-            repeatShownFrame();
+        if (plan.steady && vrrOn && wlr->enabled) {
+            if (m_shownBuffer)
+                repeatShownFrame();
+            else
+                wlr_output_schedule_frame(wlr); // a client's buffer shown directly: from the scene again
+        }
         return;
     }
     bool ok = false, tear = false;

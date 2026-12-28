@@ -60,9 +60,9 @@ private:
     // late frame lowers the refresh: the OLED flickers). The page flip's
     // frame event comes again: the next refresh.
     void repeatShownFrame();
-    void holdShownBuffer(wlr_buffer *b); // the buffer on the screen (locked), nullptr: none
+    void holdShownBuffer(wlr_buffer *b); // our frame on the screen (locked), nullptr: none (or a client's)
     wlr_buffer *m_shownBuffer = nullptr;
-    Listener m_frame, m_requestState, m_destroy, m_commit;
+    Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit;
 };
 
 } // namespace fbwl

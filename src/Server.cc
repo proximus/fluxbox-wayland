@@ -240,7 +240,6 @@ Server::~Server() {
     if (m_xembedTimer)
         wl_event_source_remove(m_xembedTimer);
     m_xembedTimer = nullptr;
-    m_sync.reset(); // its listeners on buffers, its timeline references
     logind.reset();     // its system bus connection (and the sleep inhibitor)
     tray.reset();       // its D-Bus connection (and menu callbacks)
     if (m_clockTimer)
@@ -263,6 +262,8 @@ Server::~Server() {
     //    through their own destroy handlers
     if (display)
         wl_display_destroy_clients(display);
+    // after the clients: their surfaces and buffers tell it as they go
+    m_sync.reset(); // its listeners on buffers, its timeline references
     m_lock.reset();
 
     // 2. our objects that own event sources (timers) or listeners on wlroots
