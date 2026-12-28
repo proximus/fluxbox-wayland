@@ -7,6 +7,7 @@
 
 #include "AudioCommands.hh"
 
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -43,6 +44,20 @@ public:
     // the level asked for until then)
     bool changing() const { return m_busy || m_change.has_value() || m_toggleOut || m_toggleIn; }
 
+    // The outputs, inputs and the programs playing (pactl; the volume
+    // menu), as read last and kept current while following; `changed` is
+    // told. hasSetup: read at least once (pactl is there and answered).
+    const AudioSetup &setup() const { return m_setup; }
+    bool hasSetup() const { return m_hasSetup; }
+    const AudioStream *stream(uint32_t index) const;
+    // Changes to them: shown at once, run one at a time in order (a
+    // stream's volume asked for again while waiting: only the last one),
+    // then read back.
+    void setDefault(bool input, const std::string &name);
+    void setStreamVolume(uint32_t stream, int percent);
+    void toggleStreamMute(uint32_t stream);
+    void moveStream(uint32_t stream, const std::string &sink);
+
 private:
     bool ready(); // the tool found (once), else said once
     void runNext();
@@ -57,7 +72,24 @@ private:
     void showLevel(bool input, const std::optional<AudioLevel> &l);
     void store(bool input, const std::optional<AudioLevel> &l); // and tell `changed`
     void refresh();         // read both again
-    void refreshSoon();     // an event: soon (events come in bursts)
+    // an event: soon (events come in bursts); the level, the setup or both
+    void refreshSoon(bool level, bool setup);
+    void readSetup();
+    struct SetupRead {
+        unsigned gen = 0;
+        std::vector<std::vector<std::string>> queries;
+        std::vector<std::string> outs;
+    };
+    void readSetupStep(const std::shared_ptr<SetupRead> &r);
+    AudioStream *streamMut(uint32_t index);
+    void tell() { if (changed) changed(); }
+    struct Op {
+        std::string key; // same key, still waiting: replaced
+        std::vector<std::string> argv;
+        bool level = false; // the default output changed: its level too
+    };
+    void runOp(Op op);
+    void nextOp();
     void subscribe();
 
     Server &m_server;
@@ -71,6 +103,13 @@ private:
     std::optional<bool> m_inputMuted;
     bool m_following = false, m_refreshing = false, m_refreshAgain = false, m_saidNoEvents = false;
     unsigned m_watch = 0;                 // pactl subscribe
+    bool m_wantLevel = false, m_wantSetup = false;
+    bool m_pactl = false; // the setup needs pactl
+    AudioSetup m_setup;
+    bool m_hasSetup = false, m_readingSetup = false, m_setupAgain = false;
+    std::deque<Op> m_ops;
+    bool m_opRunning = false;
+    unsigned m_opGen = 0; // counts changes: a setup read before one is stale
     wl_event_source *m_refreshTimer = nullptr, *m_retryTimer = nullptr;
 };
 

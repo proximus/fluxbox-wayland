@@ -25,6 +25,7 @@
 #include "Image.hh"
 #include "OutputModes.hh"
 #include "ReleaseLedger.hh"
+#include "Json.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
 #include "SlitLayout.hh"
@@ -1524,6 +1525,61 @@ static void testMediaPlayers() {
     CHECK_EQ(chooseMediaPlayer(five, ""), -1);
 }
 
+static void testJson() {
+    auto j = parseJson(R"J( {"a": [1, -2.5e1, true, false, null], "s": "x\"y\\zä😀", "o": {}} )J");
+    CHECK(j && j->type == Json::Type::Object);
+    CHECK_EQ((*j)["a"].items.size(), size_t(5));
+    CHECK_EQ((*j)["a"].items[1].num(), -25.0);
+    CHECK((*j)["a"].items[2].flag() && !(*j)["a"].items[3].flag(true)); // false is false, not the default
+    CHECK((*j)["a"].items[4].isNull());
+    CHECK_EQ((*j)["s"].str(), std::string("x\"y\\z\xc3\xa4\xf0\x9f\x98\x80"));
+    CHECK((*j)["o"].type == Json::Type::Object && (*j)["missing"]["deeper"].isNull());
+    CHECK_EQ((*j)["s"].num(7), 7.0); // another type: the default
+    CHECK_EQ(parseJson("0.00")->num(1), 0.0);
+    CHECK(!parseJson("{\"a\":1,}") && !parseJson("[1 2]") && !parseJson("\"open") && !parseJson("{} x"));
+    CHECK(!parseJson(std::string(100, '[') + std::string(100, ']'))); // too deep
+}
+
+static void testAudioSetup() {
+    // as pactl --format=json prints them (shortened)
+    std::string info = R"J({"server_name":"PulseAudio (on PipeWire 1.6.2)","default_sink_name":"hdmi","default_source_name":"cam"})J";
+    std::string sinks = R"J([{"index":4951,"name":"headset","description":"Arctis Nova Pro","mute":false,
+        "volume":{"front-left":{"value":27614,"value_percent":"42%"},"front-right":{"value":27000}},"balance":0.00},
+        {"index":4960,"name":"hdmi","description":"GA104 (HDMI)","mute":true,"volume":{"mono":{"value":65536}}}])J";
+    std::string sources = R"J([{"index":1,"name":"cam","description":"HD Webcam","mute":true,"monitor_source":"","properties":{"device.class":"sound"}},
+        {"index":2,"name":"hdmi.monitor","description":"Monitor of GA104","monitor_source":"hdmi","properties":{"device.class":"monitor"}}])J";
+    std::string streams = R"J([{"index":5965,"sink":4960,"mute":false,"volume":{"front-left":{"value":32768}},
+        "properties":{"application.name":"Firefox","media.name":"A video - YouTube"}},
+        {"index":5970,"sink":4951,"mute":true,"volume":{},"properties":{"media.name":"only media"}},
+        {"index":5971,"sink":4951,"volume":{},"properties":{}}])J";
+    auto a = parseAudioSetup(info, sinks, sources, streams);
+    CHECK(a.has_value());
+    if (!a)
+        return;
+    CHECK_EQ(a->defaultSink, std::string("hdmi"));
+    CHECK_EQ(a->defaultSource, std::string("cam"));
+    CHECK_EQ(a->sinks.size(), size_t(2));
+    CHECK_EQ(a->sinks[0].percent, 42); // the loudest channel
+    CHECK_EQ(a->sinks[0].description, std::string("Arctis Nova Pro"));
+    CHECK(a->sinks[1].muted && a->sinks[1].percent == 100 && a->sinks[1].index == 4960);
+    CHECK_EQ(a->sources.size(), size_t(1)); // no monitor of an output
+    CHECK_EQ(a->sources[0].name, std::string("cam"));
+    CHECK_EQ(a->streams.size(), size_t(3));
+    CHECK(a->streams[0].app == "Firefox" && a->streams[0].media == "A video - YouTube" && a->streams[0].sink == 4960);
+    CHECK_EQ(a->streams[0].percent, 50);
+    CHECK(a->streams[1].app == "only media" && a->streams[1].muted);
+    CHECK_EQ(a->streams[2].app, std::string("Stream 5971"));
+    CHECK(!parseAudioSetup("", sinks, sources, streams));
+    CHECK(!parseAudioSetup(info, "{}", sources, streams)); // a list wanted
+    using V = std::vector<std::string>;
+    CHECK(audioSetDefault(false, "hdmi") == (V{"pactl", "set-default-sink", "hdmi"}));
+    CHECK(audioSetDefault(true, "cam") == (V{"pactl", "set-default-source", "cam"}));
+    CHECK(audioSetStreamVolume(5965, 130) == (V{"pactl", "set-sink-input-volume", "5965", "100%"}));
+    CHECK(audioToggleStreamMute(5965) == (V{"pactl", "set-sink-input-mute", "5965", "toggle"}));
+    CHECK(audioMoveStream(5965, "headset") == (V{"pactl", "move-sink-input", "5965", "headset"}));
+    CHECK_EQ(audioSetupQueries().size(), size_t(4));
+}
+
 static void testSpecialKeys() {
     // level changes
     auto up = parseLevelChange("+5%");
@@ -1736,6 +1792,8 @@ int main() {
     testAppsEdit();
     testTrace();
     testSpecialKeys();
+    testJson();
+    testAudioSetup();
     testMediaPlayers();
     testDdc();
     testMimeDefaults();

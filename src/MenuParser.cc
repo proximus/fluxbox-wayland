@@ -994,6 +994,90 @@ std::unique_ptr<Menu> buildToolbarMenu(Server &s) { return toolbarMenu(s); }
 // The volume tool's menu: the default output's volume as a number (the
 // wheel, Left/Right, clicks), mute, the microphone's mute, the mixer
 // (toolbar.volumeMixer).
+namespace {
+
+// the outputs or inputs: the default one ticked, choosing one makes it the
+// default (programs that did not choose one of their own follow)
+std::unique_ptr<Menu> audioDeviceMenu(Server &s, bool input) {
+    auto m = std::make_unique<Menu>(s, input ? "Input" : "Output");
+    m->populate = [input](Menu &menu) {
+        Server &s = menu.server;
+        const AudioSetup &a = s.audio->setup();
+        const auto &list = input ? a.sources : a.sinks;
+        if (list.empty())
+            menu.addNop("None");
+        for (const AudioDevice &d : list) {
+            std::string name = d.name;
+            auto &it = menu.addAction(d.description,
+                                      [input, name](Server &s, CmdContext &) { s.audio->setDefault(input, name); });
+            it.selected = [&s, input, name] {
+                const AudioSetup &a = s.audio->setup();
+                return (input ? a.defaultSource : a.defaultSink) == name;
+            };
+        }
+    };
+    return m;
+}
+
+// a program's stream: its volume, its mute, the output it plays on
+std::unique_ptr<Menu> audioStreamMenu(Server &s, const std::string &title, uint32_t index) {
+    auto m = std::make_unique<Menu>(s, title);
+    m->populate = [index](Menu &menu) {
+        Server &s = menu.server;
+        menu.addInt("Volume", 0, 100, 5,
+                    [&s, index] {
+                        const AudioStream *st = s.audio->stream(index);
+                        return st ? st->percent : 0;
+                    },
+                    [index](Server &s, int v) { s.audio->setStreamVolume(index, v); });
+        auto &mute = menu.addAction("Mute", [index](Server &s, CmdContext &) { s.audio->toggleStreamMute(index); });
+        mute.selected = [&s, index] {
+            const AudioStream *st = s.audio->stream(index);
+            return st && st->muted;
+        };
+        mute.closeOnActivate = false;
+        const auto &sinks = s.audio->setup().sinks;
+        if (sinks.size() < 2)
+            return;
+        menu.addSeparator();
+        menu.addNop("Play on");
+        for (const AudioDevice &d : sinks) {
+            std::string name = d.name;
+            uint32_t sink = d.index;
+            auto &it = menu.addAction(d.description,
+                                      [index, name](Server &s, CmdContext &) { s.audio->moveStream(index, name); });
+            it.selected = [&s, index, sink] {
+                const AudioStream *st = s.audio->stream(index);
+                return st && st->sink == sink;
+            };
+            it.closeOnActivate = false;
+        }
+    };
+    return m;
+}
+
+// the programs playing, a submenu each (the program's name; with several
+// streams of one program also what each plays)
+std::unique_ptr<Menu> audioStreamsMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Applications");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        const auto &streams = s.audio->setup().streams;
+        if (streams.empty())
+            menu.addNop("Nothing is playing");
+        for (const AudioStream &st : streams) {
+            int same = 0;
+            for (const AudioStream &o : streams)
+                same += o.app == st.app;
+            std::string label = same > 1 && !st.media.empty() ? st.app + ": " + st.media : st.app;
+            menu.addSubmenu(label, audioStreamMenu(s, st.app, st.index));
+        }
+    };
+    return m;
+}
+
+} // namespace
+
 std::unique_ptr<Menu> buildVolumeMenu(Server &s) {
     auto m = std::make_unique<Menu>(s, "Volume");
     m->populate = [](Menu &menu) {
@@ -1007,6 +1091,13 @@ std::unique_ptr<Menu> buildVolumeMenu(Server &s) {
         auto &mic = menu.addAction("Mute microphone", [](Server &s, CmdContext &) { s.audio->toggleMute(true); });
         mic.selected = [&s] { return s.audio->inputMuted().value_or(false); };
         mic.closeOnActivate = false;
+        // like pasystray: the outputs, the inputs, the programs playing
+        if (s.audio->hasSetup()) {
+            menu.addSeparator();
+            menu.addSubmenu("Output", audioDeviceMenu(s, false));
+            menu.addSubmenu("Input", audioDeviceMenu(s, true));
+            menu.addSubmenu("Applications", audioStreamsMenu(s));
+        }
         menu.addSeparator();
         menu.addAction("Mixer...", [](Server &s, CmdContext &) {
             s.spawn(s.config.scr("toolbar.volumeMixer", "pavucontrol"));

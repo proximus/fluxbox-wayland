@@ -30,9 +30,24 @@ case "\$1 \$2" in
 "set-mute @DEFAULT_AUDIO_SOURCE@") [ -f $CFG/micmuted ] && rm $CFG/micmuted || touch $CFG/micmuted ;;
 esac
 FAKE
-# pactl subscribe: the events this test writes
+# pactl: subscribe gives the events this test writes; the devices and
+# programs playing as pactl --format=json prints them; changes are noted
 mkfifo $CFG/events
-printf '#!/bin/sh\n[ "$1" = subscribe ] && exec cat %s/events\n' $CFG > $CFG/bin/pactl
+echo speakers > $CFG/sink
+echo 50 > $CFG/streamvol
+cat > $CFG/bin/pactl <<FAKE
+#!/bin/sh
+[ "\$1" = subscribe ] && exec cat $CFG/events
+echo "\$*" >> $CFG/pcalls
+case "\$1 \$2 \$3" in
+"--format=json info ") printf '{"default_sink_name":"%s","default_source_name":"cam"}\\n' "\$(cat $CFG/sink)" ;;
+"--format=json list sinks") echo '[{"index":1,"name":"speakers","description":"Speakers","mute":false,"volume":{"mono":{"value":45000}}},{"index":2,"name":"headphones","description":"Headphones","mute":false,"volume":{"mono":{"value":30000}}}]' ;;
+"--format=json list sources") echo '[{"index":3,"name":"cam","description":"Webcam","monitor_source":""},{"index":4,"name":"speakers.monitor","description":"Monitor of Speakers","monitor_source":"speakers"}]' ;;
+"--format=json list sink-inputs") printf '[{"index":77,"sink":1,"mute":false,"volume":{"front-left":{"value":%d}},"properties":{"application.name":"Firefox","media.name":"A video"}}]\\n' \$(( \$(cat $CFG/streamvol) * 65536 / 100 )) ;;
+"set-default-sink "*) echo "\$2" > $CFG/sink ;;
+"set-sink-input-volume 77 "*) v=\$3; echo \${v%\%} > $CFG/streamvol ;;
+esac
+FAKE
 chmod +x $CFG/bin/wpctl $CFG/bin/pactl
 echo 45 > $CFG/level
 printf 'session.screen0.toolbar.tools: workspacename, iconbar, volume, clock\n' > $CFG/init
@@ -72,6 +87,25 @@ I move $($H remote '_menuitem Volume') \; scroll -2; sleep 0.8
 check "the wheel over the number: +10%" "$(level) $(tb volume)" "90 90%"
 I move $($H remote '_menuitem Mute microphone') click 1; sleep 0.6
 check "Mute microphone" "$(test -f $CFG/micmuted && echo muted)" muted
+# like pasystray: the outputs, inputs and programs playing
+pc() { grep -c -x -- "$1" $CFG/pcalls; }
+check "the outputs, inputs and programs" "$($H remote '_menuitem Output' | grep -c none)$($H remote '_menuitem Input' | grep -c none)$($H remote '_menuitem Applications' | grep -c none)" 000
+I move $($H remote '_menuitem Output'); sleep 0.6
+check "the outputs: no monitor among the inputs, the default ticked" "$($H remote '_menuitem Headphones' | grep -c none)" 0
+I move $($H remote '_menuitem Headphones') click 1; sleep 0.6
+check "an output chosen: the default" "$(pc 'set-default-sink headphones') $(cat $CFG/sink)" "1 headphones"
+I move $MX $MY click 3; sleep 0.5
+I move $($H remote '_menuitem Input'); sleep 0.6
+check "the inputs: no monitor of an output" "$($H remote '_menuitem Webcam' | grep -c none) $($H remote '_menuitem Monitor' | grep -c none)" "0 1"
+I move $($H remote '_menuitem Applications'); sleep 0.6
+I move $($H remote '_menuitem Firefox'); sleep 0.6
+check "a program playing: its own volume" "$($H remote '_menuitem Volume: 50' | grep -c none)" 0
+I move $($H remote '_menuitem Volume: 50') \; scroll -1; sleep 0.6
+I scroll -1; sleep 0.6
+check "the wheel: the program's volume, in order" "$(pc 'set-sink-input-volume 77 55%')$(pc 'set-sink-input-volume 77 60%') $($H remote '_menuitem Volume: 60' | grep -c none)" "11 0"
+I move $($H remote '_menuitem Headphones') click 1; sleep 0.6
+check "Play on: moved to another output" "$(pc 'move-sink-input 77 headphones')" 1
+I key Escape; sleep 0.3
 I key Escape; sleep 1.6
 # a left click: the slider at the tool
 vs() { $H remote _volumeslider | tr '\t' '\n' | sed -n "s/^$1=//p"; }

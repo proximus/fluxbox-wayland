@@ -127,6 +127,7 @@ core_srcs = files(
   'src/Trace.cc',
   'src/AdaptiveSync.cc',
   'src/AudioCommands.cc',
+  'src/Json.cc',
   'src/Programs.cc',
   'src/MediaPlayers.cc',
   'src/DdcCommands.cc',
