@@ -4,6 +4,8 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "Image.hh"
+
 #include <string>
 #include <vector>
 
@@ -29,6 +31,11 @@ std::string findIconWithFallbacks(const std::string &name, int size, int scale, 
                                   const std::vector<std::string> &bases = iconBaseDirs());
 // a symbolic icon (drawn in the text colour): its file name ends in -symbolic
 bool isSymbolicIcon(const std::string &path);
+
+// An icon of the theme (findIconWithFallbacks) at px x px; a symbolic one in
+// the colour `rgb` (its shape from the alpha). Null when there is none.
+SurfacePtr loadThemedIcon(const std::string &name, int px, const std::string &theme,
+                          const std::vector<std::string> &extraDirs, const double rgb[3]);
 
 // --- application icons (window icons when the window gives none) ---------
 

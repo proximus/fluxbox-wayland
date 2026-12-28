@@ -155,7 +155,7 @@ std::string iconbarWithOption(const std::string &mode, const std::string &option
 const std::vector<std::string> &toolbarToolOrder() {
     static const std::vector<std::string> order = {"prevworkspace", "workspacename", "nextworkspace", "iconbar",
                                                    "systemtray", "prevwindow", "nextwindow", "keyboardlayout",
-                                                   "fps", "clock"};
+                                                   "volume", "fps", "clock"};
     return order;
 }
 
@@ -206,7 +206,7 @@ std::string toolsWith(const std::string &tools, const std::string &tool, bool on
     return s;
 }
 
-std::string formatFps(const std::string &fmt, int fps) {
+std::string formatNumber(const std::string &fmt, int fps) {
     std::string out;
     for (size_t i = 0; i < fmt.size(); ++i) {
         if (fmt[i] == '%' && i + 1 < fmt.size() && fmt[i + 1] == 'd') {

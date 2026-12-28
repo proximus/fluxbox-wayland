@@ -7,6 +7,8 @@
 #include "IdlePolicy.hh"
 #include "Image.hh"
 #include "Output.hh"
+#include "IconTheme.hh"
+#include "Audio.hh"
 #include "ToolbarSettings.hh"
 #include "StringUtil.hh"
 #include "Window.hh"
@@ -133,10 +135,15 @@ void Toolbar::reconfigure() {
             tool.type = ToolType::KeyboardLayout; // fluxbox-wayland
         else if (n == "fps")
             tool.type = ToolType::Fps; // fluxbox-wayland
+        else if (n == "volume")
+            tool.type = ToolType::Volume; // fluxbox-wayland
         else
             continue; // button.* tools and spacers are not supported yet
         m_tools.push_back(tool);
     }
+    // the volume tool keeps up with the volume (changes made elsewhere too)
+    if (hasTool(ToolType::Volume) && m_server.audio)
+        m_server.audio->follow();
     arrange();
 }
 
@@ -371,11 +378,17 @@ void Toolbar::layoutTools() {
             c = '0';
     int clock_w = t.clockText.font.textWidth(sample) + 2 * (bev + 4);
     // the fps tool: room for three digits
-    std::string fpsSample = formatFps(m_server.config.scr("toolbar.fpsFormat", "%d fps"), 888);
+    std::string fpsSample = formatNumber(m_server.config.scr("toolbar.fpsFormat", "%d fps"), 888);
     for (auto &c : fpsSample)
         if (c >= '0' && c <= '9')
             c = '0';
     int fps_w = t.clockText.font.textWidth(fpsSample) + 2 * (bev + 4);
+    // the volume tool: a speaker and room for 100
+    std::string volSample = formatNumber(m_server.config.scr("toolbar.volumeFormat", "%d%%"), 100);
+    for (auto &c : volSample)
+        if (c >= '0' && c <= '9')
+            c = '0';
+    int vol_w = inner_h + t.clockText.font.textWidth(volSample) + 2 * (bev + 4);
     for (Tool &tool : m_tools) {
         switch (tool.type) {
         case ToolType::PrevWorkspace:
@@ -392,6 +405,9 @@ void Toolbar::layoutTools() {
             break;
         case ToolType::Fps:
             tool.w = fps_w;
+            break;
+        case ToolType::Volume:
+            tool.w = vol_w;
             break;
         case ToolType::KeyboardLayout: {
             // a button: a keyboard symbol and the widest name (in
@@ -526,6 +542,40 @@ void Toolbar::render() {
                 t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
                 t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
                                            t.clockText.color, bev + 2);
+                break;
+            }
+            case ToolType::Volume: {
+                // like the clock (styles have no volume tool): a speaker of
+                // the icon theme in its text colour, then the level
+                t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
+                const double fg[3] = {t.clockText.color.rf(), t.clockText.color.gf(), t.clockText.color.bf()};
+                int pad = std::max(1, inner_h / 6);
+                double side = inner_h - 2 * pad;
+                int px = std::max(1, static_cast<int>(std::lround(side * scale)));
+                std::string name = volumeIconName();
+                char key[96];
+                snprintf(key, sizeof key, "%s@%d@%.3f,%.3f,%.3f", name.c_str(), px, fg[0], fg[1], fg[2]);
+                if (m_volumeIconKey != key) {
+                    m_volumeIconKey = key;
+                    m_volumeIcon = loadThemedIcon(name, px, m_server.iconTheme(), {}, fg);
+                }
+                int ix = tx + bev + 2;
+                if (cairo_surface_t *ic = m_volumeIcon.get()) {
+                    double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
+                    double f = std::min(side / iw, side / ih);
+                    cairo_save(cr);
+                    cairo_translate(cr, ix + (side - iw * f) / 2, ty + pad + (side - ih * f) / 2);
+                    cairo_scale(cr, f, f);
+                    cairo_set_source_surface(cr, ic, 0, 0);
+                    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+                    cairo_paint(cr);
+                    cairo_restore(cr);
+                }
+                std::string text = volumeText();
+                m_lastVolume = text + "|" + name;
+                int textX = ix + static_cast<int>(side) + pad;
+                t.clockText.font.drawInBox(cr, text, textX, ty, tx + tool.w - textX, inner_h, Justify::Left,
+                                           t.clockText.color, 2);
                 break;
             }
             case ToolType::Fps: {
@@ -704,10 +754,68 @@ void Toolbar::update() {
     m_server.refreshTooltipSoon(); // buttons came, went or changed under the pointer
 }
 
+bool Toolbar::hasTool(ToolType tt) const {
+    for (const Tool &t : m_tools)
+        if (t.type == tt)
+            return true;
+    return false;
+}
+
+std::string Toolbar::volumeText() const {
+    if (!hasTool(ToolType::Volume))
+        return {};
+    const std::optional<AudioLevel> *o = m_server.audio ? &m_server.audio->output() : nullptr;
+    if (!o || !*o)
+        return "--";
+    return formatNumber(m_server.config.scr("toolbar.volumeFormat", "%d%%"), (*o)->percent);
+}
+
+std::string Toolbar::volumeIconName() const {
+    if (!hasTool(ToolType::Volume))
+        return {};
+    const std::optional<AudioLevel> *o = m_server.audio ? &m_server.audio->output() : nullptr;
+    if (!o || !*o)
+        return "audio-volume-medium-symbolic";
+    if ((*o)->muted || (*o)->percent == 0)
+        return "audio-volume-muted-symbolic";
+    if ((*o)->percent >= 67)
+        return "audio-volume-high-symbolic";
+    if ((*o)->percent >= 34)
+        return "audio-volume-medium-symbolic";
+    return "audio-volume-low-symbolic";
+}
+
+bool Toolbar::volumeToolBox(int &x, int &w) const {
+    for (const Tool &t : m_tools)
+        if (t.type == ToolType::Volume) {
+            x = t.x;
+            w = t.w;
+            return true;
+        }
+    return false;
+}
+
+void Toolbar::volumeChanged() {
+    if (!m_visible || !m_output || !hasTool(ToolType::Volume))
+        return;
+    if (volumeText() + "|" + volumeIconName() != m_lastVolume)
+        render();
+}
+
+bool Toolbar::scrollAt(double lx, double ly, int steps) {
+    if (steps == 0 || !contains(lx, ly))
+        return false;
+    int ti = toolAt(lx);
+    if (ti < 0 || m_tools[ti].type != ToolType::Volume || !m_server.audio)
+        return false;
+    m_server.audio->changeVolume({true, -steps * 5}); // up: louder
+    return true;
+}
+
 std::string Toolbar::fpsText() const {
     for (const Tool &t : m_tools)
         if (t.type == ToolType::Fps)
-            return formatFps(m_server.config.scr("toolbar.fpsFormat", "%d fps"), m_fps);
+            return formatNumber(m_server.config.scr("toolbar.fpsFormat", "%d fps"), m_fps);
     return {};
 }
 
@@ -933,6 +1041,14 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         // switch by mistake); the right: the toolbar menu, like the clock
         if (clicked && btn == 1)
             m_server.showTrayMenu(buildKeyboardLayoutMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
+        else
+            toolbarMenu();
+    } else if (tt == ToolType::Volume) {
+        // left: the volume menu; middle: mute; right: the toolbar menu
+        if (clicked && btn == 1)
+            m_server.showTrayMenu(buildVolumeMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
+        else if (clicked && btn == 2 && m_server.audio)
+            m_server.audio->toggleMute(false);
         else
             toolbarMenu();
     } else if (tt == ToolType::WorkspaceName) {

@@ -197,6 +197,7 @@ Configuration/
       Previous window
       Next window
       Keyboard layout
+      Volume
       FPS
       Clock
     Iconbar/

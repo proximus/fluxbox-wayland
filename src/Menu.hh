@@ -119,5 +119,6 @@ std::unique_ptr<Menu> buildClientMenu(Server &s, const std::string &pattern);
 std::unique_ptr<Menu> buildSlitMenu(Server &s);
 std::unique_ptr<Menu> buildToolbarMenu(Server &s); // right click on the toolbar, Configuration > Toolbar
 std::unique_ptr<Menu> buildKeyboardLayoutMenu(Server &s); // a click on the keyboard layout button
+std::unique_ptr<Menu> buildVolumeMenu(Server &s);         // a left click on the volume tool
 
 } // namespace fbwl

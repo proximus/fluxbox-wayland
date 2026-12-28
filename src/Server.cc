@@ -535,6 +535,20 @@ bool Server::init(const Options &o) {
                         [this](void *d) { onNewOutput(static_cast<wlr_output *>(d)); });
     m_layoutChange.connect(&outputLayout->events.change, [this](void *) { outputLayoutChanged(); });
 
+    // what the toolbar's tools use (the volume tool follows the volume as
+    // soon as the toolbar is made in loadConfig); none of them needs the
+    // settings to be made (the level reads the style when it is shown)
+    processes = std::make_unique<ProcessRunner>(loop);
+    audio = std::make_unique<Audio>(*this);
+    audio->changed = [this] {
+        if (toolbar)
+            toolbar->volumeChanged();
+        for (Menu *m = openMenu(); m; m = m->openSubmenu)
+            m->render(); // a volume menu's number and ticks
+    };
+    mpris = std::make_unique<Mpris>(*this);
+    brightness = std::make_unique<Brightness>(*this);
+    levelOsd = std::make_unique<LevelOsd>(*this);
     loadConfig();
     m_appliedScale = scaleSettingText(); // the outputs get it (or their own) when they come
     // FBWL_TEST_KEYBOARD=1: a keyboard of the seat that no program sends
@@ -547,11 +561,6 @@ bool Server::init(const Options &o) {
     }
     clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
     tooltip = std::make_unique<Tooltip>(*this);
-    processes = std::make_unique<ProcessRunner>(loop);
-    audio = std::make_unique<Audio>(*this);
-    mpris = std::make_unique<Mpris>(*this);
-    brightness = std::make_unique<Brightness>(*this);
-    levelOsd = std::make_unique<LevelOsd>(*this);
 
     const char *sock = wl_display_add_socket_auto(display);
     if (!sock) {

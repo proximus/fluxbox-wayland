@@ -1602,6 +1602,9 @@ void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
         }
     }
 
+    // the wheel over the volume tool changes the volume
+    if (toolbar && toolbarOnTop(*this, cx, cy) && toolbar->scrollAt(cx, cy, steps))
+        return;
     // the wheel over a system tray icon goes to its application (volume,
     // ...), not to OnToolbar bindings
     if (tray && toolbarOnTop(*this, cx, cy)) {

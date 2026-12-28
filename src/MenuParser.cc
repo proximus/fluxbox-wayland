@@ -17,6 +17,7 @@
 #include "Remember.hh"
 #include "ScreenIdle.hh"
 #include "Slit.hh"
+#include "Audio.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
 #include "ToolbarSettings.hh"
@@ -685,7 +686,8 @@ std::unique_ptr<Menu> toolbarToolsMenu(Server &s) {
             {"nextworkspace", "Next workspace"},     {"iconbar", "Iconbar"},
             {"systemtray", "System tray"},           {"prevwindow", "Previous window"},
             {"nextwindow", "Next window"},           {"keyboardlayout", "Keyboard layout"},
-            {"fps", "FPS"},                          {"clock", "Clock"},
+            {"volume", "Volume"},                    {"fps", "FPS"},
+            {"clock", "Clock"},
         };
         for (const auto &[tool, label] : labels) {
             std::string t = tool;
@@ -988,6 +990,30 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
 
 std::unique_ptr<Menu> buildSlitMenu(Server &s) { return slitMenu(s); }
 std::unique_ptr<Menu> buildToolbarMenu(Server &s) { return toolbarMenu(s); }
+
+// The volume tool's menu: the default output's volume as a number (the
+// wheel, Left/Right, clicks), mute, the microphone's mute, the mixer
+// (toolbar.volumeMixer).
+std::unique_ptr<Menu> buildVolumeMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Volume");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        s.audio->follow();
+        menu.addInt("Volume", 0, 100, 5, [&s] { return s.audio->output() ? s.audio->output()->percent : 0; },
+                    [](Server &s, int v) { s.audio->setVolume(v); });
+        auto &mute = menu.addAction("Mute", [](Server &s, CmdContext &) { s.audio->toggleMute(false); });
+        mute.selected = [&s] { return s.audio->output() && s.audio->output()->muted; };
+        mute.closeOnActivate = false;
+        auto &mic = menu.addAction("Mute microphone", [](Server &s, CmdContext &) { s.audio->toggleMute(true); });
+        mic.selected = [&s] { return s.audio->inputMuted().value_or(false); };
+        mic.closeOnActivate = false;
+        menu.addSeparator();
+        menu.addAction("Mixer...", [](Server &s, CmdContext &) {
+            s.spawn(s.config.scr("toolbar.volumeMixer", "pavucontrol"));
+        });
+    };
+    return m;
+}
 
 // The keyboard layout button's menu: the layouts (the keymap's names, the
 // active one checked; choosing one switches, two clicks: no switch by

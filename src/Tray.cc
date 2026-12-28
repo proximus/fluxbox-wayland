@@ -490,20 +490,7 @@ cairo_surface_t *Tray::iconFor(Item &it, int px, const double rgb[3]) {
         std::vector<std::string> extra;
         if (!it.iconThemePath.empty())
             extra.push_back(it.iconThemePath);
-        std::string path = findIconWithFallbacks(name, px, 1, iconTheme(), extra);
-        if (!path.empty())
-            it.icon.reset(loadImage(path, px, px));
-        if (it.icon && isSymbolicIcon(path)) {
-            // monochrome: in the text colour, its shape from the alpha
-            cairo_surface_t *src = it.icon.get();
-            int w = cairo_image_surface_get_width(src), h = cairo_image_surface_get_height(src);
-            SurfacePtr s(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h));
-            cairo_t *cr = cairo_create(s.get());
-            cairo_set_source_rgb(cr, rgb[0], rgb[1], rgb[2]);
-            cairo_mask_surface(cr, src, 0, 0);
-            cairo_destroy(cr);
-            it.icon = std::move(s);
-        }
+        it.icon = loadThemedIcon(name, px, iconTheme(), extra, rgb);
     }
     if (!it.icon && pix) {
         // scale the pixmap to px

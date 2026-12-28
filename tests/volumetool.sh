@@ -1,0 +1,77 @@
+#!/bin/sh
+# volumetool.sh - the toolbar's volume tool (#66): a speaker and the level
+# of the default output (here a fake wpctl that keeps a level); it follows
+# changes made elsewhere through the change events (a fake pactl subscribe
+# fed by this test); the wheel over it changes the volume, middle click
+# mutes, a left click shows the volume menu whose number sets it.
+cd "$(dirname "$0")/.."
+H=scripts/headless.sh
+B=${BUILD:-build}
+I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=/tmp/fbwl-headless.log
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+CFG=/tmp/fbwl-volumetooltest
+rm -rf $CFG; mkdir -p $CFG/bin
+tb() { $H remote _toolbar | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+level() { cat $CFG/level; }
+cat > $CFG/bin/wpctl <<FAKE
+#!/bin/sh
+echo "\$*" >> $CFG/calls
+case "\$1 \$2" in
+"get-volume @DEFAULT_AUDIO_SINK@")
+    m=""; [ -f $CFG/muted ] && m=" [MUTED]"
+    printf 'Volume: %s%s\n' "\$(awk "BEGIN { printf \"%.2f\", \$(cat $CFG/level) / 100 }")" "\$m" ;;
+"get-volume @DEFAULT_AUDIO_SOURCE@")
+    m=""; [ -f $CFG/micmuted ] && m=" [MUTED]"; echo "Volume: 1.00\$m" ;;
+"set-volume @DEFAULT_AUDIO_SINK@") v=\$3; echo \${v%\%} > $CFG/level ;;
+"set-mute @DEFAULT_AUDIO_SINK@") [ -f $CFG/muted ] && rm $CFG/muted || touch $CFG/muted ;;
+"set-mute @DEFAULT_AUDIO_SOURCE@") [ -f $CFG/micmuted ] && rm $CFG/micmuted || touch $CFG/micmuted ;;
+esac
+FAKE
+# pactl subscribe: the events this test writes
+mkfifo $CFG/events
+printf '#!/bin/sh\n[ "$1" = subscribe ] && exec cat %s/events\n' $CFG > $CFG/bin/pactl
+chmod +x $CFG/bin/wpctl $CFG/bin/pactl
+echo 45 > $CFG/level
+printf 'session.screen0.toolbar.tools: workspacename, iconbar, volume, clock\n' > $CFG/init
+PATH=$CFG/bin:$PATH FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.3
+exec 3>$CFG/events
+sleep 0.8
+check "the tool: the level" "$(tb volume)" "45%"
+check "and a speaker for it" "$(tb volumeicon)" audio-volume-medium-symbolic
+# a change made elsewhere: the event says so
+echo 80 > $CFG/level
+echo "Event 'change' on sink #56" >&3; sleep 0.6
+check "a change made elsewhere: shown (the change event)" "$(tb volume) $(tb volumeicon)" "80% audio-volume-high-symbolic"
+touch $CFG/muted
+echo "Event 'change' on sink #56" >&3; sleep 0.6
+check "muted elsewhere: the muted speaker" "$(tb volumeicon)" audio-volume-muted-symbolic
+rm $CFG/muted
+echo "Event 'change' on sink-input #90" >&3; sleep 0.6
+check "a stream's event is not the level" "$(tb volumeicon)" audio-volume-muted-symbolic
+echo "Event 'change' on server" >&3; sleep 0.6
+check "the server's (another default): read again" "$(tb volumeicon)" audio-volume-high-symbolic
+# the wheel over the tool, middle click
+G=$(tb geom); TX=${G%%,*}; R=${G#*,}; TY=${R%%,*}
+V=$(tb volumetool); VX=${V%,*}; VW=${V#*,}
+MX=$((TX + VX + VW / 2)); MY=$((TY + 8))
+I move $MX $MY \; scroll -1; sleep 0.6
+check "the wheel up over it: +5%" "$(level) $(tb volume)" "85 85%"
+I scroll 1; sleep 0.6
+check "down: -5%" "$(level)" 80
+I click 2; sleep 0.6
+check "middle click: mute" "$(test -f $CFG/muted && echo muted) $(tb volumeicon)" "muted audio-volume-muted-symbolic"
+I click 2; sleep 0.6
+# a left click: the volume menu, its number sets the volume
+I click 1; sleep 0.5
+check "a left click: the volume menu" "$($H remote _menu)" open
+check "with the volume as a number" "$($H remote '_menuitem Volume: 80' | grep -c none)" 0
+I move $($H remote '_menuitem Volume') \; scroll -2; sleep 0.8
+check "the wheel over the number: +10%" "$(level) $(tb volume)" "90 90%"
+I move $($H remote '_menuitem Mute microphone') click 1; sleep 0.6
+check "Mute microphone" "$(test -f $CFG/micmuted && echo muted)" muted
+I key Escape; sleep 0.3
+exec 3>&-
+$H stop
+exit $fail

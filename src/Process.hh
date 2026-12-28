@@ -28,6 +28,13 @@ public:
     ProcessRunner &operator=(const ProcessRunner &) = delete;
 
     void run(const std::vector<std::string> &argv, Done done);
+    // A program that keeps running (pactl subscribe): each line of its
+    // output as it comes, then its exit (status). Ended (SIGTERM) by stop()
+    // and when the runner goes. Returns an id for stop(), 0 when it could
+    // not be started (exited called at once).
+    using Line = std::function<void(const std::string &line)>;
+    unsigned watch(const std::vector<std::string> &argv, Line line, Done exited);
+    void stop(unsigned id);
     size_t running() const { return m_jobs.size(); }
 
 private:
@@ -39,7 +46,11 @@ private:
         std::string out;
         Done done;
         int waited = 0; // reap attempts after the output ended
+        Line line;      // watched: its lines as they come
+        unsigned id = 0;
     };
+    Job *start(const std::vector<std::string> &argv);
+    unsigned m_nextId = 1;
     static int onReadable(int fd, uint32_t mask, void *data);
     static int onTimer(void *data);
     void outputEnded(Job *j);

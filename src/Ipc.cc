@@ -379,6 +379,10 @@ std::string Ipc::handle(const std::string &line) {
           << "\traised=" << (s.toolbar->raised() ? 1 : 0);
         if (std::string f = s.toolbar->fpsText(); !f.empty())
             o << "\tfps=" << f;
+        int vx = 0, vw = 0;
+        if (s.toolbar->volumeToolBox(vx, vw))
+            o << "\tvolume=" << s.toolbar->volumeText() << "\tvolumeicon=" << s.toolbar->volumeIconName()
+              << "\tvolumetool=" << vx << "," << vw;
         o << "\n";
         return o.str();
     }

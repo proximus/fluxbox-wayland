@@ -391,4 +391,24 @@ bool isSymbolicIcon(const std::string &path) {
     return stem.size() > sym.size() && stem.compare(stem.size() - sym.size(), sym.size(), sym) == 0;
 }
 
+SurfacePtr loadThemedIcon(const std::string &name, int px, const std::string &theme,
+                          const std::vector<std::string> &extraDirs, const double rgb[3]) {
+    if (name.empty() || px <= 0)
+        return nullptr;
+    std::string path = findIconWithFallbacks(name, px, 1, theme, extraDirs);
+    if (path.empty())
+        return nullptr;
+    SurfacePtr icon(loadImage(path, px, px));
+    if (!icon || !isSymbolicIcon(path))
+        return icon;
+    // monochrome: in the colour, its shape from the alpha
+    int w = cairo_image_surface_get_width(icon.get()), h = cairo_image_surface_get_height(icon.get());
+    SurfacePtr s(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h));
+    cairo_t *cr = cairo_create(s.get());
+    cairo_set_source_rgb(cr, rgb[0], rgb[1], rgb[2]);
+    cairo_mask_surface(cr, icon.get(), 0, 0);
+    cairo_destroy(cr);
+    return s;
+}
+
 } // namespace fbwl

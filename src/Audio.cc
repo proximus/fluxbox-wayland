@@ -66,8 +66,99 @@ void Audio::queryStep(const std::shared_ptr<Query> &q, size_t i) {
 }
 
 void Audio::showLevel(bool input, const std::optional<AudioLevel> &l) {
+    store(input, l);
     if (l && m_server.levelOsd)
         m_server.levelOsd->show(input ? "Microphone" : "Volume", l->percent, l->muted);
+}
+
+void Audio::store(bool input, const std::optional<AudioLevel> &l) {
+    if (!l)
+        return;
+    bool differs;
+    if (input) {
+        differs = m_inputMuted != l->muted;
+        m_inputMuted = l->muted;
+    } else {
+        differs = !m_output || m_output->percent != l->percent || m_output->muted != l->muted;
+        m_output = l;
+    }
+    if (differs && changed)
+        changed();
+}
+
+Audio::~Audio() {
+    if (m_watch && m_server.processes)
+        m_server.processes->stop(m_watch);
+    if (m_refreshTimer)
+        wl_event_source_remove(m_refreshTimer);
+    if (m_retryTimer)
+        wl_event_source_remove(m_retryTimer);
+}
+
+void Audio::follow() {
+    if (m_following || !ready())
+        return;
+    m_following = true;
+    refresh();
+    subscribe();
+}
+
+void Audio::refresh() {
+    if (m_refreshing) {
+        m_refreshAgain = true;
+        return;
+    }
+    m_refreshing = true;
+    query(false, [this](std::optional<AudioLevel> out) {
+        store(false, out);
+        query(true, [this](std::optional<AudioLevel> in) {
+            store(true, in);
+            m_refreshing = false;
+            if (m_refreshAgain) {
+                m_refreshAgain = false;
+                refresh();
+            }
+        });
+    });
+}
+
+void Audio::refreshSoon() {
+    if (!m_refreshTimer)
+        m_refreshTimer = wl_event_loop_add_timer(m_server.loop, [](void *d) {
+            static_cast<Audio *>(d)->refresh();
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_refreshTimer, 30);
+}
+
+// pactl subscribe: "Event 'change' on sink #56", "... on source #57",
+// "... on server" (another default); streams (sink-input) are not the level
+void Audio::subscribe() {
+    if (findProgram("pactl", getenv("PATH")).empty()) {
+        if (!m_saidNoEvents)
+            wlr_log(WLR_INFO, "volume: no pactl: changes made elsewhere are not followed");
+        m_saidNoEvents = true;
+        return;
+    }
+    m_watch = m_server.processes->watch(
+        {"pactl", "subscribe"},
+        [this](const std::string &line) {
+            if (line.find(" on sink #") != std::string::npos || line.find(" on source #") != std::string::npos ||
+                line.find(" on server") != std::string::npos)
+                refreshSoon();
+        },
+        [this](int, const std::string &) {
+            m_watch = 0;
+            // PipeWire restarted, or pactl ended: again in a moment
+            if (!m_retryTimer)
+                m_retryTimer = wl_event_loop_add_timer(m_server.loop, [](void *d) {
+                    auto *self = static_cast<Audio *>(d);
+                    self->subscribe();
+                    self->refresh();
+                    return 0;
+                }, this);
+            wl_event_source_timer_update(m_retryTimer, 2000);
+        });
 }
 
 // One change at a time: read the level, set the new one, read it back for

@@ -2,6 +2,8 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "Image.hh"
+
 #include "ClientPattern.hh"
 #include "SceneImage.hh"
 #include "Server.hh"
@@ -25,6 +27,14 @@ public:
     void update();               // re-render contents
     void updateEachSecond();     // the clock and fps tools, called on every whole second
     std::string fpsText() const; // the fps tool's text ("" without one)
+    // the volume tool: its text and icon name ("" without one), where it is
+    // (toolbar coordinates); the volume or a mute changed (Audio)
+    std::string volumeText() const;
+    std::string volumeIconName() const;
+    bool volumeToolBox(int &x, int &w) const;
+    void volumeChanged();
+    // the wheel (steps, negative up) over the toolbar: true when a tool takes it
+    bool scrollAt(double lx, double ly, int steps);
     void arrange();              // position on its output, reserve space
     void toggleVisible();
     void toggleAbove();
@@ -67,7 +77,7 @@ public:
 
 private:
     enum class ToolType { PrevWorkspace, WorkspaceName, NextWorkspace, Iconbar, SystemTray,
-                          PrevWindow, NextWindow, Clock, KeyboardLayout, Fps, Button };
+                          PrevWindow, NextWindow, Clock, KeyboardLayout, Fps, Volume, Button };
     struct Tool {
         ToolType type;
         std::string name; // for custom buttons
@@ -133,6 +143,10 @@ private:
     uint64_t m_fpsFrames = 0;
     uint32_t m_fpsAtMs = 0;
     std::string m_lastFps;
+    std::string m_lastVolume; // the text and icon drawn
+    SurfacePtr m_volumeIcon;  // loaded for m_volumeIconKey (name, size, colour)
+    std::string m_volumeIconKey;
+    bool hasTool(ToolType t) const;
     wl_event_source *m_hideTimer = nullptr;
     // dimming: a black rectangle over it, its alpha faded
     wlr_scene_rect *m_dimRect = nullptr;

@@ -39,8 +39,9 @@ inline constexpr const char *kDefaultToolbarTools =
 // the tools in their default order (the ones the toolbar knows)
 const std::vector<std::string> &toolbarToolOrder();
 
-// The fps tool's text (toolbar.fpsFormat): each %d the number, %% a %,
-// the rest as it is (not a printf format: any text is safe).
-std::string formatFps(const std::string &fmt, int fps);
+// A number tool's text (toolbar.fpsFormat, toolbar.volumeFormat): each %d
+// the number, %% a %, the rest as it is (not a printf format: any text is
+// safe).
+std::string formatNumber(const std::string &fmt, int fps);
 
 } // namespace fbwl
