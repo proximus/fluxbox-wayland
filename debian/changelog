@@ -1,3 +1,36 @@
+fluxbox-wayland (0.2.0) unstable; urgency=medium
+
+  * Daily use (milestone 0.2):
+    - X11 programs through XWayland tested and fixed: placement, dialogs,
+      menus and tooltips, focus, drag and drop, clipboard, programs that
+      move their own window (#2); XEmbed tray icons of X11 programs (#20).
+    - System tray (StatusNotifierItem host, dbusmenu) (#6), the slit (#7).
+    - Text input dialogs and a built-in run dialog (#8).
+    - Each monitor's mode, scale, position, transform and adaptive sync in
+      init-wayland (#13); keyboard layouts and input devices without
+      environment variables (#14), the layout in the toolbar (#49).
+    - Lock the screen on idle and before sleep (#22); Restart keeps the
+      programs running (#23).
+    - fluxbox' tabs, iconbar, toolbar menus, tooltips, Remember menu,
+      urgency and focus protection (#30-#35); Attach (#54).
+    - Dialogs with a parent (xdg-dialog-v1, xdg-foreign) (#43); a
+      clipboard that outlives its program (#50).
+    - A new user gets a default configuration, an Applications menu and a
+      scale that suits the monitor (#57).
+    - The special keys work out of the box: volume, mute, microphone,
+      media keys (MPRIS), a monitor's brightness (DDC/CI), browser, mail,
+      file manager, calculator, screenshot, lock; a level on screen (#61).
+    - Firefox no longer freezes on NVIDIA: every commit's explicit sync
+      release point is signalled (#55, #58); FBWL_TRACE debugging traces.
+  * Also in this release: adaptive sync per monitor, the desktop held at
+    the highest rate (#18); tearing for fullscreen games (#44); the fps
+    toolbar tool and a Tools menu (#60).
+  * wlroots 0.19.3 with two XWayland fixes is bundled and linked in
+    (Ubuntu 26.04 has 0.19.2) (#62, #27).
+  * Packages as GitHub releases (#28).
+
+ -- Samuel Gabrielsson <samuel.gabrielsson@gmail.com>  Mon, 28 Dec 2026 18:00:00 +0100
+
 fluxbox-wayland (0.1.0) unstable; urgency=medium
 
   * First package: fluxbox as a wlroots Wayland compositor.
