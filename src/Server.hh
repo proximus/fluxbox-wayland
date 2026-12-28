@@ -30,6 +30,7 @@ class Ipc;
 class Keys;
 class LayerSurface;
 class Menu;
+class VolumeSlider;
 class Output;
 class SyncRelease;
 class ProcessRunner;
@@ -169,6 +170,10 @@ public:
     std::unique_ptr<Mpris> mpris;            // MediaPlayPause, MediaNext, ... (MPRIS)
     std::unique_ptr<Brightness> brightness;  // SetBrightness (DDC/CI)
     std::unique_ptr<LevelOsd> levelOsd;      // the volume and brightness level on screen
+    std::unique_ptr<VolumeSlider> volumeSlider; // a left click on the volume tool
+    // the slider at the volume tool `tool` (its box), centred on x; closed
+    // with the menus (hideMenus)
+    void showVolumeSlider(const wlr_box &tool, int x);
     void refreshTooltipSoon();              // a title changed, buttons came or went: look again
     // the topmost node at a point that takes input: not the drag icons (a
     // program's drag icon is under the pointer; counted, the drag and its

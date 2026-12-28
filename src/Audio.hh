@@ -39,6 +39,9 @@ public:
     // another program, pasystray, a program's own volume): PipeWire's
     // (PulseAudio's) change events, pactl subscribe. Read them now.
     void follow();
+    // a change asked for is not read back yet (the slider keeps showing
+    // the level asked for until then)
+    bool changing() const { return m_busy || m_change.has_value() || m_toggleOut || m_toggleIn; }
 
 private:
     bool ready(); // the tool found (once), else said once

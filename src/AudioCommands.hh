@@ -36,4 +36,8 @@ std::vector<std::string> audioToggleMute(AudioTool t, bool input);
 std::vector<std::vector<std::string>> audioGetLevel(AudioTool t, bool input);
 std::optional<AudioLevel> parseAudioLevel(AudioTool t, const std::string &out);
 
+// the speaker for a level (the icon theme's audio-volume-* symbolic
+// icons): muted (also at 0), low, medium, high; medium while unknown
+std::string volumeIconName(const std::optional<AudioLevel> &l);
+
 } // namespace fbwl

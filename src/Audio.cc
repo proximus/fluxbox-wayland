@@ -6,6 +6,7 @@
 #include "Process.hh"
 #include "Programs.hh"
 #include "Server.hh"
+#include "VolumeSlider.hh"
 
 #include <cstdlib>
 #include <memory>
@@ -67,7 +68,9 @@ void Audio::queryStep(const std::shared_ptr<Query> &q, size_t i) {
 
 void Audio::showLevel(bool input, const std::optional<AudioLevel> &l) {
     store(input, l);
-    if (l && m_server.levelOsd)
+    // the open volume slider shows the volume itself
+    bool slider = !input && m_server.volumeSlider && m_server.volumeSlider->visible();
+    if (l && m_server.levelOsd && !slider)
         m_server.levelOsd->show(input ? "Microphone" : "Volume", l->percent, l->muted);
 }
 
@@ -178,8 +181,8 @@ void Audio::runNext() {
         m_busy = true;
         m_server.processes->run(audioToggleMute(*m_tool, input), [this, input](int, const std::string &) {
             query(input, [this, input](std::optional<AudioLevel> l) {
+                m_busy = false; // done before it is told (changing())
                 showLevel(input, l);
-                m_busy = false;
                 runNext();
             });
         });
@@ -200,8 +203,8 @@ void Audio::runNext() {
         int target = applyLevelChange(before->percent, c);
         m_server.processes->run(audioSetVolume(*m_tool, target), [this](int, const std::string &) {
             query(false, [this](std::optional<AudioLevel> l) {
-                showLevel(false, l);
                 m_busy = false;
+                showLevel(false, l);
                 runNext();
             });
         });

@@ -16,6 +16,7 @@
 #include "OutputModes.hh"
 #include "Tray.hh"
 #include "Server.hh"
+#include "VolumeSlider.hh"
 #include "StringUtil.hh"
 #include "Window.hh"
 
@@ -362,6 +363,11 @@ std::string Ipc::handle(const std::string &line) {
         // _slit: the slit (placement, layer, hidden, geometry), then each
         // dock app: name and x,y,WxH
         return s.slit ? s.slit->describe() : "visible=0\n";
+    }
+    if (cmd == "_volumeslider") {
+        // _volumeslider: the volume tool's slider, its level, where its bar
+        // and speaker are
+        return s.volumeSlider ? s.volumeSlider->describe() : std::string("shown=0\n");
     }
     if (cmd == "_osd") {
         // _osd: the level shown for the volume and brightness keys

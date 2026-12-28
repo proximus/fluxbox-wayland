@@ -1555,6 +1555,13 @@ static void testSpecialKeys() {
     auto wm = parseAudioLevel(AudioTool::Wpctl, "Volume: 0.30 [MUTED]\n");
     CHECK(wm && wm->percent == 30 && wm->muted);
     CHECK(!parseAudioLevel(AudioTool::Wpctl, "nothing\n"));
+    // the speaker for a level (the volume tool, its slider)
+    CHECK_EQ(volumeIconName(std::nullopt), std::string("audio-volume-medium-symbolic"));
+    CHECK_EQ(volumeIconName(AudioLevel{80, true}), std::string("audio-volume-muted-symbolic"));
+    CHECK_EQ(volumeIconName(AudioLevel{0, false}), std::string("audio-volume-muted-symbolic"));
+    CHECK_EQ(volumeIconName(AudioLevel{33, false}), std::string("audio-volume-low-symbolic"));
+    CHECK_EQ(volumeIconName(AudioLevel{34, false}), std::string("audio-volume-medium-symbolic"));
+    CHECK_EQ(volumeIconName(AudioLevel{67, false}), std::string("audio-volume-high-symbolic"));
     auto p = parseAudioLevel(AudioTool::Pactl,
                              "Volume: front-left: 29491 /  45% / -20.81 dB,   front-right: 29491 /  45% / -20.81 dB\n"
                              "        balance 0.00\nMute: yes\n");

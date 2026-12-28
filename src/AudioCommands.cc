@@ -84,4 +84,16 @@ std::optional<AudioLevel> parseAudioLevel(AudioTool t, const std::string &out) {
     return l;
 }
 
+std::string volumeIconName(const std::optional<AudioLevel> &l) {
+    if (!l)
+        return "audio-volume-medium-symbolic";
+    if (l->muted || l->percent == 0)
+        return "audio-volume-muted-symbolic";
+    if (l->percent >= 67)
+        return "audio-volume-high-symbolic";
+    if (l->percent >= 34)
+        return "audio-volume-medium-symbolic";
+    return "audio-volume-low-symbolic";
+}
+
 } // namespace fbwl

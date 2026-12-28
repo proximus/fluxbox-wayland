@@ -10,6 +10,7 @@
 #include "Keys.hh"
 #include "LayerShell.hh"
 #include "Menu.hh"
+#include "VolumeSlider.hh"
 #include "ResizeDirection.hh"
 #include "Output.hh"
 #include "ScreenIdle.hh"
@@ -1106,6 +1107,15 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         break;
     }
 
+    // the volume slider: dragged, or the pointer over it
+    if (volumeSlider && volumeSlider->visible() && (volumeSlider->dragging() || volumeSlider->contains(cx, cy))) {
+        volumeSlider->motion(cy);
+        wlr_seat_pointer_notify_clear_focus(seat);
+        m_pointerFocusSurface = nullptr;
+        setCursorImage("default");
+        return;
+    }
+
     // menus are on top of everything
     if (Menu *m = openMenu()) {
         if (Menu *under = m->menuAt(cx, cy)) {
@@ -1350,6 +1360,30 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
         return;
     }
 
+    // --- the volume slider ------------------------------------------------------------------
+    if (volumeSlider && volumeSlider->visible()) {
+        if (!pressed && volumeSlider->dragging()) {
+            volumeSlider->release();
+            return;
+        }
+        if (volumeSlider->contains(cx, cy)) {
+            if (pressed)
+                volumeSlider->press(cx, cy);
+            return;
+        }
+        if (pressed) {
+            bool onTool = volumeSlider->onTool(cx, cy);
+            hideMenus();
+            if (onTool) {
+                // the tool again: closed, that is all (not opened again
+                // by the release)
+                m_grab.context = 0;
+                return;
+            }
+            // continue: the click also acts on what is under the pointer
+        }
+    }
+
     // --- menus ------------------------------------------------------------------------------
     if (Menu *m = openMenu()) {
         Menu *under = m->menuAt(cx, cy);
@@ -1592,6 +1626,11 @@ void Server::onCursorAxis(wlr_pointer_axis_event *ev) {
     }
     unsigned mods = currentModifiers();
 
+    if (volumeSlider && volumeSlider->contains(cx, cy)) {
+        if (steps != 0)
+            volumeSlider->scroll(steps);
+        return;
+    }
     if (Menu *m = openMenu()) {
         if (Menu *under = m->menuAt(cx, cy)) {
             if (under->scrollAt(cx, cy, steps))

@@ -26,6 +26,7 @@
 #include "Slit.hh"
 #include "Process.hh"
 #include "LevelOsd.hh"
+#include "VolumeSlider.hh"
 #include "Mpris.hh"
 #include "Audio.hh"
 #include "SyncRelease.hh"
@@ -235,6 +236,7 @@ Server::~Server() {
     mpris.reset(); // its session bus connection
     brightness.reset();
     levelOsd.reset(); // its timer and scene node
+    volumeSlider.reset();
     m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
     reapXembed(true); // the X11 tray helper: its icons back to the root window
     if (m_xembedTimer)
@@ -545,10 +547,13 @@ bool Server::init(const Options &o) {
             toolbar->volumeChanged();
         for (Menu *m = openMenu(); m; m = m->openSubmenu)
             m->render(); // a volume menu's number and ticks
+        if (volumeSlider)
+            volumeSlider->update();
     };
     mpris = std::make_unique<Mpris>(*this);
     brightness = std::make_unique<Brightness>(*this);
     levelOsd = std::make_unique<LevelOsd>(*this);
+    volumeSlider = std::make_unique<VolumeSlider>(*this);
     loadConfig();
     m_appliedScale = scaleSettingText(); // the outputs get it (or their own) when they come
     // FBWL_TEST_KEYBOARD=1: a keyboard of the seat that no program sends
@@ -2385,6 +2390,8 @@ void Server::hideMenus() {
                     modeTrialMenu.get(), trayMenu.get()})
         if (m && m->visible())
             m->hide();
+    if (volumeSlider)
+        volumeSlider->hide();
     keyboardGrab = nullptr;
     if (m_grab.mode == Grab::Menu)
         m_grab.mode = Grab::None;
@@ -2399,6 +2406,22 @@ void Server::hideMenus() {
                 s->m_menusStale = true;
         }, this);
     }
+}
+
+void Server::showVolumeSlider(const wlr_box &tool, int x) {
+    if (locked || !volumeSlider)
+        return;
+    hideMenus();
+    volumeSlider->show(tool, x);
+    if (!volumeSlider->visible())
+        return;
+    keyboardGrab = [this](uint32_t sym, unsigned, bool pressed) {
+        if (!pressed)
+            return true;
+        if (!volumeSlider->visible())
+            return false;
+        return volumeSlider->handleKey(sym);
+    };
 }
 
 void Server::showWindowMenu(Window *w, int x, int y, bool kbd) {

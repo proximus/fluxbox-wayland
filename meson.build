@@ -89,6 +89,7 @@ srcs = files(
   'src/Process.cc',
   'src/Audio.cc',
   'src/LevelOsd.cc',
+  'src/VolumeSlider.cc',
   'src/UserBus.cc',
   'src/Mpris.cc',
   'src/Brightness.cc',

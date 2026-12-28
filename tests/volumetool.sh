@@ -3,7 +3,8 @@
 # of the default output (here a fake wpctl that keeps a level); it follows
 # changes made elsewhere through the change events (a fake pactl subscribe
 # fed by this test); the wheel over it changes the volume, middle click
-# mutes, a left click shows the volume menu whose number sets it.
+# mutes, a right click shows the volume menu whose number sets it, a left
+# click the slider (#66).
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -63,15 +64,47 @@ check "down: -5%" "$(level)" 80
 I click 2; sleep 0.6
 check "middle click: mute" "$(test -f $CFG/muted && echo muted) $(tb volumeicon)" "muted audio-volume-muted-symbolic"
 I click 2; sleep 0.6
-# a left click: the volume menu, its number sets the volume
-I click 1; sleep 0.5
-check "a left click: the volume menu" "$($H remote _menu)" open
+# a right click: the volume menu, its number sets the volume
+I click 3; sleep 0.5
+check "a right click: the volume menu" "$($H remote _menu)" open
 check "with the volume as a number" "$($H remote '_menuitem Volume: 80' | grep -c none)" 0
 I move $($H remote '_menuitem Volume') \; scroll -2; sleep 0.8
 check "the wheel over the number: +10%" "$(level) $(tb volume)" "90 90%"
 I move $($H remote '_menuitem Mute microphone') click 1; sleep 0.6
 check "Mute microphone" "$(test -f $CFG/micmuted && echo muted)" muted
+I key Escape; sleep 1.6
+# a left click: the slider at the tool
+vs() { $H remote _volumeslider | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+I move $MX $MY click 1; sleep 0.5
+check "a left click: the slider, at the level" "$(vs shown) $(vs level)" "1 90"
+VG=$(vs geom); VY=${VG#*,}; VY=${VY%%,*}; VH=${VG##*x}
+check "above the toolbar at the bottom" "$((VY + VH <= TY))" 1
+BAR=$(vs bar); BX=${BAR%%,*}; R=${BAR#*,}; BT=${R%,*}; BB=${R#*,}
+I move $BX $(( (BT + BB) / 2 )) \; scroll 1; sleep 0.6
+check "the wheel over it: -5%, no OSD over it" "$(level) $(vs level) $($H remote _osd)" "85 85 shown=0"
+# a press on the bar sets it there, dragging follows (one pointer: it
+# lets go of the button when it ends)
+I move $BX $(( (BT + BB) / 2 )) click 1; sleep 0.5
+check "a press in the middle of the bar: 50%" "$(level) $(vs level)" "50 50"
+Q=$(( BB - (BB - BT) / 4 ))
+I down 1 \; wait 200 \; move $BX $Q \; wait 400 \; up 1; sleep 0.5
+check "dragged down a quarter: 25%" "$(level) $(vs level)" "25 25"
+I down 1 \; wait 200 \; move $BX $(( BT - 40 )) \; wait 400 \; up 1; sleep 0.5
+check "dragged above the bar: 100%, still shown" "$(level) $(vs level) $(vs shown)" "100 100 1"
+I key Down; sleep 0.5
+check "Down: -5%" "$(level)" 95
+SP=$(vs speaker)
+I move ${SP%,*} ${SP#*,} click 1; sleep 0.6
+check "the speaker: mutes" "$(test -f $CFG/muted && echo muted) $(vs muted)" "muted 1"
+I click 1; sleep 0.6
 I key Escape; sleep 0.3
+check "Escape closes it" "$(vs shown)" 0
+I move $MX $MY click 1; sleep 0.4
+I click 1; sleep 0.4
+check "a click on the tool again closes it" "$(vs shown) $($H remote _menu)" "0 closed"
+I click 1; sleep 0.4
+I move $BX 20 click 1; sleep 0.4
+check "a click elsewhere closes it" "$(vs shown)" 0
 exec 3>&-
 $H stop
 exit $fail

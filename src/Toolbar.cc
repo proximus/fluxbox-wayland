@@ -773,16 +773,7 @@ std::string Toolbar::volumeText() const {
 std::string Toolbar::volumeIconName() const {
     if (!hasTool(ToolType::Volume))
         return {};
-    const std::optional<AudioLevel> *o = m_server.audio ? &m_server.audio->output() : nullptr;
-    if (!o || !*o)
-        return "audio-volume-medium-symbolic";
-    if ((*o)->muted || (*o)->percent == 0)
-        return "audio-volume-muted-symbolic";
-    if ((*o)->percent >= 67)
-        return "audio-volume-high-symbolic";
-    if ((*o)->percent >= 34)
-        return "audio-volume-medium-symbolic";
-    return "audio-volume-low-symbolic";
+    return fbwl::volumeIconName(m_server.audio ? m_server.audio->output() : std::nullopt);
 }
 
 bool Toolbar::volumeToolBox(int &x, int &w) const {
@@ -1044,13 +1035,17 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         else
             toolbarMenu();
     } else if (tt == ToolType::Volume) {
-        // left: the volume menu; middle: mute; right: the toolbar menu
-        if (clicked && btn == 1)
+        // left: the slider; right: the volume menu; middle: mute
+        if (clicked && btn == 1) {
+            wlr_box b = box();
+            int bw = m_server.theme.toolbar.borderWidth;
+            const Tool &t = m_tools[ti];
+            m_server.showVolumeSlider({b.x + bw + t.x, b.y, t.w, b.height}, static_cast<int>(lx));
+        } else if (clicked && btn == 3) {
             m_server.showTrayMenu(buildVolumeMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
-        else if (clicked && btn == 2 && m_server.audio)
+        } else if (clicked && btn == 2 && m_server.audio) {
             m_server.audio->toggleMute(false);
-        else
-            toolbarMenu();
+        }
     } else if (tt == ToolType::WorkspaceName) {
         // like fluxbox' ToolFactory: left the previous workspace, right the next
         if (clicked && btn == 1)
