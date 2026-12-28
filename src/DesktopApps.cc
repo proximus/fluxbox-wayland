@@ -372,7 +372,9 @@ bool parseDesktopEntry(const std::string &text, const std::string &id, const Des
     out.id = id;
     out.name = trim(name);
     out.icon = unescapeValue(get("Icon"));
-    out.category = categoryOf(splitList(get("Categories")));
+    out.categories = splitList(get("Categories"));
+    out.category = categoryOf(out.categories);
+    out.mimeTypes = splitList(get("MimeType"));
     std::string cmd = execToCommand(exec, out.name, out.icon, file);
     if (cmd.empty())
         return false;
@@ -402,5 +404,30 @@ std::string applicationsSignature(const std::vector<std::string> &dirs) {
         collectMtimes(d, 0, sig);
     return sig;
 }
+
+namespace {
+struct AppsCache {
+    bool loaded = false;
+    std::string signature;
+    std::vector<DesktopApp> apps;
+};
+AppsCache &appsCache() {
+    static AppsCache c;
+    return c;
+}
+} // namespace
+
+const std::vector<DesktopApp> &cachedApplications(const std::vector<std::string> &dirs, const DesktopEnv &env) {
+    AppsCache &c = appsCache();
+    std::string sig = applicationsSignature(dirs);
+    if (!c.loaded || sig != c.signature) {
+        c.loaded = true;
+        c.signature = sig;
+        c.apps = readApplications(dirs, env);
+    }
+    return c.apps;
+}
+
+void forgetApplications() { appsCache().loaded = false; }
 
 } // namespace fbwl

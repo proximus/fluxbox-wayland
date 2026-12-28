@@ -16,6 +16,8 @@ struct DesktopApp {
     std::string command;  // the command line to run (sh), field codes done, a terminal for Terminal=true
     std::string icon;     // Icon=: an icon name or a file
     std::string category; // a key of appCategories(), "" for Other
+    std::vector<std::string> categories; // Categories= (Calculator: the calculator key)
+    std::vector<std::string> mimeTypes;  // MimeType= (a default application's fallback)
     // Wine's entries (applications/wine/Programs/...): their folders there,
     // for the Wine submenu (as Wine's own menu files nest them)
     std::vector<std::string> folders;
@@ -69,5 +71,12 @@ std::vector<DesktopApp> readApplications(const std::vector<std::string> &dirs, c
 // Changes when a program is installed or removed: the directories' (and
 // their subdirectories') modification times.
 std::string applicationsSignature(const std::vector<std::string> &dirs);
+
+// readApplications, read again when a directory changed
+// (applicationsSignature): the Applications menu and OpenDefault.
+const std::vector<DesktopApp> &cachedApplications(const std::vector<std::string> &dirs, const DesktopEnv &env);
+// read again at the next cachedApplications (Reconfigure: an entry edited in
+// place or a program removed changes no directory)
+void forgetApplications();
 
 } // namespace fbwl

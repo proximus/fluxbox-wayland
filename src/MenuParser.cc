@@ -177,7 +177,7 @@ void addApplicationGroups(Menu &menu) {
         c.loaded = true;
         c.signature = sig;
         c.theme = theme;
-        c.apps = readApplications(dirs, currentDesktopEnv());
+        c.apps = cachedApplications(dirs, currentDesktopEnv());
         c.iconFiles.clear();
         for (const DesktopApp &a : c.apps)
             c.iconFiles.push_back(appIconFile(a.icon, theme));
@@ -1075,6 +1075,7 @@ std::unique_ptr<Menu> buildMenuFromFile(Server &s, const std::string &path, std:
     // the menu is built again on Reconfigure: the programs read again then
     // too (an entry edited in place does not change its directory)
     appMenuCache().loaded = false;
+    forgetApplications();
     MenuFile mf = parseMenuFile(path);
     if (files)
         *files = mf.files;

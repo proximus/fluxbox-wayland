@@ -115,6 +115,7 @@ core_srcs = files(
   'src/Programs.cc',
   'src/MediaPlayers.cc',
   'src/DdcCommands.cc',
+  'src/MimeDefaults.cc',
   'src/ReleaseLedger.cc',
 )
 

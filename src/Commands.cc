@@ -2,6 +2,9 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Commands.hh"
 #include "Audio.hh"
+#include "IconTheme.hh"
+#include "Programs.hh"
+#include "MimeDefaults.hh"
 #include "Brightness.hh"
 #include "Mpris.hh"
 
@@ -397,6 +400,57 @@ const std::map<std::string, Factory> &factories() {
             Output *o = s.cursorOutput();
             if (o)
                 s.brightness->change(o->name(), *c);
+        };
+    };
+    // OpenDefault browser|mail|files|calculator: the user's default program
+    // (mimeapps.list), the calculator by its category
+    f["opendefault"] = [](const std::string &a) -> Fn {
+        std::string kind = toLower(trim(a));
+        return [kind](Server &s, CmdContext &) {
+            std::vector<std::string> dirs = applicationDirs();
+            DesktopEnv env = currentDesktopEnv();
+            const std::vector<DesktopApp> &apps = cachedApplications(dirs, env); // the cache's own
+            const DesktopApp *app = nullptr;
+            if (kind == "calculator") {
+                app = appWithCategory("Calculator", apps);
+            } else {
+                std::vector<std::string> types = defaultKindTypes(kind);
+                if (types.empty()) {
+                    wlr_log(WLR_ERROR, "OpenDefault %s: browser, mail, files or calculator", kind.c_str());
+                    return;
+                }
+                std::vector<std::string> texts;
+                for (const std::string &f : mimeappsFiles(currentMimeEnv())) {
+                    bool ok = false;
+                    std::string t = readFile(f, &ok);
+                    if (ok)
+                        texts.push_back(t);
+                }
+                app = defaultAppFor(types, texts, apps);
+            }
+            if (!app) {
+                wlr_log(WLR_ERROR, "OpenDefault %s: no program for it is installed", kind.c_str());
+                return;
+            }
+            s.spawn(app->command);
+        };
+    };
+    // Screenshot: flameshot's own (an area, then what to do with it), else
+    // grim: with slurp an area, else the whole screen, into the pictures folder
+    f["screenshot"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) {
+            const char *path = getenv("PATH");
+            if (!findProgram("flameshot", path).empty()) {
+                s.spawn("flameshot gui");
+                return;
+            }
+            if (findProgram("grim", path).empty()) {
+                wlr_log(WLR_ERROR, "Screenshot: neither flameshot nor grim is installed");
+                return;
+            }
+            std::string area = findProgram("slurp", path).empty() ? "" : "-g \"$(slurp)\" ";
+            s.spawn("d=$(xdg-user-dir PICTURES 2>/dev/null); [ -d \"$d\" ] || d=\"$HOME/Pictures\"; mkdir -p \"$d\"; "
+                    "grim " + area + "\"$d/Screenshot-$(date +%Y-%m-%d-%H%M%S).png\"");
         };
     };
     // the playing media player (MPRIS)

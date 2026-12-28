@@ -5,6 +5,7 @@
 #include "AudioCommands.hh"
 #include "MediaPlayers.hh"
 #include "DdcCommands.hh"
+#include "MimeDefaults.hh"
 #include "Programs.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
@@ -1437,6 +1438,46 @@ static void testAdaptiveSync() {
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
 }
 
+static void testMimeDefaults() {
+    MimeEnv e;
+    e.configHome = "/h/.config";
+    e.dataHome = "/h/.local/share";
+    e.configDirs = {"/etc/xdg"};
+    e.dataDirs = {"/usr/share"};
+    e.desktops = {"gnome"};
+    std::vector<std::string> files = mimeappsFiles(e);
+    CHECK(!files.empty() && files[0] == "/h/.config/gnome-mimeapps.list");
+    CHECK(files.size() > 1 && files[1] == "/h/.config/mimeapps.list");
+    CHECK(files.back() == "/usr/share/applications/defaults.list");
+    const char *mine = "[Added Associations]\nx-scheme-handler/https=chrome.desktop;\n"
+                       "[Default Applications]\nx-scheme-handler/https=firefox_firefox.desktop\n"
+                       "inode/directory=thunar.desktop;nautilus.desktop;\n";
+    CHECK(mimeappsDefaults(mine, "x-scheme-handler/https") == std::vector<std::string>{"firefox_firefox.desktop"});
+    CHECK(mimeappsDefaults(mine, "inode/directory") ==
+          (std::vector<std::string>{"thunar.desktop", "nautilus.desktop"}));
+    CHECK(mimeappsDefaults(mine, "text/plain").empty());
+    std::vector<DesktopApp> apps(4);
+    apps[0].id = "chrome";
+    apps[0].mimeTypes = {"x-scheme-handler/https", "text/html"};
+    apps[1].id = "firefox_firefox";
+    apps[2].id = "nautilus";
+    apps[3].id = "gnome-calculator";
+    apps[3].categories = {"GNOME", "Utility", "Calculator"};
+    const char *system = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
+    // the user's default wins; one not installed (thunar) is passed over
+    const DesktopApp *b = defaultAppFor(defaultKindTypes("browser"), {mine, system}, apps);
+    CHECK(b && b->id == "firefox_firefox");
+    const DesktopApp *f = defaultAppFor(defaultKindTypes("files"), {mine, system}, apps);
+    CHECK(f && f->id == "nautilus");
+    // no default installed: a program that says it handles it
+    const DesktopApp *h = defaultAppFor({"text/html"}, {mine}, apps);
+    CHECK(h && h->id == "chrome");
+    CHECK(!defaultAppFor(defaultKindTypes("mail"), {mine, system}, apps));
+    const DesktopApp *c = appWithCategory("Calculator", apps);
+    CHECK(c && c->id == "gnome-calculator");
+    CHECK(defaultKindTypes("music").empty());
+}
+
 static void testDdc() {
     const char *detect = "Display 1\n   I2C bus:          /dev/i2c-2\n   DRM connector:    card1-DP-1\n"
                          "   Monitor:          GBT:AORUS FO32U2P:24090B001535\n\n"
@@ -1690,6 +1731,7 @@ int main() {
     testSpecialKeys();
     testMediaPlayers();
     testDdc();
+    testMimeDefaults();
     testAdaptiveSync();
     testReleaseLedger();
     testToolbarDim();

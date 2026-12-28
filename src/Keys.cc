@@ -109,7 +109,15 @@ const char *Keys::specialKeyDefaults() {
            "XF86AudioPrev :MediaPrevious\n"
            "XF86AudioStop :MediaStop\n"
            "XF86MonBrightnessUp :SetBrightness +10%\n"
-           "XF86MonBrightnessDown :SetBrightness -10%\n";
+           "XF86MonBrightnessDown :SetBrightness -10%\n"
+           "XF86WWW :OpenDefault browser\n"
+           "XF86HomePage :OpenDefault browser\n"
+           "XF86Mail :OpenDefault mail\n"
+           "XF86Explorer :OpenDefault files\n"
+           "XF86MyComputer :OpenDefault files\n"
+           "XF86Calculator :OpenDefault calculator\n"
+           "Print :Screenshot\n"
+           "XF86ScreenSaver :LockScreen\n";
 }
 
 bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContext &ctx, Command **ran) {

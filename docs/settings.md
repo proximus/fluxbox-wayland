@@ -201,7 +201,7 @@ All in init-wayland. Without a setting the device's or the system's value
 | Setting | File | Type / values | Default | What it does |
 |---|---|---|---|---|
 | `session.keyFile` | init | path | `~/.fluxbox/keys` | key and mouse bindings |
-| `session.keyDefaults` | init | `true`, `false` | `true` | | the special keys (volume, mute, microphone mute, the media keys, brightness) work without lines in the keys file: a key the keys file does not bind runs its built-in default (below); `false`: only the keys file |
+| `session.keyDefaults` | init | `true`, `false` | `true` | | the special keys (volume, mute, microphone mute, the media keys, brightness, browser, mail, files, calculator, screenshot, lock) work without lines in the keys file: a key the keys file does not bind runs its built-in default (below); `false`: only the keys file |
 | `session.appsFile` | init | path | `~/.fluxbox/apps` | per program rules (see Apps file) |
 | `session.styleFile` | init | path of a style file or directory | | the style |
 | `session.styleOverlay` | init | path | `~/.fluxbox/overlay` | style keys that win over the style |
@@ -282,6 +282,14 @@ Without lines in the keys file (`session.keyDefaults`), these keys do:
 | `XF86AudioPlay`, `XF86AudioPause` | `MediaPlayPause` |
 | `XF86AudioNext`, `XF86AudioPrev`, `XF86AudioStop` | `MediaNext`, `MediaPrevious`, `MediaStop` |
 | `XF86MonBrightnessUp`, `XF86MonBrightnessDown` | `SetBrightness +10%`, `SetBrightness -10%` |
+| `XF86WWW`, `XF86HomePage` | `OpenDefault browser` |
+| `XF86Mail` | `OpenDefault mail` |
+| `XF86Explorer`, `XF86MyComputer` | `OpenDefault files` |
+| `XF86Calculator` | `OpenDefault calculator` |
+| `Print` | `Screenshot` |
+| `XF86ScreenSaver` | `LockScreen` |
+
+The sleep and power keys are logind's (the system's HandleSuspendKey, HandlePowerKey).
 
 A binding of the key in the keys file wins.
 
@@ -297,6 +305,8 @@ For key bindings and menus, besides fluxbox' commands (fluxbox-keys(5)):
 | `SetVolume +5%`, `SetVolume -5%`, `SetVolume 50%` | the default output's volume, kept within 0..100 %, shown on screen; repeats while its key is held. Through `wpctl` (PipeWire), else `pactl` |
 | `ToggleMute`, `ToggleMicMute` | mute the default output / input, or unmute it |
 | `SetBrightness +10%`, `SetBrightness -10%`, `SetBrightness 50%` | the brightness of the monitor under the pointer, its own (DDC/CI, with `ddcutil`: installed, and the user may use /dev/i2c-*), shown on screen; repeats while its key is held |
+| `OpenDefault browser`, `mail`, `files`, `calculator` | the user's default program for web links, mail links, folders (mimeapps.list, as set in the desktop's settings or with xdg-mime), else one that handles them; the calculator: a program with Categories=Calculator |
+| `Screenshot` | `flameshot gui`, else `grim` (an area with `slurp`, else the whole screen) into the pictures folder |
 | `MediaPlayPause`, `MediaNext`, `MediaPrevious`, `MediaStop` | the media player playing (MPRIS: mpv, Firefox, Spotify, ...), else the one that played last |
 | `SetOutputMode NAME WxH@HZ` | a monitor's mode |
 | `SetFocusProtection gain\|refuse\|deny\|lock\|none` | the window's focus protection |
