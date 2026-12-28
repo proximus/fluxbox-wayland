@@ -152,6 +152,60 @@ std::string iconbarWithOption(const std::string &mode, const std::string &option
     return joinMode(words, rest);
 }
 
+const std::vector<std::string> &toolbarToolOrder() {
+    static const std::vector<std::string> order = {"prevworkspace", "workspacename", "nextworkspace", "iconbar",
+                                                   "systemtray", "prevwindow", "nextwindow", "keyboardlayout",
+                                                   "fps", "clock"};
+    return order;
+}
+
+namespace {
+
+std::vector<std::string> toolList(const std::string &tools) {
+    std::vector<std::string> out;
+    for (const std::string &t : split(tools, ','))
+        if (!trim(t).empty())
+            out.push_back(trim(t));
+    return out;
+}
+
+} // namespace
+
+bool toolsHas(const std::string &tools, const std::string &tool) {
+    for (const std::string &t : toolList(tools))
+        if (iequals(t, tool))
+            return true;
+    return false;
+}
+
+std::string toolsWith(const std::string &tools, const std::string &tool, bool on) {
+    std::vector<std::string> list = toolList(tools);
+    std::vector<std::string> out;
+    for (const std::string &t : list)
+        if (!iequals(t, tool))
+            out.push_back(t);
+    if (on) {
+        // after the last tool that comes before it in the default order
+        const auto &order = toolbarToolOrder();
+        auto rank = [&](const std::string &t) {
+            for (size_t i = 0; i < order.size(); ++i)
+                if (iequals(order[i], t))
+                    return static_cast<int>(i);
+            return -1;
+        };
+        int mine = rank(tool);
+        size_t at = 0;
+        for (size_t i = 0; i < out.size(); ++i)
+            if (rank(out[i]) >= 0 && rank(out[i]) < mine)
+                at = i + 1;
+        out.insert(out.begin() + static_cast<long>(at), toLower(tool));
+    }
+    std::string s;
+    for (const std::string &t : out)
+        s += (s.empty() ? "" : ", ") + t;
+    return s;
+}
+
 std::string formatFps(const std::string &fmt, int fps) {
     std::string out;
     for (size_t i = 0; i < fmt.size(); ++i) {

@@ -133,6 +133,18 @@ I click 3; sleep 0.3
 check "right click: the next (1)" "$(ws)" 1
 check "no menu from it" "$($H remote _menu)" closed
 
+# Tools: a tick per tool; FPS added in its place (before the clock), then
+# removed again, the other tools kept
+menu
+I move $($H remote '_menuitem Tools'); sleep 0.4; I key Right; sleep 0.3
+check "Tools: FPS not ticked" "$($H remote '_menuitem FPS' | grep -c none)" 0
+I move $($H remote '_menuitem FPS') click 1; sleep 0.6
+check "FPS added, before the clock" "$(res toolbar.tools)" "workspacename, iconbar, fps, clock"
+check "the toolbar shows it" "$(tb fps | sed 's/^[0-9]*/N/')" "N fps"
+I move $($H remote '_menuitem FPS') click 1; sleep 0.6
+check "FPS removed again" "$(res toolbar.tools) $(tb fps)" "workspacename, iconbar, clock "
+I key Escape; I key Escape; sleep 0.2
+
 $H stop >/dev/null 2>&1
 [ $fail = 0 ] && echo "all toolbar menu tests passed"
 exit $fail

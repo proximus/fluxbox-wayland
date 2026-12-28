@@ -1287,6 +1287,22 @@ static void testToolbarSettings() {
     CHECK_EQ(formatFps("%s %n %x", 1), std::string("%s %n %x"));
     CHECK_EQ(formatFps("fps", 5), std::string("fps"));
     CHECK_EQ(formatFps("%d/%d", 3), std::string("3/3"));
+    // toolbar.tools: on and off from the Tools menu, the others kept in order
+    const std::string mine = "prevworkspace, workspacename, nextworkspace, iconbar, keyboardlayout, fps, clock";
+    CHECK(toolsHas(mine, "fps"));
+    CHECK(toolsHas(" iconbar ,FPS", "fps"));
+    CHECK(!toolsHas(mine, "systemtray"));
+    CHECK_EQ(toolsWith(mine, "fps", false),
+             std::string("prevworkspace, workspacename, nextworkspace, iconbar, keyboardlayout, clock"));
+    // back to its place: after keyboardlayout, before the clock
+    CHECK_EQ(toolsWith(toolsWith(mine, "fps", false), "fps", true), mine);
+    CHECK_EQ(toolsWith("iconbar, clock", "systemtray", true), std::string("iconbar, systemtray, clock"));
+    CHECK_EQ(toolsWith("clock, iconbar", "fps", true), std::string("clock, iconbar, fps"));
+    CHECK_EQ(toolsWith("", "clock", true), std::string("clock"));
+    CHECK_EQ(toolsWith("clock", "clock", false), std::string(""));
+    // already there: not twice
+    CHECK_EQ(toolsWith("iconbar, fps", "fps", true), std::string("iconbar, fps"));
+    CHECK(toolsHas(kDefaultToolbarTools, "clock"));
 }
 
 static void testLayoutNames() {

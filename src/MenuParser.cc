@@ -674,6 +674,32 @@ std::unique_ptr<Menu> clockMenu(Server &s) {
 // The toolbar's menu (right click on the toolbar, Configuration > Toolbar),
 // like fluxbox': visible, auto hide, auto raise, width, maximize over, layer,
 // placement, alpha, ours dim when idle, and the iconbar's and the clock's.
+// The toolbar's tools (toolbar.tools): ticked the ones it has; a click adds
+// or removes one, the others keep their order.
+std::unique_ptr<Menu> toolbarToolsMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Tools");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        static const std::pair<const char *, const char *> labels[] = {
+            {"prevworkspace", "Previous workspace"}, {"workspacename", "Workspace name"},
+            {"nextworkspace", "Next workspace"},     {"iconbar", "Iconbar"},
+            {"systemtray", "System tray"},           {"prevwindow", "Previous window"},
+            {"nextwindow", "Next window"},           {"keyboardlayout", "Keyboard layout"},
+            {"fps", "FPS"},                          {"clock", "Clock"},
+        };
+        for (const auto &[tool, label] : labels) {
+            std::string t = tool;
+            auto &it = menu.addAction(label, [t](Server &s, CmdContext &) {
+                std::string tools = s.config.scr("toolbar.tools", kDefaultToolbarTools);
+                setAndApply(s, "toolbar.tools", toolsWith(tools, t, !toolsHas(tools, t)));
+            });
+            it.selected = [&s, t] { return toolsHas(s.config.scr("toolbar.tools", kDefaultToolbarTools), t); };
+            it.closeOnActivate = false;
+        }
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> toolbarMenu(Server &s) {
     auto m = std::make_unique<Menu>(s, "Toolbar");
     m->populate = [](Menu &menu) {
@@ -719,6 +745,7 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
                     setInt("toolbar.alpha"));
         menu.addSubmenu("Dim when idle", toolbarDimMenu(s));
         menu.addSeparator();
+        menu.addSubmenu("Tools", toolbarToolsMenu(s));
         menu.addSubmenu("Iconbar", iconbarMenu(s));
         menu.addSubmenu("Clock", clockMenu(s));
     };

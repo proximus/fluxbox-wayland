@@ -109,7 +109,7 @@ void Toolbar::reconfigure() {
     m_pinRight = pins("systray.pinRight");
 
     m_tools.clear();
-    std::string tools = c.scr("toolbar.tools", "prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock");
+    std::string tools = c.scr("toolbar.tools", kDefaultToolbarTools);
     for (const auto &t : split(tools, ',')) {
         std::string n = toLower(t);
         Tool tool;

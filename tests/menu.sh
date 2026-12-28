@@ -188,6 +188,17 @@ Configuration/
         25%
         50%
     --
+    Tools/
+      Previous workspace
+      Workspace name
+      Next workspace
+      Iconbar
+      System tray
+      Previous window
+      Next window
+      Keyboard layout
+      FPS
+      Clock
     Iconbar/
       None
       Icons

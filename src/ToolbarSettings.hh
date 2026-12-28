@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace fbwl {
 
@@ -25,6 +26,18 @@ bool iconbarOption(const std::string &mode, const std::string &option);
 std::string iconbarWithPattern(const std::string &mode, const std::string &pattern);
 // the mode with an option on or off, the pattern kept
 std::string iconbarWithOption(const std::string &mode, const std::string &option, bool on);
+
+// toolbar.tools: whether a tool is in the list (any case, spaces around
+// the commas), and the list with it added or removed. Added it goes to its
+// place in the default order (after the tools before it there, else
+// first); the other tools keep their order.
+bool toolsHas(const std::string &tools, const std::string &tool);
+std::string toolsWith(const std::string &tools, const std::string &tool, bool on);
+// toolbar.tools when the init file has none
+inline constexpr const char *kDefaultToolbarTools =
+    "prevworkspace, workspacename, nextworkspace, iconbar, systemtray, prevwindow, nextwindow, clock";
+// the tools in their default order (the ones the toolbar knows)
+const std::vector<std::string> &toolbarToolOrder();
 
 // The fps tool's text (toolbar.fpsFormat): each %d the number, %% a %,
 // the rest as it is (not a printf format: any text is safe).
