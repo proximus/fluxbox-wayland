@@ -284,7 +284,7 @@ Without lines in the keys file (`session.keyDefaults`), these keys do:
 | `XF86MonBrightnessUp`, `XF86MonBrightnessDown` | `SetBrightness +10%`, `SetBrightness -10%` |
 | `XF86WWW`, `XF86HomePage` | `OpenDefault browser` |
 | `XF86Mail` | `OpenDefault mail` |
-| `XF86Explorer`, `XF86MyComputer` | `OpenDefault files` |
+| `XF86Explorer`, `XF86MyComputer`, `Mod4 e` (Super+E, as in GNOME and KDE; keyboards with a file manager key send it) | `OpenDefault files` |
 | `XF86Calculator` | `OpenDefault calculator` |
 | `Print` | `Screenshot` |
 | `XF86ScreenSaver` | `LockScreen` |

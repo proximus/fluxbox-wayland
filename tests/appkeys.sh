@@ -42,6 +42,9 @@ rm -f $CFG/ran/*
 I key XF86Explorer; sleep 0.5
 check "the file manager key: no default, the one for folders" "$(ran)" fbwl-files
 rm -f $CFG/ran/*
+I key Super+e; sleep 0.5
+check "Super+E (a keyboard's file manager key sends it): the file manager" "$(ran)" fbwl-files
+rm -f $CFG/ran/*
 I key XF86Calculator; sleep 0.5
 check "the calculator key: Categories=Calculator" "$(ran)" fbwl-calc
 rm -f $CFG/ran/*

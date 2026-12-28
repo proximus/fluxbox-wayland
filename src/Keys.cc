@@ -115,6 +115,9 @@ const char *Keys::specialKeyDefaults() {
            "XF86Mail :OpenDefault mail\n"
            "XF86Explorer :OpenDefault files\n"
            "XF86MyComputer :OpenDefault files\n"
+           // the file manager's shortcut in GNOME, KDE and Windows (keyboards
+           // with a file manager key send it)
+           "Mod4 e :OpenDefault files\n"
            "XF86Calculator :OpenDefault calculator\n"
            "Print :Screenshot\n"
            "XF86ScreenSaver :LockScreen\n";
