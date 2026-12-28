@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Commands.hh"
 #include "Audio.hh"
+#include "Mpris.hh"
 
 #include "FocusProtection.hh"
 #include "Background.hh"
@@ -384,6 +385,19 @@ const std::map<std::string, Factory> &factories() {
     f["togglemicmute"] = [](const std::string &) -> Fn {
         return [](Server &s, CmdContext &) { s.audio->toggleMute(true); };
     };
+    // the playing media player (MPRIS)
+    auto media = [](Mpris::Command c) {
+        return [c](const std::string &) -> Fn {
+            return [c](Server &s, CmdContext &) {
+                if (s.mpris)
+                    s.mpris->send(c);
+            };
+        };
+    };
+    f["mediaplaypause"] = media(Mpris::Command::PlayPause);
+    f["medianext"] = media(Mpris::Command::Next);
+    f["mediaprevious"] = media(Mpris::Command::Previous);
+    f["mediastop"] = media(Mpris::Command::Stop);
     f["exit"] = f["quit"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.quit(); }; };
     f["restart"] = [](const std::string &a) -> Fn { return [a](Server &s, CmdContext &) { s.restart(a); }; };
     f["reconfig"] = f["reconfigure"] = [](const std::string &) -> Fn {

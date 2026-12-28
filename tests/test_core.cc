@@ -3,6 +3,7 @@
 #include "AdaptiveSync.hh"
 #include "AppsEdit.hh"
 #include "AudioCommands.hh"
+#include "MediaPlayers.hh"
 #include "Programs.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
@@ -1435,6 +1436,30 @@ static void testAdaptiveSync() {
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
 }
 
+static void testMediaPlayers() {
+    using P = MediaPlayer;
+    std::vector<P> none;
+    CHECK_EQ(chooseMediaPlayer(none, ""), -1);
+    // the one playing
+    std::vector<P> one = {{"org.mpris.MediaPlayer2.mpv", ":1.5", "Paused"},
+                          {"org.mpris.MediaPlayer2.firefox", ":1.7", "Playing"}};
+    CHECK_EQ(chooseMediaPlayer(one, ""), 1);
+    // none playing: the one that played last, else a paused one
+    std::vector<P> two = {{"a", ":1.5", "Stopped"}, {"b", ":1.6", "Paused"}, {"c", ":1.7", "Stopped"}};
+    CHECK_EQ(chooseMediaPlayer(two, ":1.7"), 2);
+    CHECK_EQ(chooseMediaPlayer(two, ""), 1);
+    CHECK_EQ(chooseMediaPlayer(two, ":1.99"), 1); // gone
+    // several playing: the one that played last
+    std::vector<P> three = {{"a", ":1.5", "Playing"}, {"b", ":1.6", "Playing"}};
+    CHECK_EQ(chooseMediaPlayer(three, ":1.6"), 1);
+    CHECK_EQ(chooseMediaPlayer(three, ""), 0);
+    // one that did not answer is left out
+    std::vector<P> four = {{"a", "", ""}, {"b", ":1.6", "Stopped"}};
+    CHECK_EQ(chooseMediaPlayer(four, ""), 1);
+    std::vector<P> five = {{"a", "", ""}};
+    CHECK_EQ(chooseMediaPlayer(five, ""), -1);
+}
+
 static void testSpecialKeys() {
     // level changes
     auto up = parseLevelChange("+5%");
@@ -1640,6 +1665,7 @@ int main() {
     testAppsEdit();
     testTrace();
     testSpecialKeys();
+    testMediaPlayers();
     testAdaptiveSync();
     testReleaseLedger();
     testToolbarDim();

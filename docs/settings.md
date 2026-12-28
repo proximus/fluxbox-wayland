@@ -201,7 +201,7 @@ All in init-wayland. Without a setting the device's or the system's value
 | Setting | File | Type / values | Default | What it does |
 |---|---|---|---|---|
 | `session.keyFile` | init | path | `~/.fluxbox/keys` | key and mouse bindings |
-| `session.keyDefaults` | init | `true`, `false` | `true` | | the special keys (volume, mute, microphone mute) work without lines in the keys file: a key the keys file does not bind runs its built-in default (below); `false`: only the keys file |
+| `session.keyDefaults` | init | `true`, `false` | `true` | | the special keys (volume, mute, microphone mute, the media keys) work without lines in the keys file: a key the keys file does not bind runs its built-in default (below); `false`: only the keys file |
 | `session.appsFile` | init | path | `~/.fluxbox/apps` | per program rules (see Apps file) |
 | `session.styleFile` | init | path of a style file or directory | | the style |
 | `session.styleOverlay` | init | path | `~/.fluxbox/overlay` | style keys that win over the style |
@@ -264,6 +264,7 @@ off parts of it.
 | `FBWL_STYLES_DIR` | directory | where styles are also looked for |
 | `FBWL_TRAY` | `0`: off | no system tray (StatusNotifierItem host) |
 | `FBWL_XEMBED` | `0`: off | no X11 tray (fluxbox-wayland-xembed) for X11 programs' tray icons |
+| `FBWL_MPRIS` | `0`: off | the media keys do not talk to media players (MPRIS) |
 | `FBWL_LOGIND` | `0`: off | no logind (sleep inhibitor, lock before sleep, session lock from loginctl) |
 | `FBWL_REPEAT_RATE`, `FBWL_REPEAT_DELAY`, `FBWL_NATURAL_SCROLL` | as `session.keyboard.*`, `session.pointer.naturalScroll` | when the settings do not say |
 | `FBWL_TRACE` | `x11`, `xdg`, `grab`, `sync`, `all` (comma separated) | debugging traces in the log: X11 windows' requests and configures; Wayland windows' configures, acks, commits and requests; moves and resizes; each commit's explicit sync points. `FBWL_TRACE_X11=1` (the older name) is `x11,grab` |
@@ -278,6 +279,8 @@ Without lines in the keys file (`session.keyDefaults`), these keys do:
 | `XF86AudioRaiseVolume`, `XF86AudioLowerVolume` | `SetVolume +5%`, `SetVolume -5%` |
 | `XF86AudioMute` | `ToggleMute` |
 | `XF86AudioMicMute` | `ToggleMicMute` |
+| `XF86AudioPlay`, `XF86AudioPause` | `MediaPlayPause` |
+| `XF86AudioNext`, `XF86AudioPrev`, `XF86AudioStop` | `MediaNext`, `MediaPrevious`, `MediaStop` |
 
 A binding of the key in the keys file wins.
 
@@ -292,6 +295,7 @@ For key bindings and menus, besides fluxbox' commands (fluxbox-keys(5)):
 | `RunDialog` | the run dialog (fbrun's replacement) |
 | `SetVolume +5%`, `SetVolume -5%`, `SetVolume 50%` | the default output's volume, kept within 0..100 %, shown on screen; repeats while its key is held. Through `wpctl` (PipeWire), else `pactl` |
 | `ToggleMute`, `ToggleMicMute` | mute the default output / input, or unmute it |
+| `MediaPlayPause`, `MediaNext`, `MediaPrevious`, `MediaStop` | the media player playing (MPRIS: mpv, Firefox, Spotify, ...), else the one that played last |
 | `SetOutputMode NAME WxH@HZ` | a monitor's mode |
 | `SetFocusProtection gain\|refuse\|deny\|lock\|none` | the window's focus protection |
 | `MoveTabLeft`, `MoveTabRight` | the active tab one place left or right |

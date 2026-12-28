@@ -102,7 +102,12 @@ const char *Keys::specialKeyDefaults() {
     return "XF86AudioRaiseVolume :SetVolume +5%\n"
            "XF86AudioLowerVolume :SetVolume -5%\n"
            "XF86AudioMute :ToggleMute\n"
-           "XF86AudioMicMute :ToggleMicMute\n";
+           "XF86AudioMicMute :ToggleMicMute\n"
+           "XF86AudioPlay :MediaPlayPause\n"
+           "XF86AudioPause :MediaPlayPause\n"
+           "XF86AudioNext :MediaNext\n"
+           "XF86AudioPrev :MediaPrevious\n"
+           "XF86AudioStop :MediaStop\n";
 }
 
 bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContext &ctx, Command **ran) {

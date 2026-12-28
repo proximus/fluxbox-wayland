@@ -1,6 +1,7 @@
 // Tray.cc - the system tray (StatusNotifierWatcher/Host, dbusmenu).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Tray.hh"
+#include "UserBus.hh"
 #include "IconTheme.hh"
 #include "Menu.hh"
 #include "Server.hh"
@@ -166,14 +167,6 @@ std::string menuLabel(const std::string &l) {
 
 // sd-bus callbacks, with access to the Tray
 struct TrayCallbacks {
-    static int fd(int, uint32_t, void *d) {
-        static_cast<Tray *>(d)->process();
-        return 0;
-    }
-    static int timer(void *d) {
-        static_cast<Tray *>(d)->process();
-        return 0;
-    }
     static int watcherMsg(sd_bus_message *m, void *d, sd_bus_error *) {
         return static_cast<Tray *>(d)->handleWatcher(m);
     }
@@ -299,19 +292,17 @@ Tray::Tray(Server &s) : m_server(s) {
         return;
     if (!getenv("DBUS_SESSION_BUS_ADDRESS") && !getenv("XDG_RUNTIME_DIR"))
         return;
-    int r = sd_bus_open_user(&m_bus);
-    if (r < 0) {
-        wlr_log(WLR_INFO, "tray: no D-Bus session bus (%s), no system tray", strerror(-r));
-        m_bus = nullptr;
-        return;
+    m_conn = std::make_unique<UserBus>(s.loop, "tray");
+    m_bus = m_conn->bus();
+    if (!m_bus) {
+        m_conn.reset();
+        return; // no system tray
     }
-    m_fdSource = wl_event_loop_add_fd(s.loop, sd_bus_get_fd(m_bus), WL_EVENT_READABLE, TrayCallbacks::fd, this);
-    m_timer = wl_event_loop_add_timer(s.loop, TrayCallbacks::timer, this);
     sd_bus_match_signal_async(m_bus, &m_nameOwner, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                               "org.freedesktop.DBus", "NameOwnerChanged", TrayCallbacks::nameOwner, nullptr, this);
     sd_bus_add_object(m_bus, &m_watcherObject, kWatcherPath, TrayCallbacks::watcherMsg, this);
     sd_bus_request_name_async(m_bus, nullptr, kWatcherName, 0, TrayCallbacks::nameRequest, this);
-    updateEvents();
+    m_conn->flush();
 }
 
 Tray::~Tray() {
@@ -320,12 +311,8 @@ Tray::~Tray() {
         s = sd_bus_slot_unref(s);
     m_watcherObject = sd_bus_slot_unref(m_watcherObject);
     m_nameOwner = sd_bus_slot_unref(m_nameOwner);
-    if (m_fdSource)
-        wl_event_source_remove(m_fdSource);
-    if (m_timer)
-        wl_event_source_remove(m_timer);
-    if (m_bus)
-        sd_bus_flush_close_unref(m_bus); // frees the floating slots (and their Ctx)
+    m_conn.reset(); // closed: frees the floating slots (and their Ctx)
+    m_bus = nullptr;
 }
 
 Tray::Item::~Item() {
@@ -335,52 +322,9 @@ Tray::Item::~Item() {
         sd_bus_slot_unref(s);
 }
 
-void Tray::process() {
-    if (!m_bus)
-        return;
-    for (int i = 0; i < 1000; ++i) { // bounded: keep the compositor responsive
-        int r = sd_bus_process(m_bus, nullptr);
-        if (r <= 0) {
-            if (r < 0 && r != -EAGAIN) {
-                wlr_log(WLR_ERROR, "tray: D-Bus connection lost (%s)", strerror(-r));
-                // keep the items (shown as they are) but stop listening
-                wl_event_source_remove(m_fdSource);
-                m_fdSource = nullptr;
-                return;
-            }
-            break;
-        }
-    }
-    updateEvents();
-}
-
-void Tray::updateEvents() {
-    if (!m_bus || !m_fdSource)
-        return;
-    int ev = sd_bus_get_events(m_bus);
-    uint32_t mask = 0;
-    if (ev & POLLIN)
-        mask |= WL_EVENT_READABLE;
-    if (ev & POLLOUT)
-        mask |= WL_EVENT_WRITABLE;
-    wl_event_source_fd_update(m_fdSource, mask);
-    uint64_t usec = 0;
-    if (sd_bus_get_timeout(m_bus, &usec) >= 0 && usec != UINT64_MAX) {
-        timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        uint64_t now_us = uint64_t(now.tv_sec) * 1000000 + now.tv_nsec / 1000;
-        int ms = usec <= now_us ? 1 : static_cast<int>(std::min<uint64_t>((usec - now_us + 999) / 1000, 1 << 30));
-        wl_event_source_timer_update(m_timer, ms);
-    } else {
-        wl_event_source_timer_update(m_timer, 0);
-    }
-}
-
 void Tray::flush() {
-    // what we queued goes out when the bus is writable; process() also
-    // handles the replies that may already be there
-    if (m_bus)
-        wl_event_loop_add_idle(m_server.loop, [](void *d) { static_cast<Tray *>(d)->process(); }, this);
+    if (m_conn)
+        m_conn->flush();
 }
 
 // --- items -----------------------------------------------------------------

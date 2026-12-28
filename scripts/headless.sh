@@ -40,6 +40,9 @@ start)
     # nor talk to the machine's logind (a sleep inhibitor on the host),
     # unless LOGIND=1
     [ "${LOGIND:-0}" = 1 ] || export FBWL_LOGIND=0
+    # nor tell the user's media players what the media keys say, unless
+    # MPRIS=1 (on a private bus, tests/mediakeys.sh)
+    [ "${MPRIS:-0}" = 1 ] || export FBWL_MPRIS=0
     # RENDERER=config: no WLR_RENDERER, session.renderer from init-wayland decides
     if [ "${RENDERER:-pixman}" = config ]; then unset WLR_RENDERER; else export WLR_RENDERER=${RENDERER:-pixman}; fi
     # NORC=1: no -rc, as a login starts it: the ~/.fluxbox of $HOME

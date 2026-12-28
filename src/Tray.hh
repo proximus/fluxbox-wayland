@@ -19,6 +19,8 @@ struct sd_bus_message;
 
 namespace fbwl {
 
+class UserBus;
+
 class Server;
 class Menu;
 
@@ -70,9 +72,7 @@ public:
 
 private:
     friend struct TrayCallbacks;
-    void process();         // let sd-bus work, then wait for what it needs
-    void updateEvents();
-    void flush();           // process soon (after queueing messages)
+    void flush();           // sent and answered soon (after queueing messages)
     void addItem(const std::string &service, const std::string &path);
     void addRegistered(const std::string &what, const char *sender);
     void removeRegistered(const std::string &what);
@@ -92,9 +92,9 @@ private:
     void useExternalWatcher(); // another program is the watcher: be a host
 
     Server &m_server;
-    sd_bus *m_bus = nullptr;
-    bool m_watcher = false; // we own org.kde.StatusNotifierWatcher
-    wl_event_source *m_fdSource = nullptr, *m_timer = nullptr;
+    std::unique_ptr<UserBus> m_conn; // its own session bus connection
+    sd_bus *m_bus = nullptr;         // m_conn's
+    bool m_watcher = false;          // we own org.kde.StatusNotifierWatcher
     sd_bus_slot *m_watcherObject = nullptr, *m_nameOwner = nullptr, *m_extWatcher[2] = {};
     std::vector<std::unique_ptr<Item>> m_items;
 };

@@ -107,3 +107,5 @@ executable('x11-position', 'x11-position.c', dependencies: [xcb, xcb_icccm])
 executable('x11-selfmove', 'x11-selfmove.c', dependencies: [xcb])
 # a StatusNotifierItem with a dbusmenu for tests/tray.sh
 executable('sni-item', 'sni-item.c', dependencies: [libsystemd])
+# a media player over MPRIS for tests/mediakeys.sh
+executable('mpris-player', 'mpris-player.c', dependencies: [libsystemd])

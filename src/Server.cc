@@ -25,6 +25,7 @@
 #include "Slit.hh"
 #include "Process.hh"
 #include "LevelOsd.hh"
+#include "Mpris.hh"
 #include "Audio.hh"
 #include "SyncRelease.hh"
 #include "TextDialog.hh"
@@ -230,6 +231,7 @@ Server::~Server() {
         wl_event_source_remove(m_bindingRepeat.timer);
     processes.reset(); // first: no answer comes to what follows any more
     audio.reset();
+    mpris.reset(); // its session bus connection
     levelOsd.reset(); // its timer and scene node
     m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
     reapXembed(true); // the X11 tray helper: its icons back to the root window
@@ -544,6 +546,7 @@ bool Server::init(const Options &o) {
     tooltip = std::make_unique<Tooltip>(*this);
     processes = std::make_unique<ProcessRunner>(loop);
     audio = std::make_unique<Audio>(*this);
+    mpris = std::make_unique<Mpris>(*this);
     levelOsd = std::make_unique<LevelOsd>(*this);
 
     const char *sock = wl_display_add_socket_auto(display);
