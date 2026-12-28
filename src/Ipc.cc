@@ -166,7 +166,7 @@ std::string Ipc::handle(const std::string &line) {
               << (out->wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? 1 : 0)
               << "\tvrrmode=" << adaptiveSyncSettingValue(s.adaptiveSyncMode(out->name()))
               << "\tvrrwant=" << (s.adaptiveSyncPlan(out).enabled ? 1 : 0)
-              << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames
+              << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames << "\trepeats=" << out->repeats
               << "\ttearing=" << (out->lastTearing ? 1 : 0) << "\n";
         }
         return o.str();

@@ -44,6 +44,7 @@ public:
     bool adaptiveSyncRefused = false;
     void adaptiveSyncSettingChanged(); // try again, at the next frame
     uint64_t frames = 0;               // frames committed (_outputs)
+    uint64_t repeats = 0;              // of them the shown one again (held steady)
     // Tearing page flips for the client Server::tearingClient names. When
     // the driver refuses one the frame waits for the refresh instead, and
     // none is asked for again until no client wants it any more (wlroots
@@ -53,7 +54,15 @@ public:
 
 private:
     void commitFrame();
-    Listener m_frame, m_requestState, m_destroy;
+    // Held steady with nothing new to show, the frame on the screen is
+    // committed once more: a page flip, no rendering, so a busy GPU (a
+    // game in the background) cannot make it late (with adaptive sync a
+    // late frame lowers the refresh: the OLED flickers). The page flip's
+    // frame event comes again: the next refresh.
+    void repeatShownFrame();
+    void holdShownBuffer(wlr_buffer *b); // the buffer on the screen (locked), nullptr: none
+    wlr_buffer *m_shownBuffer = nullptr;
+    Listener m_frame, m_requestState, m_destroy, m_commit;
 };
 
 } // namespace fbwl

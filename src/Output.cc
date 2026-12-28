@@ -104,6 +104,13 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         server.cursorFrameDone(&now);
         server.hiddenSurfacesFrameDone(&box, &now);
     });
+    m_commit.connect(&o->events.commit, [this](void *data) {
+        const wlr_output_state *st = static_cast<wlr_output_event_commit *>(data)->state;
+        if ((st->committed & WLR_OUTPUT_STATE_ENABLED) && !st->enabled)
+            holdShownBuffer(nullptr);
+        else if (st->committed & WLR_OUTPUT_STATE_BUFFER)
+            holdShownBuffer(st->buffer);
+    });
     m_requestState.connect(&o->events.request_state, [this](void *data) {
         auto *ev = static_cast<wlr_output_event_request_state *>(data);
         wlr_output_commit_state(wlr, ev->state);
@@ -176,6 +183,8 @@ bool Output::applyMode(const ModeInfo &want) {
 }
 
 Output::~Output() {
+    m_commit.disconnect();
+    holdShownBuffer(nullptr);
     m_frame.disconnect();
     m_requestState.disconnect();
     m_destroy.disconnect();
@@ -212,12 +221,10 @@ void Output::updateBox() {
 
 // Like wlr_scene_output_commit, with the adaptive sync change in the same
 // commit (a separate one could fail on DRM while the frame's page flip is
-// pending). Held steady, the next frame is asked for once this one is
-// committed: wlroots calls back after its page flip, so the monitor gets a
-// frame at every refresh, at its highest rate even with VRR on. Nothing
-// changed, the scene renders nothing (its damage since the buffer was
-// last used is empty). Only after a committed frame: a failed one has no
-// page flip to wait for and would be asked for again at once.
+// pending). Held steady (adaptive sync on, the desktop at the highest
+// rate), a refresh with nothing new gets the shown frame again
+// (repeatShownFrame): every page flip brings the next frame event, so the
+// monitor gets a frame at every refresh.
 void Output::commitFrame() {
     AdaptiveSyncPlan plan = server.adaptiveSyncPlan(this);
     bool has = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
@@ -229,8 +236,13 @@ void Output::commitFrame() {
     bool wantsTearing = server.tearingClient(this) != nullptr;
     if (!wantsTearing)
         tearingRefused = false; // asked for again the next time
-    if (!vrr && !wlr_scene_output_needs_frame(sceneOutput))
+    if (!vrr && !wlr_scene_output_needs_frame(sceneOutput)) {
+        // without adaptive sync the rate is fixed anyway
+        bool vrrOn = has || server.testOutputVrr;
+        if (plan.steady && vrrOn && wlr->enabled && m_shownBuffer)
+            repeatShownFrame();
         return;
+    }
     bool ok = false, tear = false;
     wlr_output_state st;
     wlr_output_state_init(&st);
@@ -260,13 +272,38 @@ void Output::commitFrame() {
     }
     wlr_output_state_finish(&st);
     lastTearing = ok && tear;
-    if (!ok)
+    if (ok)
+        ++frames;
+}
+
+void Output::repeatShownFrame() {
+    wlr_output_state st;
+    wlr_output_state_init(&st);
+    wlr_output_state_set_buffer(&st, m_shownBuffer);
+    pixman_region32_t none; // nothing changed on it
+    pixman_region32_init(&none);
+    wlr_output_state_set_damage(&st, &none);
+    pixman_region32_fini(&none);
+    bool ok = wlr_output_commit_state(wlr, &st);
+    wlr_output_state_finish(&st);
+    if (ok) {
+        ++frames;
+        ++repeats;
         return;
-    ++frames;
-    // without adaptive sync the rate is fixed anyway
-    bool vrrOn = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED || server.testOutputVrr;
-    if (plan.steady && vrrOn && wlr->enabled)
-        wlr_output_schedule_frame(wlr);
+    }
+    // not any more (its mode changed): a new frame from the scene
+    holdShownBuffer(nullptr);
+    wlr_output_schedule_frame(wlr);
+}
+
+void Output::holdShownBuffer(wlr_buffer *b) {
+    if (b == m_shownBuffer)
+        return;
+    if (b)
+        wlr_buffer_lock(b);
+    if (m_shownBuffer)
+        wlr_buffer_unlock(m_shownBuffer);
+    m_shownBuffer = b;
 }
 
 void Output::adaptiveSyncSettingChanged() {
