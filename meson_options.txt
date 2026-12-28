@@ -1,1 +1,3 @@
 option('tests', type: 'boolean', value: true, description: 'Build unit tests')
+option('wlroots', type: 'combo', choices: ['bundled', 'system'], value: 'bundled',
+       description: 'wlroots: bundled (subprojects/wlroots, 0.19.3 with two XWayland fixes, linked in) or the system one (wlroots-0.19)')

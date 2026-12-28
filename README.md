@@ -101,15 +101,19 @@ needs LXD (`lxd init --minimal` once) and nothing else on the host.
 ### From source
 
 ```sh
-sudo apt install build-essential meson ninja-build pkg-config libwlroots-0.19-dev \
-    libwayland-dev wayland-protocols libxkbcommon-dev libinput-dev libpixman-1-dev \
-    libdrm-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libxcb1-dev \
-    libxcb-icccm4-dev xwayland
+sudo apt build-dep ./           # the build dependencies of debian/control
 meson setup build
 ninja -C build
 ninja -C build test
-sudo ninja -C build install
+sudo meson install -C build --skip-subprojects
 ```
+
+wlroots is bundled (`subprojects/wlroots`: 0.19.3 with two XWayland fixes
+from wlroots' master; Ubuntu 26.04's 0.19.2 lacks them, see
+`subprojects/README.md`) and linked into the binary; `--skip-subprojects`
+keeps its headers and library out of the installation.
+`meson setup build -Dwlroots=system` builds against the system's
+`wlroots-0.19` (`libwlroots-0.19-dev`) instead.
 
 Without root, `scripts/devenv.sh` builds against debs unpacked into
 `~/.local/fbwl-root` (see the script).

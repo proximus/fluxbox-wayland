@@ -1,12 +1,19 @@
 #!/usr/bin/make -f
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/architecture.mk
 
 %:
 	dh $@
 
 override_dh_auto_configure:
 	dh_auto_configure -- -Dtests=true
+
+# the bundled wlroots (subprojects/wlroots) is linked in: its headers,
+# library and pkg-config file are not installed
+override_dh_auto_install:
+	meson install -C obj-$(DEB_HOST_GNU_TYPE) --destdir=$(CURDIR)/debian/fluxbox-wayland \
+		--skip-subprojects --no-rebuild
 
 # ~/.fluxbox/init of a new user points to settings.md: not compressed
 override_dh_compress:

@@ -20,7 +20,21 @@ add_project_arguments([
 # The wlroots C headers are included through src/wlr.hh which needs these.
 add_project_arguments(['-Wno-pedantic'], language: 'cpp')
 
-wlroots   = dependency('wlroots-0.19')
+# wlroots: by default the bundled one (subprojects/wlroots: 0.19.3 and two
+# XWayland fixes; Ubuntu 26.04's 0.19.2 lacks them, see
+# subprojects/README.md), static, in the binary; -Dwlroots=system for the
+# distribution's (#64)
+if get_option('wlroots') == 'system'
+  wlroots = dependency('wlroots-0.19')
+else
+  wlroots_proj = subproject('wlroots', default_options: [
+    'default_library=static', 'examples=false', 'werror=false',
+    'xwayland=enabled', 'session=enabled', 'color-management=enabled', 'libliftoff=enabled',
+    'xcb-errors=enabled', 'renderers=gles2,vulkan', 'backends=drm,libinput,x11',
+    'allocators=gbm,udmabuf',
+  ])
+  wlroots = wlroots_proj.get_variable('wlroots')
+endif
 wayland_s = dependency('wayland-server')
 wayland_c = dependency('wayland-client')
 wlprotos  = dependency('wayland-protocols', version: '>=1.41')
