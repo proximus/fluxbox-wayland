@@ -32,6 +32,9 @@ class LayerSurface;
 class Menu;
 class Output;
 class SyncRelease;
+class ProcessRunner;
+class Audio;
+class LevelOsd;
 class OutputManagement;
 class Remember;
 class Logind;
@@ -159,6 +162,9 @@ public:
     std::unique_ptr<Logind> logind;         // locks before the system sleeps
     std::unique_ptr<Clipboard> clipboard;   // what was copied outlives its program
     std::unique_ptr<Tooltip> tooltip;       // the whole title of a cut off button or tab
+    std::unique_ptr<ProcessRunner> processes; // programs whose answer is read (wpctl, ddcutil)
+    std::unique_ptr<Audio> audio;            // SetVolume, ToggleMute, ToggleMicMute
+    std::unique_ptr<LevelOsd> levelOsd;      // the volume and brightness level on screen
     void refreshTooltipSoon();              // a title changed, buttons came or went: look again
     // the topmost node at a point that takes input: not the drag icons (a
     // program's drag icon is under the pointer; counted, the drag and its
@@ -379,6 +385,10 @@ public:
     std::list<std::unique_ptr<Pointer>> pointers;
     // session.keyboard.* / session.pointer.* / session.touchpad.* (InputConfig)
     void applyKeyboardSettings(Keyboard *k, bool keymap);
+    // a held key whose command repeats (SetVolume): run again at the
+    // keyboard's repeat rate until it is released
+    void startBindingRepeat(Keyboard *k, uint32_t keycode, Command *cmd);
+    void stopBindingRepeat();
     // The keyboard layout (XKB group) of session.keyboard.layout se,us: the
     // same on every keyboard of the seat (one plugged in gets it), not on
     // virtual keyboards (their own keymap and group). An XKB option that
@@ -496,6 +506,12 @@ private:
     } m_lastClick;
 
     std::vector<uint32_t> m_consumedKeys; // keycodes swallowed by bindings
+    struct BindingRepeat {
+        uint32_t keycode = 0;
+        Command *cmd = nullptr;
+        int rate = 25, delay = 600;
+        wl_event_source *timer = nullptr;
+    } m_bindingRepeat;
     uint32_t m_keyInBinding = 0;           // the key press being handled by a binding now
     uint32_t m_lastKeyPressMs = 0;         // for noFocusWhileTypingDelay
     uint32_t m_lastBellMs = 0;             // session.bellCommand, not more often than every 200 ms

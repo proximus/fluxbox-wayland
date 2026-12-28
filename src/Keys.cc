@@ -36,17 +36,21 @@ bool Keys::load(const std::string &path) {
     for (const auto &kb : r.bindings)
         add(kb);
     m_modes["default"]; // always exists
+    m_defaults.children.clear();
+    m_useDefaults = m_server.config.boolean("session.keyDefaults", true);
+    for (const auto &kb : parseKeys(specialKeyDefaults()).bindings)
+        add(kb, &m_defaults);
     return ok;
 }
 
-void Keys::add(const KeyBinding &kb) {
+void Keys::add(const KeyBinding &kb, Node *into) {
     auto cmd = buildCommand(m_server, kb.command);
     if (!cmd) {
         errors.push_back("line " + std::to_string(kb.line) + ": bad command '" + kb.command + "'");
         wlr_log(WLR_ERROR, "keys: line %d: bad command '%s'", kb.line, kb.command.c_str());
         return;
     }
-    Node *node = &m_modes[kb.mode];
+    Node *node = into ? into : &m_modes[kb.mode];
     for (size_t i = 0; i < kb.chain.size(); ++i) {
         KeyStep st = kb.chain[i];
         st.mods &= ~MOD_IGNORE;
@@ -92,7 +96,18 @@ void Keys::setModeExitKey(const std::string &spec) {
         m_modeExit = r.bindings[0].chain;
 }
 
-bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContext &ctx) {
+// What the special keys do when the keys file does not bind them (keys
+// file syntax). The keyboard reports them as XKB keysyms, whatever it is.
+const char *Keys::specialKeyDefaults() {
+    return "XF86AudioRaiseVolume :SetVolume +5%\n"
+           "XF86AudioLowerVolume :SetVolume -5%\n"
+           "XF86AudioMute :ToggleMute\n"
+           "XF86AudioMicMute :ToggleMicMute\n";
+}
+
+bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContext &ctx, Command **ran) {
+    if (ran)
+        *ran = nullptr;
     // exit key of a non default key mode
     if (!m_modeExit.empty() && keyMatches(m_modeExit[0], keysym, keycode, mods)) {
         setMode("default");
@@ -113,8 +128,11 @@ bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContex
             return true;
         }
         m_chain = nullptr;
-        if (c->cmd)
+        if (c->cmd) {
             c->cmd->execute(m_server, ctx);
+            if (ran)
+                *ran = c->cmd.get();
+        }
         return true;
     }
     if (m_chain) {
@@ -122,6 +140,15 @@ bool Keys::handleKey(uint32_t keysym, uint32_t keycode, unsigned mods, CmdContex
         m_chain = nullptr;
         return true;
     }
+    // not bound: the built-in default of a special key
+    if (m_useDefaults && m_mode == "default")
+        for (auto &c : m_defaults.children)
+            if (c->cmd && keyMatches(c->step, keysym, keycode, mods)) {
+                c->cmd->execute(m_server, ctx);
+                if (ran)
+                    *ran = c->cmd.get();
+                return true;
+            }
     return false;
 }
 

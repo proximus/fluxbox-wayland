@@ -72,6 +72,9 @@ srcs = files(
   'src/Tooltip.cc',
   'src/TextDialog.cc',
   'src/SyncRelease.cc',
+  'src/Process.cc',
+  'src/Audio.cc',
+  'src/LevelOsd.cc',
 )
 
 # Everything that does not need wlroots lives in a static library so the
@@ -105,6 +108,8 @@ core_srcs = files(
   'src/AppsEdit.cc',
   'src/Trace.cc',
   'src/AdaptiveSync.cc',
+  'src/AudioCommands.cc',
+  'src/Programs.cc',
   'src/ReleaseLedger.cc',
 )
 

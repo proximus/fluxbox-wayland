@@ -1,6 +1,7 @@
 // Commands.cc - executable fluxbox commands.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Commands.hh"
+#include "Audio.hh"
 
 #include "FocusProtection.hh"
 #include "Background.hh"
@@ -31,11 +32,13 @@ using Fn = std::function<void(Server &, CmdContext &)>;
 
 class FnCommand : public Command {
 public:
-    explicit FnCommand(Fn f) : m_fn(std::move(f)) {}
+    explicit FnCommand(Fn f, bool repeat = false) : m_fn(std::move(f)), m_repeat(repeat) {}
     void execute(Server &s, CmdContext &ctx) override { m_fn(s, ctx); }
+    bool repeatable() const override { return m_repeat; }
 
 private:
     Fn m_fn;
+    bool m_repeat;
 };
 
 class MacroCommand : public Command {
@@ -364,6 +367,23 @@ const std::map<std::string, Factory> &factories() {
         };
     };
     f["exec"] = f["execute"] = f["execcommand"] = exec;
+
+    // --- the special keys (fluxbox-wayland) ----------------------------------------
+    // SetVolume +5% / -5% / 50%: the default output, kept within 0..100 %
+    f["setvolume"] = [](const std::string &a) -> Fn {
+        std::optional<LevelChange> c = parseLevelChange(a);
+        return [c, a](Server &s, CmdContext &) {
+            if (!c) {
+                wlr_log(WLR_ERROR, "SetVolume %s: +5%%, -5%% or 50%%", a.c_str());
+                return;
+            }
+            s.audio->changeVolume(*c);
+        };
+    };
+    f["togglemute"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.audio->toggleMute(false); }; };
+    f["togglemicmute"] = [](const std::string &) -> Fn {
+        return [](Server &s, CmdContext &) { s.audio->toggleMute(true); };
+    };
     f["exit"] = f["quit"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.quit(); }; };
     f["restart"] = [](const std::string &a) -> Fn { return [a](Server &s, CmdContext &) { s.restart(a); }; };
     f["reconfig"] = f["reconfigure"] = [](const std::string &) -> Fn {
@@ -1030,7 +1050,9 @@ std::unique_ptr<Command> buildCommand(Server &s, const ParsedCommand &pc) {
         wlr_log(WLR_ERROR, "unknown command '%s'", pc.name.c_str());
         return nullptr;
     }
-    return std::make_unique<FnCommand>(it->second(pc.args));
+    // level changes repeat while their key is held
+    bool repeat = pc.name == "setvolume";
+    return std::make_unique<FnCommand>(it->second(pc.args), repeat);
 }
 
 } // namespace fbwl

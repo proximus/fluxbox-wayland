@@ -2,6 +2,8 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "AdaptiveSync.hh"
 #include "AppsEdit.hh"
+#include "AudioCommands.hh"
+#include "Programs.hh"
 #include "AppsFile.hh"
 #include "Color.hh"
 #include "CommandParser.hh"
@@ -1433,6 +1435,57 @@ static void testAdaptiveSync() {
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
 }
 
+static void testSpecialKeys() {
+    // level changes
+    auto up = parseLevelChange("+5%");
+    CHECK(up && up->relative && up->percent == 5);
+    auto down = parseLevelChange("-10%");
+    CHECK(down && down->relative && down->percent == -10);
+    auto abs = parseLevelChange("50%");
+    CHECK(abs && !abs->relative && abs->percent == 50);
+    CHECK(parseLevelChange(" 30 ") && parseLevelChange(" 30 ")->percent == 30);
+    CHECK(!parseLevelChange(""));
+    CHECK(!parseLevelChange("+%"));
+    CHECK(!parseLevelChange("loud"));
+    CHECK(!parseLevelChange("+5.5%"));
+    CHECK_EQ(applyLevelChange(45, *up), 50);
+    CHECK_EQ(applyLevelChange(98, *up), 100); // not above 100
+    CHECK_EQ(applyLevelChange(3, *down), 0);
+    CHECK_EQ(applyLevelChange(10, *abs), 50);
+    // the programs' arguments
+    using V = std::vector<std::string>;
+    CHECK(audioSetVolume(AudioTool::Wpctl, 50) == (V{"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "50%"}));
+    CHECK(audioSetVolume(AudioTool::Pactl, 120) == (V{"pactl", "set-sink-volume", "@DEFAULT_SINK@", "100%"}));
+    CHECK(audioToggleMute(AudioTool::Wpctl, true) == (V{"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"}));
+    CHECK(audioToggleMute(AudioTool::Pactl, false) == (V{"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"}));
+    CHECK_EQ(audioGetLevel(AudioTool::Wpctl, false).size(), size_t(1));
+    CHECK_EQ(audioGetLevel(AudioTool::Pactl, false).size(), size_t(2));
+    // their answers
+    auto w = parseAudioLevel(AudioTool::Wpctl, "Volume: 0.45\n");
+    CHECK(w && w->percent == 45 && !w->muted);
+    auto wm = parseAudioLevel(AudioTool::Wpctl, "Volume: 0.30 [MUTED]\n");
+    CHECK(wm && wm->percent == 30 && wm->muted);
+    CHECK(!parseAudioLevel(AudioTool::Wpctl, "nothing\n"));
+    auto p = parseAudioLevel(AudioTool::Pactl,
+                             "Volume: front-left: 29491 /  45% / -20.81 dB,   front-right: 29491 /  45% / -20.81 dB\n"
+                             "        balance 0.00\nMute: yes\n");
+    CHECK(p && p->percent == 45 && p->muted);
+    CHECK(!parseAudioLevel(AudioTool::Pactl, "Mute: no\n"));
+    // finding programs
+    std::string dir = "/tmp/fbwl-test-programs";
+    mkdir(dir.c_str(), 0755);
+    std::string prog = dir + "/fbwl-fake-tool";
+    { std::ofstream f(prog); f << "#!/bin/sh\n"; }
+    chmod(prog.c_str(), 0755);
+    std::string path = "/nonexistent:" + dir;
+    CHECK_EQ(findProgram("fbwl-fake-tool", path.c_str()), prog);
+    CHECK_EQ(findProgram("fbwl-no-such-tool", path.c_str()), std::string());
+    CHECK_EQ(firstProgram({"fbwl-no-such-tool", "fbwl-fake-tool"}, path.c_str()), std::string("fbwl-fake-tool"));
+    CHECK_EQ(firstProgram({"fbwl-no-such-tool"}, path.c_str()), std::string());
+    unlink(prog.c_str());
+    rmdir(dir.c_str());
+}
+
 static void testTrace() {
     const unsigned x11 = unsigned(TraceCategory::X11), xdg = unsigned(TraceCategory::Xdg),
                    grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync);
@@ -1586,6 +1639,7 @@ int main() {
     testLayoutNames();
     testAppsEdit();
     testTrace();
+    testSpecialKeys();
     testAdaptiveSync();
     testReleaseLedger();
     testToolbarDim();

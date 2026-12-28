@@ -23,6 +23,9 @@
 #include "StringUtil.hh"
 #include "Logind.hh"
 #include "Slit.hh"
+#include "Process.hh"
+#include "LevelOsd.hh"
+#include "Audio.hh"
 #include "SyncRelease.hh"
 #include "TextDialog.hh"
 #include "Toolbar.hh"
@@ -222,6 +225,12 @@ Server::~Server() {
     if (m_tooltipIdle)
         wl_event_source_remove(m_tooltipIdle);
     tooltip.reset();    // its timer and scene node
+    stopBindingRepeat();
+    if (m_bindingRepeat.timer)
+        wl_event_source_remove(m_bindingRepeat.timer);
+    processes.reset(); // first: no answer comes to what follows any more
+    audio.reset();
+    levelOsd.reset(); // its timer and scene node
     m_tabGhost.reset(); // the dragged tab (StartTabbing): its node, before the scene
     reapXembed(true); // the X11 tray helper: its icons back to the root window
     if (m_xembedTimer)
@@ -533,6 +542,9 @@ bool Server::init(const Options &o) {
     }
     clipboard = std::make_unique<Clipboard>(*this); // needs the seat and the settings
     tooltip = std::make_unique<Tooltip>(*this);
+    processes = std::make_unique<ProcessRunner>(loop);
+    audio = std::make_unique<Audio>(*this);
+    levelOsd = std::make_unique<LevelOsd>(*this);
 
     const char *sock = wl_display_add_socket_auto(display);
     if (!sock) {
@@ -1472,6 +1484,7 @@ void Server::softRestart() {
 // size, workspace, layer, tabs and state; the apps file applies to the
 // windows opened from now on.
 void Server::reloadEverything(bool restart) {
+    stopBindingRepeat(); // the keys are read again: its command goes
     if (restart)
         hideMenus(); // a fresh start has none open
     loadConfig();

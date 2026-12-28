@@ -30,6 +30,9 @@ class Command {
 public:
     virtual ~Command() = default;
     virtual void execute(Server &s, CmdContext &ctx) = 0;
+    // run again while its key is held (SetVolume, SetBrightness), at the
+    // keyboard's repeat rate; other bindings run once per press
+    virtual bool repeatable() const { return false; }
 };
 
 class Condition {

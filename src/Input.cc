@@ -705,6 +705,10 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
     // released keys whose press we consumed are swallowed too; an open
     // text dialog is told first (it repeats a held key itself and stops on
     // the release, and the press of every key it got was consumed)
+    if (!pressed && xkeycode == m_bindingRepeat.keycode)
+        stopBindingRepeat();
+    if (pressed && m_bindingRepeat.keycode && xkeycode != m_bindingRepeat.keycode)
+        stopBindingRepeat(); // another key
     if (!pressed) {
         if (dialog)
             dialog->keyReleased(xkeycode);
@@ -774,11 +778,49 @@ bool Server::onKey(Keyboard *k, wlr_keyboard_key_event *ev) {
     ctx.win = focused;
     ctx.x = cursor->x;
     ctx.y = cursor->y;
-    if (keys->handleKey(sym, xkeycode, mods, ctx)) {
+    Command *ran = nullptr;
+    if (keys->handleKey(sym, xkeycode, mods, ctx, &ran)) {
         m_consumedKeys.push_back(xkeycode);
+        if (ran && ran->repeatable())
+            startBindingRepeat(k, xkeycode, ran);
         return true;
     }
     return false;
+}
+
+void Server::startBindingRepeat(Keyboard *k, uint32_t keycode, Command *cmd) {
+    m_bindingRepeat.keycode = keycode;
+    m_bindingRepeat.cmd = cmd;
+    m_bindingRepeat.rate = k->kb->repeat_info.rate;
+    m_bindingRepeat.delay = k->kb->repeat_info.delay;
+    if (m_bindingRepeat.rate <= 0) {
+        stopBindingRepeat(); // the keyboard does not repeat
+        return;
+    }
+    if (!m_bindingRepeat.timer)
+        m_bindingRepeat.timer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+            auto *s = static_cast<Server *>(d);
+            BindingRepeat &r = s->m_bindingRepeat;
+            if (!r.cmd)
+                return 0;
+            CmdContext ctx;
+            ctx.fromKeyboard = true;
+            ctx.win = s->focused;
+            ctx.x = s->cursor->x;
+            ctx.y = s->cursor->y;
+            r.cmd->execute(*s, ctx);
+            if (r.cmd) // still held
+                wl_event_source_timer_update(r.timer, std::max(1, 1000 / r.rate));
+            return 0;
+        }, this);
+    wl_event_source_timer_update(m_bindingRepeat.timer, std::max(1, m_bindingRepeat.delay));
+}
+
+void Server::stopBindingRepeat() {
+    m_bindingRepeat.keycode = 0;
+    m_bindingRepeat.cmd = nullptr;
+    if (m_bindingRepeat.timer)
+        wl_event_source_timer_update(m_bindingRepeat.timer, 0);
 }
 
 // --- pointer ----------------------------------------------------------------------------------
