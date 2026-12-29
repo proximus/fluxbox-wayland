@@ -49,6 +49,7 @@ libinput  = dependency('libinput')
 libdrm    = dependency('libdrm') # also drmSyncobjTimelineSignal (SyncRelease.cc)
 threads   = dependency('threads')
 libsystemd = dependency('libsystemd') # sd-bus: the system tray (StatusNotifierItem)
+libpulse = dependency('libpulse') # the sound server (PipeWire's pipewire-pulse or PulseAudio)
 gio       = dependency('gio-2.0')    # the icon theme setting (GSettings)
 
 subdir('protocol')
@@ -89,6 +90,7 @@ srcs = files(
   'src/Process.cc',
   'src/Audio.cc',
   'src/LevelOsd.cc',
+  'src/PulseLoop.cc',
   'src/VolumeSlider.cc',
   'src/UserBus.cc',
   'src/Mpris.cc',
@@ -127,7 +129,6 @@ core_srcs = files(
   'src/Trace.cc',
   'src/AdaptiveSync.cc',
   'src/AudioCommands.cc',
-  'src/Json.cc',
   'src/RefreshStats.cc',
   'src/Programs.cc',
   'src/MediaPlayers.cc',
@@ -153,7 +154,7 @@ core_dep = declare_dependency(link_with: core, dependencies: core_deps,
 
 executable('fluxbox-wayland', srcs,
   dependencies: [core_dep, wlroots, wayland_s, xkbcommon, pixman, cairo, pango,
-                 gdkpixbuf, xcb, xcb_icccm, libdrm, libinput, threads, libsystemd, gio, protocol_dep],
+                 gdkpixbuf, xcb, xcb_icccm, libdrm, libinput, threads, libsystemd, libpulse, gio, protocol_dep],
   install: true,
 )
 

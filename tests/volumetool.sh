@@ -1,10 +1,12 @@
 #!/bin/sh
-# volumetool.sh - the toolbar's volume tool (#66): a speaker and the level
-# of the default output (here a fake wpctl that keeps a level); it follows
-# changes made elsewhere through the change events (a fake pactl subscribe
-# fed by this test); the wheel over it changes the volume, middle click
-# mutes, a right click shows the volume menu whose number sets it, a left
-# click the slider (#66).
+# volumetool.sh - the toolbar's volume tool (#66), against a sound server
+# of the test's own (tests/lib/pulse.sh: PulseAudio with the outputs
+# Speakers and Headphones and the input Microphone, #71): a speaker and the
+# default output's level; changes made elsewhere (pactl) shown at once; the
+# wheel over it changes the volume, middle click mutes; a right click shows
+# the volume menu (the volume as a number, mute, the microphone, Output,
+# Input, Applications: a program's own volume and output); a left click the
+# slider; Show percentage.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 B=${BUILD:-build}
@@ -12,62 +14,28 @@ I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl
 LOG=/tmp/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+. tests/lib/pulse.sh
 CFG=/tmp/fbwl-volumetooltest
-rm -rf $CFG; mkdir -p $CFG/bin
+rm -rf $CFG; mkdir -p $CFG
 tb() { $H remote _toolbar | tr '\t' '\n' | sed -n "s/^$1=//p"; }
-level() { cat $CFG/level; }
-cat > $CFG/bin/wpctl <<FAKE
-#!/bin/sh
-echo "\$*" >> $CFG/calls
-case "\$1 \$2" in
-"get-volume @DEFAULT_AUDIO_SINK@")
-    m=""; [ -f $CFG/muted ] && m=" [MUTED]"
-    printf 'Volume: %s%s\n' "\$(awk "BEGIN { printf \"%.2f\", \$(cat $CFG/level) / 100 }")" "\$m" ;;
-"get-volume @DEFAULT_AUDIO_SOURCE@")
-    m=""; [ -f $CFG/micmuted ] && m=" [MUTED]"; echo "Volume: 1.00\$m" ;;
-"set-volume @DEFAULT_AUDIO_SINK@") v=\$3; echo \${v%\%} > $CFG/level ;;
-"set-mute @DEFAULT_AUDIO_SINK@") [ -f $CFG/muted ] && rm $CFG/muted || touch $CFG/muted ;;
-"set-mute @DEFAULT_AUDIO_SOURCE@") [ -f $CFG/micmuted ] && rm $CFG/micmuted || touch $CFG/micmuted ;;
-esac
-FAKE
-# pactl: subscribe gives the events this test writes; the devices and
-# programs playing as pactl --format=json prints them; changes are noted
-mkfifo $CFG/events
-echo speakers > $CFG/sink
-echo 50 > $CFG/streamvol
-cat > $CFG/bin/pactl <<FAKE
-#!/bin/sh
-[ "\$1" = subscribe ] && exec cat $CFG/events
-echo "\$*" >> $CFG/pcalls
-case "\$1 \$2 \$3" in
-"--format=json info ") printf '{"default_sink_name":"%s","default_source_name":"cam"}\\n' "\$(cat $CFG/sink)" ;;
-"--format=json list sinks") echo '[{"index":1,"name":"speakers","description":"Speakers","mute":false,"volume":{"mono":{"value":45000}}},{"index":2,"name":"headphones","description":"Headphones","mute":false,"volume":{"mono":{"value":30000}}}]' ;;
-"--format=json list sources") echo '[{"index":3,"name":"cam","description":"Webcam","monitor_source":""},{"index":4,"name":"speakers.monitor","description":"Monitor of Speakers","monitor_source":"speakers"}]' ;;
-"--format=json list sink-inputs") printf '[{"index":77,"sink":1,"mute":false,"volume":{"front-left":{"value":%d}},"properties":{"application.name":"Firefox","media.name":"A video"}}]\\n' \$(( \$(cat $CFG/streamvol) * 65536 / 100 )) ;;
-"set-default-sink "*) echo "\$2" > $CFG/sink ;;
-"set-sink-input-volume 77 "*) v=\$3; echo \${v%\%} > $CFG/streamvol ;;
-esac
-FAKE
-chmod +x $CFG/bin/wpctl $CFG/bin/pactl
-echo 45 > $CFG/level
+level() { pa_level speakers; }
+pa_start $CFG/pa
+pactl set-sink-volume speakers 45%
+pactl set-sink-volume headphones 30%
 printf 'session.screen0.toolbar.tools: workspacename, iconbar, volume, clock\n' > $CFG/init
-PATH=$CFG/bin:$PATH FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.3
-exec 3>$CFG/events
-sleep 0.8
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 1
 check "the tool: the level" "$(tb volume)" "45%"
 check "and a speaker for it" "$(tb volumeicon)" audio-volume-medium-symbolic
-# a change made elsewhere: the event says so
-echo 80 > $CFG/level
-echo "Event 'change' on sink #56" >&3; sleep 0.6
-check "a change made elsewhere: shown (the change event)" "$(tb volume) $(tb volumeicon)" "80% audio-volume-high-symbolic"
-touch $CFG/muted
-echo "Event 'change' on sink #56" >&3; sleep 0.6
+# changes made elsewhere: the server's events
+pactl set-sink-volume speakers 80%; sleep 0.4
+check "a change made elsewhere: shown (the server's event)" "$(tb volume) $(tb volumeicon)" "80% audio-volume-high-symbolic"
+pactl set-sink-mute speakers 1; sleep 0.4
 check "muted elsewhere: the muted speaker" "$(tb volumeicon)" audio-volume-muted-symbolic
-rm $CFG/muted
-echo "Event 'change' on sink-input #90" >&3; sleep 0.6
-check "a stream's event is not the level" "$(tb volumeicon)" audio-volume-muted-symbolic
-echo "Event 'change' on server" >&3; sleep 0.6
-check "the server's (another default): read again" "$(tb volumeicon)" audio-volume-high-symbolic
+pactl set-sink-mute speakers 0; sleep 0.4
+pactl set-default-sink headphones; sleep 0.4
+check "another default output: its level" "$(tb volume)" "30%"
+pactl set-default-sink speakers; sleep 0.4
+check "and back" "$(tb volume) $(tb volumeicon)" "80% audio-volume-high-symbolic"
 # the wheel over the tool, middle click
 G=$(tb geom); TX=${G%%,*}; R=${G#*,}; TY=${R%%,*}
 V=$(tb volumetool); VX=${V%,*}; VW=${V#*,}
@@ -77,7 +45,7 @@ check "the wheel up over it: +5%" "$(level) $(tb volume)" "85 85%"
 I scroll 1; sleep 0.6
 check "down: -5%" "$(level)" 80
 I click 2; sleep 0.6
-check "middle click: mute" "$(test -f $CFG/muted && echo muted) $(tb volumeicon)" "muted audio-volume-muted-symbolic"
+check "middle click: mute" "$(pa_muted speakers) $(tb volumeicon)" "yes audio-volume-muted-symbolic"
 I click 2; sleep 0.6
 # a right click: the volume menu, its number sets the volume
 I click 3; sleep 0.5
@@ -86,26 +54,32 @@ check "with the volume as a number" "$($H remote '_menuitem Volume: 80' | grep -
 I move $($H remote '_menuitem Volume') \; scroll -2; sleep 0.8
 check "the wheel over the number: +10%" "$(level) $(tb volume)" "90 90%"
 I move $($H remote '_menuitem Mute microphone') click 1; sleep 0.6
-check "Mute microphone" "$(test -f $CFG/micmuted && echo muted)" muted
+check "Mute microphone" "$(pa_source_muted mic)" yes
 # like pasystray: the outputs, inputs and programs playing
-pc() { grep -c -x -- "$1" $CFG/pcalls; }
+pacat -d speakers --raw --property=application.name=Firefox --property=media.name="A video" < /dev/zero &
+PC=$!; sleep 0.6
+SI=$(LC_ALL=C pactl list short sink-inputs | awk '{ print $1; exit }')
+pactl set-sink-input-volume $SI 50%; sleep 0.3
+I key Escape; sleep 0.2
+I move $MX $MY click 3; sleep 0.5
 check "the outputs, inputs and programs" "$($H remote '_menuitem Output' | grep -c none)$($H remote '_menuitem Input' | grep -c none)$($H remote '_menuitem Applications' | grep -c none)" 000
 I move $($H remote '_menuitem Output'); sleep 0.6
-check "the outputs: no monitor among the inputs, the default ticked" "$($H remote '_menuitem Headphones' | grep -c none)" 0
+check "the outputs" "$($H remote '_menuitem Speakers' | grep -c none)$($H remote '_menuitem Headphones' | grep -c none)" 00
 I move $($H remote '_menuitem Headphones') click 1; sleep 0.6
-check "an output chosen: the default" "$(pc 'set-default-sink headphones') $(cat $CFG/sink)" "1 headphones"
+check "an output chosen: the default" "$(LC_ALL=C pactl get-default-sink)" headphones
+pactl set-default-sink speakers; sleep 0.3
 I move $MX $MY click 3; sleep 0.5
 I move $($H remote '_menuitem Input'); sleep 0.6
-check "the inputs: no monitor of an output" "$($H remote '_menuitem Webcam' | grep -c none) $($H remote '_menuitem Monitor' | grep -c none)" "0 1"
+check "the inputs: no monitor of an output" "$($H remote '_menuitem Microphone' | grep -c none) $($H remote '_menuitem Monitor' | grep -c none)" "0 1"
 I move $($H remote '_menuitem Applications'); sleep 0.6
 I move $($H remote '_menuitem Firefox'); sleep 0.6
 check "a program playing: its own volume" "$($H remote '_menuitem Volume: 50' | grep -c none)" 0
-I move $($H remote '_menuitem Volume: 50') \; scroll -1; sleep 0.6
+I move $($H remote '_menuitem Volume: 50') \; scroll -1; sleep 0.4
 I scroll -1; sleep 0.6
-check "the wheel: the program's volume, in order" "$(pc 'set-sink-input-volume 77 55%')$(pc 'set-sink-input-volume 77 60%') $($H remote '_menuitem Volume: 60' | grep -c none)" "11 0"
+check "the wheel: the program's volume" "$(pa_stream_level $SI) $($H remote '_menuitem Volume: 60' | grep -c none)" "60 0"
 I move $($H remote '_menuitem Headphones') click 1; sleep 0.6
-check "Play on: moved to another output" "$(pc 'move-sink-input 77 headphones')" 1
-I key Escape; sleep 0.3
+check "Play on: moved to another output" "$(pa_stream_sink $SI)" headphones
+kill $PC 2>/dev/null; wait $PC 2>/dev/null
 I key Escape; sleep 1.6
 # a left click: the slider at the tool
 vs() { $H remote _volumeslider | tr '\t' '\n' | sed -n "s/^$1=//p"; }
@@ -129,7 +103,7 @@ I key Down; sleep 0.5
 check "Down: -5%" "$(level)" 95
 SP=$(vs speaker)
 I move ${SP%,*} ${SP#*,} click 1; sleep 0.6
-check "the speaker: mutes" "$(test -f $CFG/muted && echo muted) $(vs muted)" "muted 1"
+check "the speaker: mutes" "$(pa_muted speakers) $(vs muted)" "yes 1"
 I click 1; sleep 0.6
 I key Escape; sleep 0.3
 check "Escape closes it" "$(vs shown)" 0
@@ -148,6 +122,6 @@ I click 1; sleep 0.6
 V3=$(tb volumetool)
 check "and on again: the percentage back" "${V3#*,} $(grep -c 'toolbar.volumePercent:[[:space:]]*true' $CFG/init-wayland)" "$VW 1"
 I key Escape; sleep 0.3
-exec 3>&-
 $H stop
+pa_stop
 exit $fail

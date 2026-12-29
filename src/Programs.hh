@@ -1,5 +1,5 @@
 // Programs.hh - finding the programs fluxbox-wayland runs for the special
-// keys (wpctl, pactl, ddcutil, a calculator, a screenshot tool).
+// keys (ddcutil, a calculator, a screenshot tool).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 

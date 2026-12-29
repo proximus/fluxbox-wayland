@@ -48,6 +48,7 @@ Build-Depends:
  libxcb-icccm4-dev,
  libxcb-damage0-dev,
  libsystemd-dev,
+ libpulse-dev,
  libglib2.0-dev,
  fonts-dejavu-core,
 Standards-Version: 4.7.0

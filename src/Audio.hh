@@ -1,116 +1,104 @@
-// Audio.hh - the volume of the default output and the microphone's mute,
-// for SetVolume, ToggleMute and ToggleMicMute (the volume keys): through
-// wpctl (PipeWire), else pactl, one at a time; changes asked for meanwhile
-// (a held key) are added up. The level is shown after each (LevelOsd).
+// Audio.hh - the sound: the default output's level and mute, the
+// microphone's mute, the outputs, inputs and the programs playing, for the
+// volume keys (SetVolume, ToggleMute, ToggleMicMute) and the toolbar's
+// volume tool. It speaks PulseAudio's protocol through libpulse in the
+// compositor's main loop (PipeWire through pipewire-pulse, or PulseAudio):
+// what the server has comes with its change events, one object at a
+// time; changes are sent at once and shown at once (the level on screen,
+// LevelOsd). No processes, no polling. Without a server it waits for one;
+// when the server goes away (PipeWire restarted) it connects again.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
 #include "AudioCommands.hh"
 
-#include <deque>
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+struct pa_context;
+struct pa_sink_info;
+struct pa_source_info;
+struct pa_sink_input_info;
+struct pa_server_info;
 struct wl_event_source;
 
 namespace fbwl {
 
 class Server;
+class PulseLoop;
 
 class Audio {
 public:
-    explicit Audio(Server &s) : m_server(s) {}
+    explicit Audio(Server &s);
     ~Audio();
     Audio(const Audio &) = delete;
     Audio &operator=(const Audio &) = delete;
+
     void changeVolume(const LevelChange &c);
     void setVolume(int percent) { changeVolume({false, percent}); }
     void toggleMute(bool input);
 
-    // The default output's level and whether the microphone is muted, as
-    // read last (nullopt: not read yet); `changed` is told when they change
-    // (the toolbar's volume tool, an open volume menu).
+    // The default output's level and whether the microphone is muted
+    // (nullopt: not known yet, no server); `changed` is told when anything
+    // here changes (the toolbar's volume tool, an open volume menu, the
+    // slider).
     const std::optional<AudioLevel> &output() const { return m_output; }
     std::optional<bool> inputMuted() const { return m_inputMuted; }
     std::function<void()> changed;
-    // Keep them current also for changes made elsewhere (the keys of
-    // another program, pasystray, a program's own volume): PipeWire's
-    // (PulseAudio's) change events, pactl subscribe. Read them now.
+    // Connect to the sound server (once; the volume keys do it too).
     void follow();
-    // a change asked for is not read back yet (the slider keeps showing
-    // the level asked for until then)
-    bool changing() const { return m_busy || m_change.has_value() || m_toggleOut || m_toggleIn; }
+    // a change sent and not confirmed yet (the slider keeps showing the
+    // level asked for until then)
+    bool changing() const { return m_pending > 0; }
 
-    // The outputs, inputs and the programs playing (pactl; the volume
-    // menu), as read last and kept current while following; `changed` is
-    // told. hasSetup: read at least once (pactl is there and answered).
+    // The outputs, inputs (no monitors of outputs) and the programs
+    // playing (the volume menu); hasSetup: all of them read once.
     const AudioSetup &setup() const { return m_setup; }
-    bool hasSetup() const { return m_hasSetup; }
+    bool hasSetup() const { return m_ready && m_haveServer && m_haveSinks && m_haveSources && m_haveStreams; }
     const AudioStream *stream(uint32_t index) const;
-    // Changes to them: shown at once, run one at a time in order (a
-    // stream's volume asked for again while waiting: only the last one),
-    // then read back.
     void setDefault(bool input, const std::string &name);
     void setStreamVolume(uint32_t stream, int percent);
     void toggleStreamMute(uint32_t stream);
     void moveStream(uint32_t stream, const std::string &sink);
 
 private:
-    bool ready(); // the tool found (once), else said once
-    void runNext();
-    using Then = std::function<void(std::optional<AudioLevel>)>;
-    struct Query {
-        std::vector<std::vector<std::string>> steps;
-        std::string out;
-        Then then;
-    };
-    void query(bool input, Then then);
-    void queryStep(const std::shared_ptr<Query> &q, size_t i);
-    void showLevel(bool input, const std::optional<AudioLevel> &l);
-    void store(bool input, const std::optional<AudioLevel> &l); // and tell `changed`
-    void refresh();         // read both again
-    // an event: soon (events come in bursts); the level, the setup or both
-    void refreshSoon(bool level, bool setup);
-    void readSetup();
-    struct SetupRead {
-        unsigned gen = 0;
-        std::vector<std::vector<std::string>> queries;
-        std::vector<std::string> outs;
-    };
-    void readSetupStep(const std::shared_ptr<SetupRead> &r);
+    void connect();
+    void disconnect();     // the context gone, what it said forgotten
+    void connectSoon();    // again in a moment (the server went away)
+    bool usable();         // connected, else said once
+    void readAll();
+    void onState();
+    void onEvent(unsigned type, uint32_t index);
+    void storeServer(const pa_server_info *i);
+    void storeSink(const pa_sink_info *i);
+    void storeSource(const pa_source_info *i);
+    void storeStream(const pa_sink_input_info *i);
+    void update();         // the default's level from the lists, and tell
+    void showLevel(bool input);
+    AudioDevice *defaultDevice(bool input);
     AudioStream *streamMut(uint32_t index);
-    void tell() { if (changed) changed(); }
-    struct Op {
-        std::string key; // same key, still waiting: replaced
-        std::vector<std::string> argv;
-        bool level = false; // the default output changed: its level too
-    };
-    void runOp(Op op);
-    void nextOp();
-    void subscribe();
+    void sent();           // a change sent: changing() until it is done
+    static void opDone(pa_context *, int success, void *self);
 
     Server &m_server;
-    std::optional<AudioTool> m_tool;
-    bool m_looked = false, m_saidNone = false;
-    bool m_busy = false;
-    // waiting: a volume change (relative ones added up), mute toggles
-    std::optional<LevelChange> m_change;
-    int m_toggleOut = 0, m_toggleIn = 0;
+    std::unique_ptr<PulseLoop> m_loop;
+    pa_context *m_ctx = nullptr;
+    wl_event_source *m_retryTimer = nullptr;
+    wl_event_source *m_dropIdle = nullptr; // the context dropped after its callback
+    bool m_following = false, m_ready = false, m_saidNoServer = false, m_saidNoConnect = false;
+    bool m_haveServer = false, m_haveSinks = false, m_haveSources = false, m_haveStreams = false;
+    int m_pending = 0;
+    AudioSetup m_setup;
+    // the channels' volumes (PA_VOLUME_NORM is 100 %) by index: changes
+    // keep the balance
+    std::map<uint32_t, std::vector<uint32_t>> m_sinkChannels, m_sourceChannels, m_streamChannels;
     std::optional<AudioLevel> m_output;
     std::optional<bool> m_inputMuted;
-    bool m_following = false, m_refreshing = false, m_refreshAgain = false, m_saidNoEvents = false;
-    unsigned m_watch = 0;                 // pactl subscribe
-    bool m_wantLevel = false, m_wantSetup = false;
-    bool m_pactl = false; // the setup needs pactl
-    AudioSetup m_setup;
-    bool m_hasSetup = false, m_readingSetup = false, m_setupAgain = false;
-    std::deque<Op> m_ops;
-    bool m_opRunning = false;
-    unsigned m_opGen = 0; // counts changes: a setup read before one is stale
-    wl_event_source *m_refreshTimer = nullptr, *m_retryTimer = nullptr;
 };
 
 } // namespace fbwl

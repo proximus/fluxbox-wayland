@@ -25,7 +25,6 @@
 #include "Image.hh"
 #include "OutputModes.hh"
 #include "ReleaseLedger.hh"
-#include "Json.hh"
 #include "RefreshStats.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
@@ -1565,61 +1564,6 @@ static void testRefreshStats() {
     CHECK_EQ(std::string(RefreshStats::causeText(C::LoopBusy)).find("main loop") != std::string::npos, true);
 }
 
-static void testJson() {
-    auto j = parseJson(R"J( {"a": [1, -2.5e1, true, false, null], "s": "x\"y\\zä😀", "o": {}} )J");
-    CHECK(j && j->type == Json::Type::Object);
-    CHECK_EQ((*j)["a"].items.size(), size_t(5));
-    CHECK_EQ((*j)["a"].items[1].num(), -25.0);
-    CHECK((*j)["a"].items[2].flag() && !(*j)["a"].items[3].flag(true)); // false is false, not the default
-    CHECK((*j)["a"].items[4].isNull());
-    CHECK_EQ((*j)["s"].str(), std::string("x\"y\\z\xc3\xa4\xf0\x9f\x98\x80"));
-    CHECK((*j)["o"].type == Json::Type::Object && (*j)["missing"]["deeper"].isNull());
-    CHECK_EQ((*j)["s"].num(7), 7.0); // another type: the default
-    CHECK_EQ(parseJson("0.00")->num(1), 0.0);
-    CHECK(!parseJson("{\"a\":1,}") && !parseJson("[1 2]") && !parseJson("\"open") && !parseJson("{} x"));
-    CHECK(!parseJson(std::string(100, '[') + std::string(100, ']'))); // too deep
-}
-
-static void testAudioSetup() {
-    // as pactl --format=json prints them (shortened)
-    std::string info = R"J({"server_name":"PulseAudio (on PipeWire 1.6.2)","default_sink_name":"hdmi","default_source_name":"cam"})J";
-    std::string sinks = R"J([{"index":4951,"name":"headset","description":"Arctis Nova Pro","mute":false,
-        "volume":{"front-left":{"value":27614,"value_percent":"42%"},"front-right":{"value":27000}},"balance":0.00},
-        {"index":4960,"name":"hdmi","description":"GA104 (HDMI)","mute":true,"volume":{"mono":{"value":65536}}}])J";
-    std::string sources = R"J([{"index":1,"name":"cam","description":"HD Webcam","mute":true,"monitor_source":"","properties":{"device.class":"sound"}},
-        {"index":2,"name":"hdmi.monitor","description":"Monitor of GA104","monitor_source":"hdmi","properties":{"device.class":"monitor"}}])J";
-    std::string streams = R"J([{"index":5965,"sink":4960,"mute":false,"volume":{"front-left":{"value":32768}},
-        "properties":{"application.name":"Firefox","media.name":"A video - YouTube"}},
-        {"index":5970,"sink":4951,"mute":true,"volume":{},"properties":{"media.name":"only media"}},
-        {"index":5971,"sink":4951,"volume":{},"properties":{}}])J";
-    auto a = parseAudioSetup(info, sinks, sources, streams);
-    CHECK(a.has_value());
-    if (!a)
-        return;
-    CHECK_EQ(a->defaultSink, std::string("hdmi"));
-    CHECK_EQ(a->defaultSource, std::string("cam"));
-    CHECK_EQ(a->sinks.size(), size_t(2));
-    CHECK_EQ(a->sinks[0].percent, 42); // the loudest channel
-    CHECK_EQ(a->sinks[0].description, std::string("Arctis Nova Pro"));
-    CHECK(a->sinks[1].muted && a->sinks[1].percent == 100 && a->sinks[1].index == 4960);
-    CHECK_EQ(a->sources.size(), size_t(1)); // no monitor of an output
-    CHECK_EQ(a->sources[0].name, std::string("cam"));
-    CHECK_EQ(a->streams.size(), size_t(3));
-    CHECK(a->streams[0].app == "Firefox" && a->streams[0].media == "A video - YouTube" && a->streams[0].sink == 4960);
-    CHECK_EQ(a->streams[0].percent, 50);
-    CHECK(a->streams[1].app == "only media" && a->streams[1].muted);
-    CHECK_EQ(a->streams[2].app, std::string("Stream 5971"));
-    CHECK(!parseAudioSetup("", sinks, sources, streams));
-    CHECK(!parseAudioSetup(info, "{}", sources, streams)); // a list wanted
-    using V = std::vector<std::string>;
-    CHECK(audioSetDefault(false, "hdmi") == (V{"pactl", "set-default-sink", "hdmi"}));
-    CHECK(audioSetDefault(true, "cam") == (V{"pactl", "set-default-source", "cam"}));
-    CHECK(audioSetStreamVolume(5965, 130) == (V{"pactl", "set-sink-input-volume", "5965", "100%"}));
-    CHECK(audioToggleStreamMute(5965) == (V{"pactl", "set-sink-input-mute", "5965", "toggle"}));
-    CHECK(audioMoveStream(5965, "headset") == (V{"pactl", "move-sink-input", "5965", "headset"}));
-    CHECK_EQ(audioSetupQueries().size(), size_t(4));
-}
-
 static void testSpecialKeys() {
     // level changes
     auto up = parseLevelChange("+5%");
@@ -1637,20 +1581,14 @@ static void testSpecialKeys() {
     CHECK_EQ(applyLevelChange(98, *up), 100); // not above 100
     CHECK_EQ(applyLevelChange(3, *down), 0);
     CHECK_EQ(applyLevelChange(10, *abs), 50);
-    // the programs' arguments
-    using V = std::vector<std::string>;
-    CHECK(audioSetVolume(AudioTool::Wpctl, 50) == (V{"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "50%"}));
-    CHECK(audioSetVolume(AudioTool::Pactl, 120) == (V{"pactl", "set-sink-volume", "@DEFAULT_SINK@", "100%"}));
-    CHECK(audioToggleMute(AudioTool::Wpctl, true) == (V{"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"}));
-    CHECK(audioToggleMute(AudioTool::Pactl, false) == (V{"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"}));
-    CHECK_EQ(audioGetLevel(AudioTool::Wpctl, false).size(), size_t(1));
-    CHECK_EQ(audioGetLevel(AudioTool::Pactl, false).size(), size_t(2));
-    // their answers
-    auto w = parseAudioLevel(AudioTool::Wpctl, "Volume: 0.45\n");
-    CHECK(w && w->percent == 45 && !w->muted);
-    auto wm = parseAudioLevel(AudioTool::Wpctl, "Volume: 0.30 [MUTED]\n");
-    CHECK(wm && wm->percent == 30 && wm->muted);
-    CHECK(!parseAudioLevel(AudioTool::Wpctl, "nothing\n"));
+    // PulseAudio's volume in percent (65536 is 100 %), and back
+    CHECK_EQ(volumePercent(65536), 100);
+    CHECK_EQ(volumePercent(29491), 45); // as pactl shows it
+    CHECK_EQ(volumePercent(0), 0);
+    CHECK_EQ(volumePercent(98304), 150); // above 100 % is possible on the server
+    CHECK_EQ(volumeFromPercent(100), uint32_t(65536));
+    CHECK_EQ(volumePercent(volumeFromPercent(45)), 45);
+    CHECK_EQ(volumeFromPercent(-5), uint32_t(0));
     // the speaker for a level (the volume tool, its slider)
     CHECK_EQ(volumeIconName(std::nullopt), std::string("audio-volume-medium-symbolic"));
     CHECK_EQ(volumeIconName(AudioLevel{80, true}), std::string("audio-volume-muted-symbolic"));
@@ -1658,11 +1596,6 @@ static void testSpecialKeys() {
     CHECK_EQ(volumeIconName(AudioLevel{33, false}), std::string("audio-volume-low-symbolic"));
     CHECK_EQ(volumeIconName(AudioLevel{34, false}), std::string("audio-volume-medium-symbolic"));
     CHECK_EQ(volumeIconName(AudioLevel{67, false}), std::string("audio-volume-high-symbolic"));
-    auto p = parseAudioLevel(AudioTool::Pactl,
-                             "Volume: front-left: 29491 /  45% / -20.81 dB,   front-right: 29491 /  45% / -20.81 dB\n"
-                             "        balance 0.00\nMute: yes\n");
-    CHECK(p && p->percent == 45 && p->muted);
-    CHECK(!parseAudioLevel(AudioTool::Pactl, "Mute: no\n"));
     // finding programs
     std::string dir = "/tmp/fbwl-test-programs";
     mkdir(dir.c_str(), 0755);
@@ -1834,9 +1767,7 @@ int main() {
     testAppsEdit();
     testTrace();
     testSpecialKeys();
-    testJson();
     testRefreshStats();
-    testAudioSetup();
     testMediaPlayers();
     testDdc();
     testMimeDefaults();

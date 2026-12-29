@@ -21,7 +21,7 @@ if [ "${1:-}" != --no-deps ]; then
     # what the tests use besides the compositor
     apt-get install -y -qq --no-install-recommends \
         foot xwayland x11-utils x11-xserver-utils xclip grim wlr-randr python3 dbus dbus-bin systemd \
-        fluxbox fonts-dejavu-core gdb hicolor-icon-theme >/dev/null
+        fluxbox fonts-dejavu-core gdb hicolor-icon-theme pulseaudio pulseaudio-utils >/dev/null
 fi
 
 # the tests run like a user would: a runtime directory and a ~/.fluxbox,

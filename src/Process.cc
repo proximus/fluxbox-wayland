@@ -20,8 +20,6 @@ constexpr int kReapTries = 300; // 3 s after its output ended, then killed
 
 ProcessRunner::~ProcessRunner() {
     for (Job &j : m_jobs) {
-        if (j.id)
-            kill(j.pid, SIGTERM); // a watched program would run on
         if (j.source)
             wl_event_source_remove(j.source);
         if (j.timer)
@@ -79,27 +77,6 @@ void ProcessRunner::run(const std::vector<std::string> &argv, Done done) {
     j->done = std::move(done);
 }
 
-unsigned ProcessRunner::watch(const std::vector<std::string> &argv, Line line, Done exited) {
-    Job *j = start(argv);
-    if (!j) {
-        exited(-1, {});
-        return 0;
-    }
-    j->line = std::move(line);
-    j->done = std::move(exited);
-    j->id = m_nextId++;
-    return j->id;
-}
-
-void ProcessRunner::stop(unsigned id) {
-    for (Job &j : m_jobs)
-        if (id && j.id == id) {
-            kill(j.pid, SIGTERM); // its output ends: reaped and called back as usual
-            j.line = nullptr;
-            j.done = [](int, const std::string &) {};
-        }
-}
-
 int ProcessRunner::onReadable(int fd, uint32_t mask, void *data) {
     auto *j = static_cast<Job *>(data);
     char buf[4096];
@@ -108,17 +85,6 @@ int ProcessRunner::onReadable(int fd, uint32_t mask, void *data) {
         if (n > 0) {
             if (j->out.size() < kMaxOutput)
                 j->out.append(buf, static_cast<size_t>(std::min<size_t>(n, kMaxOutput - j->out.size())));
-            if (j->line) {
-                size_t nl;
-                while ((nl = j->out.find('\n')) != std::string::npos) {
-                    std::string l = j->out.substr(0, nl);
-                    j->out.erase(0, nl + 1);
-                    Line cb = j->line; // a copy: stop() in it resets j->line
-                    cb(l);
-                    if (!j->line)
-                        break;
-                }
-            }
             continue;
         }
         if (n < 0 && (errno == EAGAIN || errno == EINTR))

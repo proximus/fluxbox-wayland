@@ -550,6 +550,7 @@ bool Server::init(const Options &o) {
         if (volumeSlider)
             volumeSlider->update();
     };
+    audio->follow(); // at once: the first volume key works
     mpris = std::make_unique<Mpris>(*this);
     brightness = std::make_unique<Brightness>(*this);
     levelOsd = std::make_unique<LevelOsd>(*this);

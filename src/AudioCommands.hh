@@ -1,7 +1,7 @@
-// AudioCommands.hh - what the volume keys and commands (SetVolume,
-// ToggleMute, ToggleMicMute) run: the programs' arguments and how their
-// answers read. PipeWire's wpctl, else PulseAudio's pactl (PipeWire's
-// pipewire-pulse too).
+// AudioCommands.hh - what the volume keys, commands (SetVolume,
+// ToggleMute, ToggleMicMute) and the volume tool work with: level changes,
+// the levels, the outputs, inputs and programs playing, and the volume in
+// percent (Audio talks to the sound server).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
@@ -21,28 +21,22 @@ std::optional<LevelChange> parseLevelChange(const std::string &s);
 // the level after a change, kept within 0..100
 int applyLevelChange(int level, const LevelChange &c);
 
-enum class AudioTool { Wpctl, Pactl };
-
 struct AudioLevel {
     int percent = 0;
     bool muted = false;
 };
 
-// the arguments (argv) for the default output (sink) or input (source)
-std::vector<std::string> audioSetVolume(AudioTool t, int percent);
-std::vector<std::string> audioToggleMute(AudioTool t, bool input);
-// the question for the level, and the answer read: wpctl get-volume
-// ("Volume: 0.45 [MUTED]"); pactl needs two: get-sink-volume and
-// get-sink-mute, their outputs together
-std::vector<std::vector<std::string>> audioGetLevel(AudioTool t, bool input);
-std::optional<AudioLevel> parseAudioLevel(AudioTool t, const std::string &out);
+// PulseAudio's volume (65536, PA_VOLUME_NORM, is 100 %) in percent as
+// pavucontrol shows it, and back
+int volumePercent(uint32_t volume);
+uint32_t volumeFromPercent(int percent);
 
 // the speaker for a level (the icon theme's audio-volume-* symbolic
 // icons): muted (also at 0), low, medium, high; medium while unknown
 std::string volumeIconName(const std::optional<AudioLevel> &l);
 
-// --- the devices and the programs playing (the volume menu) -----------------
-// PulseAudio's names, through pactl (PipeWire's pipewire-pulse too)
+// --- the outputs, inputs and the programs playing (the volume menu) ---------
+// PulseAudio's objects (PipeWire's through pipewire-pulse)
 
 struct AudioDevice {
     uint32_t index = 0;
@@ -68,17 +62,5 @@ struct AudioSetup {
     std::vector<AudioDevice> sources; // microphones: no monitors of outputs
     std::vector<AudioStream> streams;
 };
-
-// the questions, in this order: pactl --format=json info, list sinks,
-// list sources, list sink-inputs; and their answers read together
-std::vector<std::vector<std::string>> audioSetupQueries();
-std::optional<AudioSetup> parseAudioSetup(const std::string &info, const std::string &sinks,
-                                          const std::string &sources, const std::string &streams);
-// the arguments for: the default output or input; a stream's volume, its
-// mute, the output it plays on
-std::vector<std::string> audioSetDefault(bool input, const std::string &name);
-std::vector<std::string> audioSetStreamVolume(uint32_t stream, int percent);
-std::vector<std::string> audioToggleStreamMute(uint32_t stream);
-std::vector<std::string> audioMoveStream(uint32_t stream, const std::string &sink);
 
 } // namespace fbwl

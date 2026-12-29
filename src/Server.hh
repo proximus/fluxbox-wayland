@@ -165,8 +165,8 @@ public:
     std::unique_ptr<Logind> logind;         // locks before the system sleeps
     std::unique_ptr<Clipboard> clipboard;   // what was copied outlives its program
     std::unique_ptr<Tooltip> tooltip;       // the whole title of a cut off button or tab
-    std::unique_ptr<ProcessRunner> processes; // programs whose answer is read (wpctl, ddcutil)
-    std::unique_ptr<Audio> audio;            // SetVolume, ToggleMute, ToggleMicMute
+    std::unique_ptr<ProcessRunner> processes; // programs whose answer is read (ddcutil)
+    std::unique_ptr<Audio> audio;            // SetVolume, ToggleMute, ToggleMicMute, the volume tool (libpulse)
     std::unique_ptr<Mpris> mpris;            // MediaPlayPause, MediaNext, ... (MPRIS)
     std::unique_ptr<Brightness> brightness;  // SetBrightness (DDC/CI)
     std::unique_ptr<LevelOsd> levelOsd;      // the volume and brightness level on screen
