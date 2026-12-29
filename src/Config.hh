@@ -4,6 +4,7 @@
 
 #include "ResourceDB.hh"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,7 +52,13 @@ public:
 
     std::vector<std::string> workspaceNames() const;
 
+    // goes up with every change (load, set, setWayland): what is worked out
+    // from the settings is kept until it differs (an output's adaptive sync
+    // mode, asked for at every frame)
+    uint64_t generation() const { return m_generation; }
+
 private:
+    uint64_t m_generation = 0;
     std::string m_path;
     std::string m_waylandPath;
     ResourceDB m_db;      // init

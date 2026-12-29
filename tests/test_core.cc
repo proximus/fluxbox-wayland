@@ -298,7 +298,12 @@ static void testConfig() {
     CHECK(names.size() >= 4 && names[1] == "two");
     CHECK_EQ(c.menuFile(), std::string("/tmp/mymenu"));
     CHECK(c.keyFile().find("/.fluxbox/keys") != std::string::npos);
+    // every change counts: what is worked out from the settings is kept
+    // until they differ
+    uint64_t g = c.generation();
+    CHECK(g > 0); // loaded
     c.setScr("workspaces", "5");
+    CHECK(c.generation() > g);
     CHECK(c.save());
     Config c2;
     c2.load(path);

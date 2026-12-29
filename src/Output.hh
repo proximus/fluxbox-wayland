@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "AdaptiveSync.hh"
 #include "RefreshStats.hh"
 #include "Listener.hh"
 #include "OutputModes.hh"
@@ -43,6 +44,9 @@ public:
     // until the setting changes); held steady at the highest rate by
     // asking for the next frame after each one.
     bool adaptiveSyncRefused = false;
+    // its adaptive sync setting, worked out again only when the settings
+    // changed (Config::generation): asked for at every frame
+    AdaptiveSyncMode adaptiveSyncModeCached() const;
     void adaptiveSyncSettingChanged(); // try again, at the next frame
     uint64_t frames = 0;               // frames committed (_outputs)
     uint64_t repeats = 0;              // of them the shown one again (held steady)
@@ -73,6 +77,8 @@ private:
     bool commitState(wlr_output_state &st, bool vrr, bool enabled, bool wantsTearing); // a new frame's state
     wlr_buffer *m_shownBuffer = nullptr;
     int64_t m_frameEventNs = 0; // when the frame event of the frame being committed came
+    mutable uint64_t m_syncModeGeneration = 0;
+    mutable AdaptiveSyncMode m_syncMode = AdaptiveSyncMode::Fullscreen;
     Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;
 };
 

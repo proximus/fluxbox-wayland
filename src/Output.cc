@@ -303,6 +303,16 @@ struct Output::Waiting {
 // there is nothing new, and while a new one is still being drawn by the
 // GPU (nextFrameStep): every page flip brings the next frame event, so the
 // monitor gets a frame at every refresh, none of them late.
+AdaptiveSyncMode Output::adaptiveSyncModeCached() const {
+    // generation 0 is never current: the first call works it out
+    uint64_t g = server.config.generation();
+    if (m_syncModeGeneration != g) {
+        m_syncMode = server.adaptiveSyncMode(name());
+        m_syncModeGeneration = g;
+    }
+    return m_syncMode;
+}
+
 void Output::commitFrame() {
     AdaptiveSyncPlan plan = server.adaptiveSyncPlan(this);
     bool has = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;

@@ -11,6 +11,7 @@
 namespace fbwl {
 
 bool Config::load(const std::string &path) {
+    ++m_generation;
     m_path = expandPath(path);
     m_db.clear();
     m_wayland.clear();
@@ -120,9 +121,13 @@ bool Config::boolean(const std::string &name, bool def) const {
     return v.empty() ? def : toBool(v, def);
 }
 
-void Config::set(const std::string &name, const std::string &value) { m_db.set(name, value); }
+void Config::set(const std::string &name, const std::string &value) {
+    ++m_generation;
+    m_db.set(name, value);
+}
 
 bool Config::setWayland(const std::string &name, const std::string &value) {
+    ++m_generation;
     m_wayland.set(name, value);
     if (m_waylandPath.empty())
         return false;

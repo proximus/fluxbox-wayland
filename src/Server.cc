@@ -1289,7 +1289,7 @@ Client *Server::tearingClient(const Output *o) const {
 }
 
 AdaptiveSyncPlan Server::adaptiveSyncPlan(const Output *o) const {
-    AdaptiveSyncMode m = adaptiveSyncMode(o->name());
+    AdaptiveSyncMode m = o->adaptiveSyncModeCached();
     return fbwl::adaptiveSyncPlan(m, m == AdaptiveSyncMode::Fullscreen && fullscreenShownOn(o));
 }
 
