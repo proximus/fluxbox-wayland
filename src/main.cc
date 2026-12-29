@@ -6,6 +6,7 @@
 #include "StringUtil.hh"
 
 #include <csignal>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -89,7 +90,35 @@ static void usage(const char *argv0) {
            FBWL_VERSION, argv0);
 }
 
+// fluxbox-wayland is no GTK program: libraries the session preloads for
+// its programs (LD_PRELOAD: gtk3-nocsd from /usr/lib/environment.d, ...)
+// hook into its text drawing too (pango's GObjects; gtk3-nocsd looks
+// through every loaded library for each one) and cost the main loop
+// milliseconds. It starts itself again without them; the programs it
+// starts get them back. FBWL_KEEP_LD_PRELOAD=1 keeps them (a preload meant
+// for the compositor, e.g. for debugging).
+static void startWithoutPreload(char **argv) {
+    if (const char *back = getenv("FBWL_CHILD_LD_PRELOAD")) {
+        // started again: back in the environment, for the programs only
+        setenv("LD_PRELOAD", back, 1);
+        unsetenv("FBWL_CHILD_LD_PRELOAD");
+        return;
+    }
+    const char *pre = getenv("LD_PRELOAD");
+    const char *keep = getenv("FBWL_KEEP_LD_PRELOAD");
+    if (!pre || !*pre || (keep && *keep == '1'))
+        return;
+    std::string value = pre;
+    setenv("FBWL_CHILD_LD_PRELOAD", value.c_str(), 1);
+    unsetenv("LD_PRELOAD");
+    execv("/proc/self/exe", argv);
+    // could not: as it is, with them
+    setenv("LD_PRELOAD", value.c_str(), 1);
+    unsetenv("FBWL_CHILD_LD_PRELOAD");
+}
+
 int main(int argc, char **argv) {
+    startWithoutPreload(argv); // before anything else: the process is replaced
     // first thing, before any library can start a thread
     setHandledSignalsBlocked(true);
     // children (XWayland started by wlroots, our spawned programs) must not
