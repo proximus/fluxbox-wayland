@@ -242,7 +242,9 @@ int main(int argc, char **argv) {
     munmap(p, len);
     free(km); // the keymap string from xkbcommon
     zwp_virtual_keyboard_v1_keymap(kbd, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, (uint32_t)len);
-    sync_wait(100);
+    // the compositor handles the keymap in the request: once the roundtrip
+    // is back it has it (no time to wait on top)
+    wl_display_roundtrip(dpy);
 
     for (int i = 1; i < argc; ++i) {
         const char *c = argv[i];
@@ -326,6 +328,7 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
-    sync_wait(50);
+    // everything sent is handled once the roundtrip is back
+    wl_display_roundtrip(dpy);
     return 0;
 }
