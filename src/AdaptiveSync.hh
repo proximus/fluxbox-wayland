@@ -33,4 +33,27 @@ struct AdaptiveSyncPlan {
 // what a monitor should do now
 AdaptiveSyncPlan adaptiveSyncPlan(AdaptiveSyncMode m, bool fullscreenShown);
 
+// Held steady, a new frame is shown only once the GPU has drawn it: until
+// then the shown one again at each refresh. With adaptive sync the monitor
+// waits for a frame that is late (the GPU busy with a game): that refresh
+// is slower and an OLED flickers; a frame that waits for the next refresh
+// keeps every refresh on time.
+enum class FrameStep {
+    Idle,          // nothing to do (not held steady, nothing new)
+    Repeat,        // the shown frame again
+    Render,        // a new frame, committed at once
+    RenderAndWait, // a new frame, kept until the GPU is done; the shown one again now
+    CommitWaiting, // the kept frame: the GPU is done
+};
+struct FrameSituation {
+    bool steady = false;       // held steady now (adaptive sync on, no fullscreen window, not switching it)
+    bool haveShown = false;    // our frame on the screen, to show again
+    bool needsFrame = false;   // something new to draw
+    bool waiting = false;      // a frame kept for the GPU
+    bool waitingReady = false; // and the GPU is done with it
+};
+// what to do at a refresh; Render(AndWait): whether it waits is known once
+// it is drawn (a renderer without fences: at once)
+FrameStep nextFrameStep(const FrameSituation &s);
+
 } // namespace fbwl

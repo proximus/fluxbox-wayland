@@ -1525,6 +1525,33 @@ static void testMediaPlayers() {
     CHECK_EQ(chooseMediaPlayer(five, ""), -1);
 }
 
+static void testFrameStep() {
+    using S = FrameSituation;
+    using F = FrameStep;
+    auto st = [](bool steady, bool shown, bool needs, bool waiting, bool ready) {
+        S s;
+        s.steady = steady;
+        s.haveShown = shown;
+        s.needsFrame = needs;
+        s.waiting = waiting;
+        s.waitingReady = ready;
+        return nextFrameStep(s);
+    };
+    // not held steady: draw when something changed, else nothing
+    CHECK(st(false, true, true, false, false) == F::Render);
+    CHECK(st(false, true, false, false, false) == F::Idle);
+    // held steady: the shown frame again, a new one kept for the GPU
+    CHECK(st(true, true, false, false, false) == F::Repeat);
+    CHECK(st(true, true, true, false, false) == F::RenderAndWait);
+    // nothing of ours on the screen to show again: at once
+    CHECK(st(true, false, true, false, false) == F::Render);
+    // a kept frame: the shown one again until the GPU is done, then it
+    CHECK(st(true, true, true, true, false) == F::Repeat);
+    CHECK(st(true, true, false, true, true) == F::CommitWaiting);
+    // not held steady any more (a fullscreen window): shown as it is
+    CHECK(st(false, true, false, true, false) == F::CommitWaiting);
+}
+
 static void testRefreshStats() {
     // 240 Hz: 4.17 ms; a fifth more is late
     const int64_t P = 4166667;
@@ -1768,6 +1795,7 @@ int main() {
     testTrace();
     testSpecialKeys();
     testRefreshStats();
+    testFrameStep();
     testMediaPlayers();
     testDdc();
     testMimeDefaults();

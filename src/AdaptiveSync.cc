@@ -35,4 +35,18 @@ AdaptiveSyncPlan adaptiveSyncPlan(AdaptiveSyncMode m, bool fullscreenShown) {
     return {};
 }
 
+FrameStep nextFrameStep(const FrameSituation &s) {
+    if (s.waiting) {
+        if (s.waitingReady)
+            return FrameStep::CommitWaiting;
+        // not done yet: the refresh on time with the shown frame; not held
+        // steady any more (a fullscreen window came): show it, the
+        // monitor's own rate now
+        return s.steady && s.haveShown ? FrameStep::Repeat : FrameStep::CommitWaiting;
+    }
+    if (s.needsFrame)
+        return s.steady && s.haveShown ? FrameStep::RenderAndWait : FrameStep::Render;
+    return s.steady ? FrameStep::Repeat : FrameStep::Idle;
+}
+
 } // namespace fbwl

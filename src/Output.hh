@@ -46,6 +46,7 @@ public:
     void adaptiveSyncSettingChanged(); // try again, at the next frame
     uint64_t frames = 0;               // frames committed (_outputs)
     uint64_t repeats = 0;              // of them the shown one again (held steady)
+    uint64_t deferred = 0;             // new frames that waited for the GPU (held steady)
     RefreshStats refresh;              // the time between refreshes, the late ones (_outputs)
     // Tearing page flips for the client Server::tearingClient names. When
     // the driver refuses one the frame waits for the refresh instead, and
@@ -63,6 +64,13 @@ private:
     // frame event comes again: the next refresh.
     void repeatShownFrame();
     void holdShownBuffer(wlr_buffer *b); // our frame on the screen (locked), nullptr: none (or a client's)
+    // A new frame drawn and kept until the GPU is done with it (its render
+    // fence; nextFrameStep), then committed at the next refresh.
+    struct Waiting;
+    std::unique_ptr<Waiting> m_waiting;
+    void commitWaiting();
+    void dropWaiting();
+    bool commitState(wlr_output_state &st, bool vrr, bool enabled, bool wantsTearing); // a new frame's state
     wlr_buffer *m_shownBuffer = nullptr;
     int64_t m_frameEventNs = 0; // when the frame event of the frame being committed came
     Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;

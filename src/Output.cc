@@ -11,6 +11,7 @@
 #include "Window.hh"
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -123,8 +124,14 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     m_precommit.connect(&o->events.precommit, [this](void *data) {
         const wlr_output_state *st = static_cast<wlr_output_event_precommit *>(data)->state;
         if (st->committed &
-            (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_RENDER_FORMAT))
+            (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_RENDER_FORMAT)) {
             holdShownBuffer(nullptr);
+            // a frame kept for the GPU is for the old buffers: drawn anew
+            if (m_waiting) {
+                dropWaiting();
+                wlr_output_schedule_frame(wlr);
+            }
+        }
     });
     m_commit.connect(&o->events.commit, [this](void *data) {
         const wlr_output_state *st = static_cast<wlr_output_event_commit *>(data)->state;
@@ -226,6 +233,7 @@ bool Output::applyMode(const ModeInfo &want) {
 
 Output::~Output() {
     m_present.disconnect();
+    dropWaiting(); // its buffer, before the swapchain goes
     m_precommit.disconnect();
     m_commit.disconnect();
     holdShownBuffer(nullptr);
@@ -269,6 +277,32 @@ void Output::updateBox() {
 // rate), a refresh with nothing new gets the shown frame again
 // (repeatShownFrame): every page flip brings the next frame event, so the
 // monitor gets a frame at every refresh.
+struct Output::Waiting {
+    wlr_drm_syncobj_timeline_waiter waiter{};
+    bool waiting = false; // the waiter set up
+    wlr_output_state state{};
+    bool haveState = false;
+    bool ready = false;
+    int refreshes = 0; // repeated meanwhile
+    ~Waiting() {
+        if (waiting)
+            wlr_drm_syncobj_timeline_waiter_finish(&waiter);
+        if (haveState)
+            wlr_output_state_finish(&state);
+    }
+    static void onReady(wlr_drm_syncobj_timeline_waiter *wt) {
+        auto *w = reinterpret_cast<Waiting *>(reinterpret_cast<char *>(wt) - offsetof(Waiting, waiter));
+        w->ready = true; // committed at the next refresh
+    }
+};
+
+// Like wlr_scene_output_commit, with the adaptive sync change in the same
+// commit (a separate one could fail on DRM while the frame's page flip is
+// pending). Held steady (adaptive sync on, the desktop at the highest
+// rate), a refresh gets the shown frame again (repeatShownFrame) when
+// there is nothing new, and while a new one is still being drawn by the
+// GPU (nextFrameStep): every page flip brings the next frame event, so the
+// monitor gets a frame at every refresh, none of them late.
 void Output::commitFrame() {
     AdaptiveSyncPlan plan = server.adaptiveSyncPlan(this);
     bool has = wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
@@ -280,50 +314,99 @@ void Output::commitFrame() {
     bool wantsTearing = server.tearingClient(this) != nullptr;
     if (!wantsTearing)
         tearingRefused = false; // asked for again the next time
-    if (!vrr && !wlr_scene_output_needs_frame(sceneOutput)) {
-        // without adaptive sync the rate is fixed anyway
-        bool vrrOn = has || server.testOutputVrr;
-        if (plan.steady && vrrOn && wlr->enabled) {
-            if (m_shownBuffer)
-                repeatShownFrame();
-            else
-                wlr_output_schedule_frame(wlr); // a client's buffer shown directly: from the scene again
-        }
+    // without adaptive sync the rate is fixed anyway
+    bool vrrOn = has || server.testOutputVrr;
+    FrameSituation fs;
+    fs.steady = plan.steady && vrrOn && wlr->enabled && !vrr && !wantsTearing;
+    fs.haveShown = m_shownBuffer != nullptr;
+    fs.needsFrame = vrr || wlr_scene_output_needs_frame(sceneOutput);
+    fs.waiting = m_waiting != nullptr;
+    fs.waitingReady = m_waiting && m_waiting->ready;
+    switch (nextFrameStep(fs)) {
+    case FrameStep::Idle:
         return;
+    case FrameStep::Repeat:
+        if (m_waiting)
+            ++m_waiting->refreshes;
+        if (m_shownBuffer)
+            repeatShownFrame();
+        else
+            wlr_output_schedule_frame(wlr); // a client's buffer shown directly: from the scene again
+        return;
+    case FrameStep::CommitWaiting:
+        commitWaiting();
+        return;
+    case FrameStep::Render:
+    case FrameStep::RenderAndWait:
+        break;
     }
-    bool ok = false, tear = false;
     wlr_output_state st;
     wlr_output_state_init(&st);
-    if (wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
-        if (vrr)
-            wlr_output_state_set_adaptive_sync_enabled(&st, plan.enabled);
-        // a tearing page flip needs a new buffer (a frame of its own)
-        tear = wantsTearing && !tearingRefused && (st.committed & WLR_OUTPUT_STATE_BUFFER);
-        st.tearing_page_flip = tear;
-        ok = wlr_output_commit_state(wlr, &st);
-        if (tear && !ok) {
-            wlr_log(WLR_INFO, "%s: tearing page flips refused: the frames wait for the refresh", name().c_str());
-            tearingRefused = true;
-            tear = false;
-            st.tearing_page_flip = false;
-            ok = wlr_output_commit_state(wlr, &st);
-        }
-        if (vrr && !ok) {
-            wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(),
-                    plan.enabled ? "on" : "off");
-            adaptiveSyncRefused = true;
-            st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
-            ok = wlr_output_commit_state(wlr, &st);
-        } else if (vrr) {
-            wlr_log(WLR_INFO, "%s: adaptive sync %s", name().c_str(), plan.enabled ? "on" : "off");
-        }
+    if (!wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
+        wlr_output_state_finish(&st);
+        return;
     }
+    // held steady and drawn by the GPU (a render fence): kept until it is
+    // done, the shown frame again now
+    if (fs.steady && fs.haveShown && st.wait_timeline && (st.committed & WLR_OUTPUT_STATE_BUFFER)) {
+        auto w = std::make_unique<Waiting>();
+        w->waiting = wlr_drm_syncobj_timeline_waiter_init(&w->waiter, st.wait_timeline, st.wait_point, 0,
+                                                          server.loop, Waiting::onReady);
+        if (w->waiting) {
+            w->state = st; // its buffer, damage and fence: the waiting frame's now
+            w->haveState = true;
+            m_waiting = std::move(w);
+            ++deferred;
+            repeatShownFrame();
+            return;
+        }
+        // no waiter: as before, the monitor waits for it
+    }
+    commitState(st, vrr, plan.enabled, wantsTearing);
     wlr_output_state_finish(&st);
+}
+
+bool Output::commitState(wlr_output_state &st, bool vrr, bool enabled, bool wantsTearing) {
+    if (vrr)
+        wlr_output_state_set_adaptive_sync_enabled(&st, enabled);
+    // a tearing page flip needs a new buffer (a frame of its own)
+    bool tear = wantsTearing && !tearingRefused && (st.committed & WLR_OUTPUT_STATE_BUFFER);
+    st.tearing_page_flip = tear;
+    bool ok = wlr_output_commit_state(wlr, &st);
+    if (tear && !ok) {
+        wlr_log(WLR_INFO, "%s: tearing page flips refused: the frames wait for the refresh", name().c_str());
+        tearingRefused = true;
+        tear = false;
+        st.tearing_page_flip = false;
+        ok = wlr_output_commit_state(wlr, &st);
+    }
+    if (vrr && !ok) {
+        wlr_log(WLR_ERROR, "%s: adaptive sync could not be switched %s", name().c_str(), enabled ? "on" : "off");
+        adaptiveSyncRefused = true;
+        st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+        ok = wlr_output_commit_state(wlr, &st);
+    } else if (vrr) {
+        wlr_log(WLR_INFO, "%s: adaptive sync %s", name().c_str(), enabled ? "on" : "off");
+    }
     lastTearing = ok && tear;
     if (ok) {
         ++frames;
         refresh.committed(wlr->commit_seq, false, m_frameEventNs, monotonicNs());
     }
+    return ok;
+}
+
+void Output::commitWaiting() {
+    std::unique_ptr<Waiting> w = std::move(m_waiting);
+    FBWL_TRACE(Frame, "%s: a frame waited %d refresh(es) for the GPU", name().c_str(), w->refreshes);
+    if (!commitState(w->state, false, false, false)) {
+        // not any more (its mode changed): a new frame from the scene
+        wlr_output_schedule_frame(wlr);
+    }
+}
+
+void Output::dropWaiting() {
+    m_waiting.reset();
 }
 
 void Output::repeatShownFrame() {
