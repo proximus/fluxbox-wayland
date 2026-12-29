@@ -127,6 +127,18 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
             holdShownBuffer(wlr->swapchain && wlr_swapchain_has_buffer(wlr->swapchain, st->buffer) ? st->buffer
                                                                                               : nullptr);
     });
+    // the refreshes: how evenly they came (held steady, a late one is a
+    // slower refresh)
+    m_present.connect(&o->events.present, [this](void *data) {
+        auto *ev = static_cast<wlr_output_event_present *>(data);
+        if (!ev->presented)
+            return;
+        int64_t when = int64_t(ev->when.tv_sec) * 1000000000 + ev->when.tv_nsec;
+        int64_t period = wlr->refresh > 0 ? int64_t(1000000000000LL / wlr->refresh) : 0;
+        bool steady = server.adaptiveSyncPlan(this).steady &&
+                      (wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED || server.testOutputVrr);
+        refresh.presented(ev->commit_seq, when, period, steady);
+    });
     m_requestState.connect(&o->events.request_state, [this](void *data) {
         auto *ev = static_cast<wlr_output_event_request_state *>(data);
         wlr_output_commit_state(wlr, ev->state);
@@ -199,6 +211,7 @@ bool Output::applyMode(const ModeInfo &want) {
 }
 
 Output::~Output() {
+    m_present.disconnect();
     m_precommit.disconnect();
     m_commit.disconnect();
     holdShownBuffer(nullptr);
@@ -293,8 +306,10 @@ void Output::commitFrame() {
     }
     wlr_output_state_finish(&st);
     lastTearing = ok && tear;
-    if (ok)
+    if (ok) {
         ++frames;
+        refresh.committed(wlr->commit_seq, false);
+    }
 }
 
 void Output::repeatShownFrame() {
@@ -310,6 +325,7 @@ void Output::repeatShownFrame() {
     if (ok) {
         ++frames;
         ++repeats;
+        refresh.committed(wlr->commit_seq, true);
         return;
     }
     // not any more (its mode changed): a new frame from the scene

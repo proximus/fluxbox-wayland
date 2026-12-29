@@ -2,6 +2,7 @@
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "RefreshStats.hh"
 #include "Listener.hh"
 #include "OutputModes.hh"
 #include "wlr.hh"
@@ -45,6 +46,7 @@ public:
     void adaptiveSyncSettingChanged(); // try again, at the next frame
     uint64_t frames = 0;               // frames committed (_outputs)
     uint64_t repeats = 0;              // of them the shown one again (held steady)
+    RefreshStats refresh;              // the time between refreshes, the late ones (_outputs)
     // Tearing page flips for the client Server::tearingClient names. When
     // the driver refuses one the frame waits for the refresh instead, and
     // none is asked for again until no client wants it any more (wlroots
@@ -62,7 +64,7 @@ private:
     void repeatShownFrame();
     void holdShownBuffer(wlr_buffer *b); // our frame on the screen (locked), nullptr: none (or a client's)
     wlr_buffer *m_shownBuffer = nullptr;
-    Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit;
+    Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;
 };
 
 } // namespace fbwl

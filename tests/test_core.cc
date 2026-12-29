@@ -26,6 +26,7 @@
 #include "OutputModes.hh"
 #include "ReleaseLedger.hh"
 #include "Json.hh"
+#include "RefreshStats.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
 #include "SlitLayout.hh"
@@ -1525,6 +1526,35 @@ static void testMediaPlayers() {
     CHECK_EQ(chooseMediaPlayer(five, ""), -1);
 }
 
+static void testRefreshStats() {
+    // 240 Hz: 4.17 ms; a fifth more is late
+    const int64_t P = 4166667;
+    RefreshStats r;
+    int64_t t = 1000000000;
+    uint32_t seq = 10;
+    for (int i = 0; i < 5; ++i) { // on time, rendered and repeats
+        r.committed(++seq, i % 2);
+        r.presented(seq, t += P, P, true);
+    }
+    CHECK_EQ(r.presents(), uint64_t(5));
+    CHECK(r.lateRendered() == 0 && r.lateRepeats() == 0);
+    r.committed(++seq, false); // a rendered one, 1.5 refreshes late
+    r.presented(seq, t += P + P / 2, P, true);
+    r.committed(++seq, true); // a repeat, two refreshes
+    r.presented(seq, t += 2 * P, P, true);
+    CHECK_EQ(r.lateRendered(), uint64_t(1));
+    CHECK_EQ(r.lateRepeats(), uint64_t(1));
+    CHECK_EQ(r.maxGapNs(), 2 * P);
+    r.committed(++seq, false); // a little jitter: not late
+    r.presented(seq, t += P + P / 10, P, true);
+    r.committed(++seq, false); // not held steady: long gaps are idle
+    r.presented(seq, t += 50 * P, P, false);
+    CHECK_EQ(r.lateRendered(), uint64_t(1));
+    CHECK_EQ(r.maxGapNs(), 2 * P);
+    r.presented(999, t += 3 * P, P, true); // a commit not noted: as rendered
+    CHECK_EQ(r.lateRendered(), uint64_t(2));
+}
+
 static void testJson() {
     auto j = parseJson(R"J( {"a": [1, -2.5e1, true, false, null], "s": "x\"y\\zä😀", "o": {}} )J");
     CHECK(j && j->type == Json::Type::Object);
@@ -1793,6 +1823,7 @@ int main() {
     testTrace();
     testSpecialKeys();
     testJson();
+    testRefreshStats();
     testAudioSetup();
     testMediaPlayers();
     testDdc();

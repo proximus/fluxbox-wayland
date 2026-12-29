@@ -83,6 +83,10 @@ check "an idle desktop gets a frame at every refresh" \
 a=$(of frames); r=$(of repeats); sleep 1; b=$(of frames); s=$(of repeats)
 check "and they are the shown frame again, not rendered (no GPU work)" \
       "$([ $((s - r)) -ge $((b - a - 3)) ] && [ $((b - a)) -ge 40 ] && echo repeated || echo "$((s - r)) of $((b - a))")" repeated
+# the refreshes are counted (#70): how evenly they come, late ones apart
+p1=$(of presents); sleep 1; p2=$(of presents)
+check "each refresh counted, the late ones as rendered/repeats" \
+      "$([ $((p2 - p1)) -ge 40 ] && echo counted || echo "$((p2 - p1)) presents") $(of late | grep -c '^[0-9]*/[0-9]*$')" "counted 1"
 $H remote Fullscreen >/dev/null; sleep 0.5
 check "an idle fullscreen window: its own rate (no frames of ours)" \
       "$(n=$(fps); [ "$n" -le 5 ] && echo own || echo "$n frames")" own
