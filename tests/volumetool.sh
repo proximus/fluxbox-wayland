@@ -139,14 +139,14 @@ check "a click on the tool again closes it" "$(vs shown) $($H remote _menu)" "0 
 I click 1; sleep 0.4
 I move $BX 20 click 1; sleep 0.4
 check "a click elsewhere closes it" "$(vs shown)" 0
-# the volume menu's Show the level: only the speaker, saved; and back
+# the volume menu's Show percentage: only the speaker, saved; and back
 I move $MX $MY click 3; sleep 0.5
-I move $($H remote '_menuitem Show the level') click 1; sleep 0.6
+I move $($H remote '_menuitem Show percentage') click 1; sleep 0.6
 V2=$(tb volumetool); W2=${V2#*,}
-check "Show the level off: only the speaker (narrower), saved" "$([ "$W2" -lt "$VW" ] && echo narrower) $(grep -c 'toolbar.volumeLevel:[[:space:]]*false' $CFG/init-wayland)" "narrower 1"
+check "Show percentage off: only the speaker (narrower), saved" "$([ "$W2" -lt "$VW" ] && echo narrower) $(grep -c 'toolbar.volumePercent:[[:space:]]*false' $CFG/init-wayland)" "narrower 1"
 I click 1; sleep 0.6
 V3=$(tb volumetool)
-check "and on again: the level back" "${V3#*,} $(grep -c 'toolbar.volumeLevel:[[:space:]]*true' $CFG/init-wayland)" "$VW 1"
+check "and on again: the percentage back" "${V3#*,} $(grep -c 'toolbar.volumePercent:[[:space:]]*true' $CFG/init-wayland)" "$VW 1"
 I key Escape; sleep 0.3
 exec 3>&-
 $H stop

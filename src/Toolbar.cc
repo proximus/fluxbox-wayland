@@ -388,9 +388,9 @@ void Toolbar::layoutTools() {
     for (auto &c : volSample)
         if (c >= '0' && c <= '9')
             c = '0';
-    // toolbar.volumeLevel false: only the speaker, a square like the arrows
-    bool volLevel = m_server.config.scrBool("toolbar.volumeLevel", true);
-    int vol_w = volLevel ? inner_h + t.clockText.font.textWidth(volSample) + 2 * (bev + 4) : inner_h;
+    // toolbar.volumePercent false: only the speaker, a square like the arrows
+    bool volPercent = m_server.config.scrBool("toolbar.volumePercent", true);
+    int vol_w = volPercent ? inner_h + t.clockText.font.textWidth(volSample) + 2 * (bev + 4) : inner_h;
     for (Tool &tool : m_tools) {
         switch (tool.type) {
         case ToolType::PrevWorkspace:
@@ -561,8 +561,8 @@ void Toolbar::render() {
                     m_volumeIconKey = key;
                     m_volumeIcon = loadThemedIcon(name, px, m_server.iconTheme(), {}, fg);
                 }
-                bool level = m_server.config.scrBool("toolbar.volumeLevel", true);
-                int ix = level ? tx + bev + 2 : tx + static_cast<int>(std::lround((tool.w - side) / 2));
+                bool percent = m_server.config.scrBool("toolbar.volumePercent", true);
+                int ix = percent ? tx + bev + 2 : tx + static_cast<int>(std::lround((tool.w - side) / 2));
                 if (cairo_surface_t *ic = m_volumeIcon.get()) {
                     double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
                     double f = std::min(side / iw, side / ih);
@@ -577,7 +577,7 @@ void Toolbar::render() {
                 std::string text = volumeText();
                 m_lastVolume = text + "|" + name;
                 int textX = ix + static_cast<int>(side) + pad;
-                if (level)
+                if (percent)
                     t.clockText.font.drawInBox(cr, text, textX, ty, tx + tool.w - textX, inner_h, Justify::Left,
                                                t.clockText.color, 2);
                 break;

@@ -1099,16 +1099,16 @@ std::unique_ptr<Menu> buildVolumeMenu(Server &s) {
             menu.addSubmenu("Applications", audioStreamsMenu(s));
         }
         menu.addSeparator();
-        // the tool with its level or only the speaker (init-wayland)
-        auto &level = menu.addAction("Show the level", [](Server &s, CmdContext &) {
-            bool on = s.config.scrBool("toolbar.volumeLevel", true);
-            if (!s.config.setWayland("session.screen0.toolbar.volumeLevel", on ? "false" : "true"))
+        // the tool with its percentage or only the speaker (init-wayland)
+        auto &percent = menu.addAction("Show percentage", [](Server &s, CmdContext &) {
+            bool on = s.config.scrBool("toolbar.volumePercent", true);
+            if (!s.config.setWayland("session.screen0.toolbar.volumePercent", on ? "false" : "true"))
                 wlr_log(WLR_ERROR, "could not write %s", s.config.waylandPath().c_str());
             if (s.toolbar)
                 s.toolbar->reconfigure();
         });
-        level.selected = [&s] { return s.config.scrBool("toolbar.volumeLevel", true); };
-        level.closeOnActivate = false;
+        percent.selected = [&s] { return s.config.scrBool("toolbar.volumePercent", true); };
+        percent.closeOnActivate = false;
         menu.addAction("Mixer...", [](Server &s, CmdContext &) {
             s.spawn(s.config.scr("toolbar.volumeMixer", "pavucontrol"));
         });
