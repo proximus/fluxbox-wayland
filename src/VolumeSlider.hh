@@ -39,8 +39,9 @@ public:
     void release();
     void scroll(int steps);           // the wheel, negative up: louder
     bool handleKey(uint32_t sym);
+    void drawPending(); // the drawing asked for (Server::drawPendingUi)
     void update(); // the level changed (Audio::changed)
-    // _volumeslider: "shown=1\tlevel=45\tmuted=0\tgeom=x,y,WxH\tbar=x,top,bottom\tspeaker=x,y"
+    // _volumeslider: "shown=1\tlevel=45\tmuted=0\tgeom=x,y,WxH\tbar=x,top,bottom\tspeaker=x,y\tdraws=N"
     std::string describe() const;
 
 private:
@@ -54,7 +55,12 @@ private:
     bool muted() const;
     int levelAt(double ly) const;
     void set(int percent);
+    // asks for a drawing, done at most once a frame (drawPending): dragged,
+    // a pointer event each millisecond is one drawing a frame
     void render();
+    void draw();
+    bool m_drawPending = false;
+    uint64_t m_draws = 0;
 
     Server &m_server;
     wlr_scene_tree *m_tree = nullptr;

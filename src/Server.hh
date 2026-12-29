@@ -174,6 +174,9 @@ public:
     // the slider at the volume tool `tool` (its box), centred on x; closed
     // with the menus (hideMenus)
     void showVolumeSlider(const wlr_box &tool, int x);
+    // before an output's frame: the toolbar and the slider drawn if asked
+    // for (at most once a frame however often they changed)
+    void drawPendingUi();
     void refreshTooltipSoon();              // a title changed, buttons came or went: look again
     // the topmost node at a point that takes input: not the drag icons (a
     // program's drag icon is under the pointer; counted, the drag and its

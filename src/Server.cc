@@ -2409,6 +2409,13 @@ void Server::hideMenus() {
     }
 }
 
+void Server::drawPendingUi() {
+    if (toolbar)
+        toolbar->drawPending();
+    if (volumeSlider)
+        volumeSlider->drawPending();
+}
+
 void Server::showVolumeSlider(const wlr_box &tool, int x) {
     if (locked || !volumeSlider)
         return;

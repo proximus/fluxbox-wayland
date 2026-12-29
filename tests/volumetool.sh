@@ -101,6 +101,16 @@ I down 1 \; wait 200 \; move $BX $(( BT - 40 )) \; wait 400 \; up 1; sleep 0.5
 check "dragged above the bar: 100%, still shown" "$(level) $(vs level) $(vs shown)" "100 100 1"
 I key Down; sleep 0.5
 check "Down: -5%" "$(level)" 95
+# dragged with a 1000 Hz mouse: drawn at most once a frame, not at every
+# motion (the toolbar's level and the slider)
+of() { $H remote _outputs | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+F1=$(of frames); D1=$(vs draws); T1=$(tb draws)
+I fastdrag $BX $(( BB - 4 )) $BX $(( BT + 4 )) 400; sleep 0.4
+F2=$(of frames); D2=$(vs draws); T2=$(tb draws)
+F=$((F2 - F1)); D=$((D2 - D1)); T=$((T2 - T1))
+check "a fast drag: the slider drawn at most once a frame" "$([ $D -ge 2 ] && [ $D -le $((F + 2)) ] && echo ok || echo "$D draws in $F frames")" ok
+check "and the toolbar too" "$([ $T -ge 1 ] && [ $T -le $((F + 2)) ] && echo ok || echo "$T draws in $F frames")" ok
+I key Down; sleep 0.4
 SP=$(vs speaker)
 I move ${SP%,*} ${SP#*,} click 1; sleep 0.6
 check "the speaker: mutes" "$(pa_muted speakers) $(vs muted)" "yes 1"

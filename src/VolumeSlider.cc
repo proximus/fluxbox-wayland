@@ -79,7 +79,8 @@ void VolumeSlider::show(const wlr_box &tool, int x) {
     m_y = above ? tool.y - l.H : tool.y + tool.height;
     m_y = std::clamp(m_y, b.y, std::max(b.y, b.y + b.height - l.H));
     m_visible = true;
-    render();
+    m_drawPending = false;
+    draw(); // at once: shown, it is not empty or an old picture for a frame
     wlr_scene_node_set_position(&m_tree->node, m_x, m_y);
     wlr_scene_node_raise_to_top(&m_tree->node);
     wlr_scene_node_set_enabled(&m_tree->node, true);
@@ -173,8 +174,24 @@ void VolumeSlider::update() {
 }
 
 void VolumeSlider::render() {
+    if (!m_visible || m_drawPending)
+        return;
+    m_drawPending = true;
+    for (Output *o : m_server.outputs)
+        wlr_output_schedule_frame(o->wlr);
+}
+
+void VolumeSlider::drawPending() {
+    if (!m_drawPending)
+        return;
+    m_drawPending = false;
+    draw();
+}
+
+void VolumeSlider::draw() {
     if (!m_visible)
         return;
+    ++m_draws;
     const MenuTheme &t = m_server.theme.menu;
     const TextStyle &ts = t.frameText;
     Layout l = layout();
@@ -241,9 +258,9 @@ std::string VolumeSlider::describe() const {
         return "shown=0\n";
     Layout l = layout();
     char b[256];
-    snprintf(b, sizeof b, "shown=1\tlevel=%d\tmuted=%d\tgeom=%d,%d,%dx%d\tbar=%d,%d,%d\tspeaker=%d,%d\n", level(),
-             muted() ? 1 : 0, m_x, m_y, l.W, l.H, m_x + l.W / 2, m_y + l.barTop, m_y + l.barBottom, m_x + l.W / 2,
-             m_y + l.iconTop + l.icon / 2);
+    snprintf(b, sizeof b, "shown=1\tlevel=%d\tmuted=%d\tgeom=%d,%d,%dx%d\tbar=%d,%d,%d\tspeaker=%d,%d\tdraws=%llu\n",
+             level(), muted() ? 1 : 0, m_x, m_y, l.W, l.H, m_x + l.W / 2, m_y + l.barTop, m_y + l.barBottom,
+             m_x + l.W / 2, m_y + l.iconTop + l.icon / 2, static_cast<unsigned long long>(m_draws));
     return b;
 }
 

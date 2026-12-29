@@ -384,7 +384,7 @@ std::string Ipc::handle(const std::string &line) {
         snprintf(dim, sizeof dim, "dim=%.2f\ttarget=%.2f", s.toolbar->dim(), s.toolbar->dimTarget());
         std::ostringstream o;
         o << "visible=1\tgeom=" << b.x << "," << b.y << "," << b.width << "x" << b.height << "\t" << dim
-          << "\traised=" << (s.toolbar->raised() ? 1 : 0);
+          << "\traised=" << (s.toolbar->raised() ? 1 : 0) << "\tdraws=" << s.toolbar->draws();
         if (std::string f = s.toolbar->fpsText(); !f.empty())
             o << "\tfps=" << f;
         int vx = 0, vw = 0;

@@ -32,6 +32,8 @@ public:
     std::string volumeText() const;
     std::string volumeIconName() const;
     bool volumeToolBox(int &x, int &w) const;
+    void drawPending(); // the drawing asked for (Server::drawPendingUi)
+    uint64_t draws() const { return m_draws; } // _toolbar: how often it was drawn
     void volumeChanged();
     // the wheel (steps, negative up) over the toolbar: true when a tool takes it
     bool scrollAt(double lx, double ly, int steps);
@@ -97,7 +99,13 @@ private:
         std::string label;
     };
     void layoutTools();
+    // asks for a drawing: done at most once a frame (drawPending, before an
+    // output's frame), so a burst of changes (the volume slider dragged, a
+    // pointer event each millisecond) is one drawing
     void render();
+    void draw();
+    bool m_drawPending = false;
+    uint64_t m_draws = 0;
     std::vector<IconEntry> iconEntries() const; // in iconbar order
     std::string attentionText() const;          // the workspace name's tooltip
     std::string iconLabel(const IconEntry &e) const;

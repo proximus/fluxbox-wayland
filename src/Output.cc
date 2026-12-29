@@ -109,6 +109,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
             return;
         m_frameEventNs = monotonicNs();
         server.applyPendingResize();
+        server.drawPendingUi(); // in this frame
         commitFrame();
         timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);

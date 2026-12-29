@@ -441,8 +441,24 @@ void Toolbar::layoutTools() {
 }
 
 void Toolbar::render() {
+    if (m_drawPending)
+        return;
+    m_drawPending = true;
+    if (m_output)
+        wlr_output_schedule_frame(m_output->wlr);
+}
+
+void Toolbar::drawPending() {
+    if (!m_drawPending)
+        return;
+    m_drawPending = false;
+    draw();
+}
+
+void Toolbar::draw() {
     if (!m_output || !m_visible)
         return;
+    ++m_draws;
     const ToolbarTheme &t = m_server.theme.toolbar;
     int bw = t.borderWidth;
     int W = m_w + 2 * bw, H = m_h + 2 * bw;
