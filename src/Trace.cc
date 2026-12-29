@@ -20,6 +20,7 @@ constexpr Category kCategories[] = {
     {"xdg", TraceCategory::Xdg},
     {"grab", TraceCategory::Grab},
     {"sync", TraceCategory::Sync},
+    {"frame", TraceCategory::Frame},
 };
 
 unsigned allCategories() {

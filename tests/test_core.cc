@@ -1529,30 +1529,40 @@ static void testMediaPlayers() {
 static void testRefreshStats() {
     // 240 Hz: 4.17 ms; a fifth more is late
     const int64_t P = 4166667;
+    using C = RefreshStats::Cause;
     RefreshStats r;
     int64_t t = 1000000000;
     uint32_t seq = 10;
     for (int i = 0; i < 5; ++i) { // on time, rendered and repeats
-        r.committed(++seq, i % 2);
-        r.presented(seq, t += P, P, true);
+        r.committed(++seq, i % 2, t + 100000, t + 300000);
+        CHECK(!r.presented(seq, t += P, P, true));
     }
     CHECK_EQ(r.presents(), uint64_t(5));
     CHECK(r.lateRendered() == 0 && r.lateRepeats() == 0);
-    r.committed(++seq, false); // a rendered one, 1.5 refreshes late
-    r.presented(seq, t += P + P / 2, P, true);
-    r.committed(++seq, true); // a repeat, two refreshes
-    r.presented(seq, t += 2 * P, P, true);
-    CHECK_EQ(r.lateRendered(), uint64_t(1));
+    // rendered, its frame event in time, the commit after a refresh: slow
+    r.committed(++seq, false, t + 200000, t + P + 500000);
+    auto l1 = r.presented(seq, t += P + P / 2, P, true);
+    CHECK(l1 && !l1->repeat && l1->cause == C::SlowCommit && l1->gapNs == P + P / 2);
+    CHECK_EQ(l1 ? l1->commitAfterNs : 0, P + 500000);
+    // a repeat whose frame event came late: the main loop was busy
+    r.committed(++seq, true, t + P + 100000, t + P + 200000);
+    auto l2 = r.presented(seq, t += 2 * P, P, true);
+    CHECK(l2 && l2->repeat && l2->cause == C::LoopBusy);
+    // committed in time, still late: the flip
+    r.committed(++seq, false, t + 100000, t + 400000);
+    auto l3 = r.presented(seq, t += P + P / 2, P, true);
+    CHECK(l3 && l3->cause == C::LateFlip);
+    CHECK_EQ(r.lateRendered(), uint64_t(2));
     CHECK_EQ(r.lateRepeats(), uint64_t(1));
     CHECK_EQ(r.maxGapNs(), 2 * P);
-    r.committed(++seq, false); // a little jitter: not late
-    r.presented(seq, t += P + P / 10, P, true);
-    r.committed(++seq, false); // not held steady: long gaps are idle
-    r.presented(seq, t += 50 * P, P, false);
-    CHECK_EQ(r.lateRendered(), uint64_t(1));
-    CHECK_EQ(r.maxGapNs(), 2 * P);
-    r.presented(999, t += 3 * P, P, true); // a commit not noted: as rendered
-    CHECK_EQ(r.lateRendered(), uint64_t(2));
+    r.committed(++seq, false, t, t); // a little jitter: not late
+    CHECK(!r.presented(seq, t += P + P / 10, P, true));
+    r.committed(++seq, false, t, t); // not held steady: long gaps are idle
+    CHECK(!r.presented(seq, t += 50 * P, P, false));
+    auto l4 = r.presented(999, t += 3 * P, P, true); // a commit not noted
+    CHECK(l4 && !l4->repeat && l4->cause == C::Unknown);
+    CHECK_EQ(r.lateRendered(), uint64_t(3));
+    CHECK_EQ(std::string(RefreshStats::causeText(C::LoopBusy)).find("main loop") != std::string::npos, true);
 }
 
 static void testJson() {
@@ -1670,13 +1680,15 @@ static void testSpecialKeys() {
 
 static void testTrace() {
     const unsigned x11 = unsigned(TraceCategory::X11), xdg = unsigned(TraceCategory::Xdg),
-                   grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync);
+                   grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync),
+                   frame = unsigned(TraceCategory::Frame);
     CHECK_EQ(parseTraceSpec("").mask, 0u);
     CHECK_EQ(parseTraceSpec("x11").mask, x11);
     CHECK_EQ(parseTraceSpec("x11,xdg").mask, x11 | xdg);
     CHECK_EQ(parseTraceSpec(" XDG , Sync ").mask, xdg | sync);
     CHECK_EQ(parseTraceSpec("grab sync").mask, grab | sync);
-    CHECK_EQ(parseTraceSpec("all").mask, x11 | xdg | grab | sync);
+    CHECK_EQ(parseTraceSpec("all").mask, x11 | xdg | grab | sync | frame);
+    CHECK_EQ(parseTraceSpec("frame").mask, frame);
     TraceSpec bad = parseTraceSpec("xdg,bogus,,");
     CHECK_EQ(bad.mask, xdg);
     CHECK_EQ(bad.unknown.size(), size_t(1));
@@ -1686,7 +1698,7 @@ static void testTrace() {
     CHECK_EQ(traceSpecFromEnv(nullptr, "1").mask, x11 | grab);
     CHECK_EQ(traceSpecFromEnv(nullptr, "0").mask, 0u);
     CHECK_EQ(traceSpecFromEnv("xdg", "1").mask, xdg | x11 | grab);
-    CHECK_EQ(traceCategoryNames(), std::string("x11, xdg, grab, sync"));
+    CHECK_EQ(traceCategoryNames(), std::string("x11, xdg, grab, sync, frame"));
     setTraceMask(xdg);
     CHECK(traceOn(TraceCategory::Xdg));
     CHECK(!traceOn(TraceCategory::X11));

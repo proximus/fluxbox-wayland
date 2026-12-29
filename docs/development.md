@@ -59,7 +59,10 @@ Without root, `scripts/devenv.sh` builds against debs unpacked into
   hang: `xdg` what Wayland windows are told (configures), acknowledge,
   commit and ask for (maximize, fullscreen, move, resize); `x11` every
   request of X11 applications and every reply; `grab` interactive moves and
-  resizes; `sync` each commit's explicit sync points; `all` all of them.
+  resizes; `sync` each commit's explicit sync points; `frame` each late
+  refresh while adaptive sync holds the desktop steady (its gap, rendered
+  or a repeat, and why: the main loop busy, a slow commit or a late page
+  flip; `_outputs` counts them); `all` all of them.
   (`FBWL_TRACE_X11=1`, the older name, is `x11,grab`.)
 * A buffer whose explicit sync release point was never signalled is logged
   as an error (and signalled), naming its surface: such a program (Firefox

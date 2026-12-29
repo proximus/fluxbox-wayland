@@ -64,6 +64,7 @@ private:
     void repeatShownFrame();
     void holdShownBuffer(wlr_buffer *b); // our frame on the screen (locked), nullptr: none (or a client's)
     wlr_buffer *m_shownBuffer = nullptr;
+    int64_t m_frameEventNs = 0; // when the frame event of the frame being committed came
     Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;
 };
 

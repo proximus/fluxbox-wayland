@@ -1,6 +1,8 @@
 // Output.cc - a monitor ("head" in fluxbox terms).
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Output.hh"
+
+#include "Trace.hh"
 #include "OutputModes.hh"
 #include "Background.hh"
 #include "SceneImage.hh"
@@ -13,6 +15,14 @@
 #include <vector>
 
 namespace fbwl {
+
+namespace {
+int64_t monotonicNs() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
+}
+} // namespace
 
 Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     o->data = this;
@@ -96,6 +106,7 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     m_frame.connect(&o->events.frame, [this](void *) {
         if (!sceneOutput)
             return;
+        m_frameEventNs = monotonicNs();
         server.applyPendingResize();
         commitFrame();
         timespec now;
@@ -137,7 +148,10 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
         int64_t period = wlr->refresh > 0 ? int64_t(1000000000000LL / wlr->refresh) : 0;
         bool steady = server.adaptiveSyncPlan(this).steady &&
                       (wlr->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED || server.testOutputVrr);
-        refresh.presented(ev->commit_seq, when, period, steady);
+        if (auto late = refresh.presented(ev->commit_seq, when, period, steady))
+            FBWL_TRACE(Frame, "%s: late refresh %.2f ms (%s): frame event %.2f ms, commit %.2f ms after the refresh before: %s",
+                       name().c_str(), late->gapNs / 1e6, late->repeat ? "a repeat" : "rendered",
+                       late->frameEventAfterNs / 1e6, late->commitAfterNs / 1e6, RefreshStats::causeText(late->cause));
     });
     m_requestState.connect(&o->events.request_state, [this](void *data) {
         auto *ev = static_cast<wlr_output_event_request_state *>(data);
@@ -308,7 +322,7 @@ void Output::commitFrame() {
     lastTearing = ok && tear;
     if (ok) {
         ++frames;
-        refresh.committed(wlr->commit_seq, false);
+        refresh.committed(wlr->commit_seq, false, m_frameEventNs, monotonicNs());
     }
 }
 
@@ -325,7 +339,7 @@ void Output::repeatShownFrame() {
     if (ok) {
         ++frames;
         ++repeats;
-        refresh.committed(wlr->commit_seq, true);
+        refresh.committed(wlr->commit_seq, true, m_frameEventNs, monotonicNs());
         return;
     }
     // not any more (its mode changed): a new frame from the scene

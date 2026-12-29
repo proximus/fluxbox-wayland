@@ -1,4 +1,4 @@
-// Trace.hh - debugging traces by category: FBWL_TRACE=x11,xdg,grab,sync
+// Trace.hh - debugging traces by category: FBWL_TRACE=x11,xdg,grab,sync,frame
 // (or all) logs what the clients of that kind ask for and what they get.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
@@ -13,6 +13,7 @@ enum class TraceCategory : unsigned {
     Xdg = 1u << 1,  // xdg-shell windows: configures, acks, commits, requests
     Grab = 1u << 2, // interactive moves and resizes
     Sync = 1u << 3, // explicit sync: each commit's acquire and release point
+    Frame = 1u << 4, // a monitor's late refreshes (adaptive sync held steady) and why
 };
 
 struct TraceSpec {
@@ -25,7 +26,7 @@ TraceSpec parseTraceSpec(const std::string &spec);
 // FBWL_TRACE, and FBWL_TRACE_X11 (the older name: set and not "0" is x11
 // and grab, what it traced); either may be null
 TraceSpec traceSpecFromEnv(const char *trace, const char *traceX11);
-// the categories' names, for messages ("x11, xdg, grab, sync")
+// the categories' names, for messages ("x11, xdg, grab, sync, frame")
 std::string traceCategoryNames();
 
 void setTraceMask(unsigned mask);
@@ -34,7 +35,7 @@ inline bool traceOn(TraceCategory c) { return (g_traceMask & static_cast<unsigne
 
 } // namespace fbwl
 
-// A trace line of category cat (X11, Xdg, Grab, Sync), at the info level.
+// A trace line of category cat (X11, Xdg, Grab, Sync, Frame), at the info level.
 // Needs wlr/util/log.h where it is used (the compositor's sources).
 #define FBWL_TRACE(cat, ...)                                                                                           \
     do {                                                                                                               \
