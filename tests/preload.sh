@@ -14,6 +14,9 @@ LIB=$(ldconfig -p | awk '/libdl\.so\.2 / { print $NF; exit }')
 [ -n "$LIB" ] || { echo "skip no libdl.so.2"; exit 0; }
 printf 'Mod1 F2 :Exec true\n' > $CFG/keys
 printf 'session.keyFile: %s/keys\nsession.screen0.allowRemoteActions: true\n' $CFG > $CFG/init
+# the sanitizer build (SANITIZE=1): ASan wants its runtime first, before
+# any preloaded library; that is what this test is about
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}verify_asan_link_order=0"
 comp() { pgrep -f "fluxbox-wayland -d.*$CFG/init" | head -1; }
 
 LD_PRELOAD=$LIB FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
