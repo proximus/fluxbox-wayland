@@ -6,7 +6,8 @@
 # The source is the working tree (tracked and new, non-ignored files). The
 # version is 0.1.0+gitYYYYMMDDHHMM.<commit> (scripts/deb-version.sh, as in
 # the CI), so every build installs as an upgrade of the previous one. The
-# .deb ends up in dist/.
+# .deb ends up in dist/, with its debug symbols (the -dbgsym .ddeb: for
+# backtraces and perf; install it with dpkg -i, apt takes no .ddeb).
 # Needs: lxc (LXD) usable by the current user, nothing else on the host.
 set -eu
 cd "$(dirname "$0")/.."
@@ -37,7 +38,7 @@ lxc exec "$CT" --env DEBIAN_FRONTEND=noninteractive -- sh -c "
     dpkg-buildpackage -us -uc -b > /build/build.log 2>&1 || { tail -40 /build/build.log; exit 1; }
 "
 mkdir -p dist
-for f in $(lxc exec "$CT" -- sh -c 'cd /build && ls *.deb *.buildinfo *.changes 2>/dev/null'); do
+for f in $(lxc exec "$CT" -- sh -c 'cd /build && ls *.deb *.ddeb *.buildinfo *.changes 2>/dev/null'); do
     lxc file pull "$CT/build/$f" dist/
 done
 lxc exec "$CT" -- cat /build/build.log > "dist/fluxbox-wayland_${VER}_build.log"
