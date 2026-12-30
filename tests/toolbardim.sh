@@ -28,24 +28,25 @@ for y in range(y0, y0 + h):
 print(round(tot / (w * h * 3)), lit)
 PY
 }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
 CFG=/tmp/fbwl-tbdimtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.toolbar.visible: true\n' $CFG $CFG > $CFG/init
 printf 'session.screen0.toolbar.dimAfter: 2\nsession.screen0.toolbar.dimLevel: 0\n' > $CFG/init-wayland
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
-I move 400 200; sleep 0.2
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
+check "the toolbar is there" "$(wait_for 1 tb visible)" 1
+I move 400 200
 G=$(tb geom); TX=$(echo "$G" | cut -d, -f1); TY=$(echo "$G" | cut -d, -f2)
-check "the toolbar is there" "$(tb visible)" 1
 check "not dimmed at once" "$(tb dim)" 0.00
 
-sleep 3.5
-check "dimmed after dimAfter without the pointer over it" "$(tb dim)" 1.00
+check "dimmed after dimAfter without the pointer over it" "$(wait_for 1.00 tb dim)" 1.00
 set -- $(light)
 check "dimLevel 0: black" "$2" 0
 
-I move $((TX + 300)) $((TY + 5)); sleep 0.4
-check "the pointer over it: back" "$(tb dim)" 0.00
+I move $((TX + 300)) $((TY + 5))
+check "the pointer over it: back" "$(wait_for 0.00 tb dim)" 0.00
 set -- $(light); BRIGHT=$1
 check "shown again" "$([ "$2" -gt 100 ] && echo yes)" yes
 
@@ -55,20 +56,20 @@ sleep 0.5
 check "not yet dimmed before dimAfter" "$(tb dim)" 0.00
 steps=$(for i in $(seq 1 40); do tb dim; sleep 0.05; done | sort -u | grep -cv '^0.00$\|^1.00$')
 check "a fade, not a jump" "$([ "$steps" -ge 4 ] && echo yes || echo "no ($steps)")" yes
-sleep 1.5
-check "dimmed again" "$(tb dim)" 1.00
+check "dimmed again" "$(wait_for 1.00 tb dim)" 1.00
 
 # dimLevel 25: a quarter of the brightness
 printf 'session.screen0.toolbar.dimAfter: 2\nsession.screen0.toolbar.dimLevel: 25%%\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 1.2
-check "dimLevel 25%: the new level" "$(tb dim)" 0.75
+reconfigure
+check "dimLevel 25%: the new level" "$(wait_for 0.75 tb dim)" 0.75
 set -- $(light)
 check "a quarter of the brightness" "$(python3 -c "print(abs($1 / $BRIGHT - 0.25) < 0.05)")" True
 
 # off: back, and stays
 printf 'session.screen0.toolbar.dimAfter: 0\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 1.5
-check "dimAfter 0: not dimmed" "$(tb dim)" 0.00
+reconfigure
+check "dimAfter 0: not dimmed" "$(wait_for 0.00 tb dim)" 0.00
+# over it and away: no dimming afterwards
 I move $((TX + 300)) $((TY + 5)); sleep 0.2; I move 400 200; sleep 1.5
 check "dimAfter 0: stays" "$(tb dim)" 0.00
 

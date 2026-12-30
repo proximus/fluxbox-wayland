@@ -13,12 +13,18 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 
 geom() { $H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//'; }
+. tests/lib/wait.sh
+animate_windows() { $H remote _windows | grep -c 'app=animate'; }
+# the window's size is sent: the last configure the X11 window got is its
+# size (one may wait until the client has drawn the one before)
+lastconf() { grep "x11 0x.*animate: configure" $LOG | tail -1 | awk '{print $NF}'; }
+sized() { c=$($H remote _windows | awk -F'\t' '/app=animate/ {print $11}' | sed 's/client=//'); [ -n "$c" ] && [ "$(lastconf)" = "$c" ]; }
 
 # opaqueResize: false (fluxbox' default): an outline while dragging, the
 # X11 window gets the new size once, on release
 CFG=/tmp/fbwl-x11resize; rm -rf $CFG; mkdir -p $CFG
 printf 'session.screen0.opaqueResize: false\n' > $CFG/init
-FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
+FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
 . /tmp/fbwl-headless.env
 DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
 export WAYLAND_DISPLAY DISPLAY
@@ -27,8 +33,8 @@ if ! timeout 10 xwininfo -root >/dev/null 2>&1; then
     $H stop; exit 0
 fi
 ./$B/tests/x11-animate 12 & AP=$!
-sleep 2
-$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; sleep 0.5
+wait_for 1 animate_windows >/dev/null
+$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; wait_until sized
 G=$(geom); X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
 m=$(wc -l < $LOG)
 I move $((X + W - 6)) $((Y + HH - 3)) \; down 1 \; move $((X + W + 100)) $((Y + HH + 60)) \; \
@@ -43,13 +49,13 @@ kill $AP 2>/dev/null; $H stop
 
 # opaqueResize: true: live, paced
 printf 'session.screen0.opaqueResize: true\n' > $CFG/init
-FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
+FBWL_TRACE_X11=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
 . /tmp/fbwl-headless.env
 DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
 export WAYLAND_DISPLAY DISPLAY
 ./$B/tests/x11-animate 25 & AP=$!
-sleep 2
-$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; sleep 0.5
+wait_for 1 animate_windows >/dev/null
+$H remote "MacroCmd {MoveTo 100 80} {ResizeTo 500 400}" >/dev/null; wait_until sized
 G=$($H remote _windows | awk -F'\t' '/app=animate/ {print $10}' | sed 's/geom=//')
 X=${G%%,*}; R=${G#*,}; Y=${R%%,*}; S=${G##*,}; W=${S%x*}; HH=${S#*x}
 # fast drag on the right grip, like a quick resize by hand

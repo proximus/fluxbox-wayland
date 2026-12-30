@@ -19,8 +19,12 @@ LOG=/tmp/fbwl-headless.log
 
 case "$1" in
 start)
+    # the compositor before ends first (its log is complete then)
     pkill -f "/fluxbox-wayland -d" 2>/dev/null || true
-    sleep 0.3
+    for i in $(seq 1 250); do
+        pgrep -f "/fluxbox-wayland -d" >/dev/null || break
+        sleep 0.02
+    done
     # FBWL_KEEP_LOGS=DIR (the CI): the log of the compositor before is kept
     # there (a test may start several), else only the last one is left
     if [ -n "${FBWL_KEEP_LOGS:-}" ] && [ -s "$LOG" ]; then
@@ -53,10 +57,14 @@ start)
     WLR_LIBINPUT_NO_DEVICES=1 FBWL_ALLOW_REMOTE=1 \
     WLR_XWAYLAND=${FBWL_ROOT:+$FBWL_ROOT/usr/bin/}Xwayland \
         setsid ./${BUILD:-build}/fluxbox-wayland -d $RC ${FBWL_ARGS} >"$LOG" 2>&1 </dev/null &
-    for i in $(seq 1 50); do
+    # until it runs, at most 5 s; one that ended (it could not start) is
+    # not waited for (setsid execs it: $! is the compositor)
+    P=$!
+    for i in $(seq 1 250); do
         d=$(sed -n 's/.*running on WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' "$LOG" | head -1)
         [ -n "$d" ] && break
-        sleep 0.1
+        case "$(ps -o stat= -p $P 2>/dev/null)" in ""|Z*) break ;; esac
+        sleep 0.02
     done
     [ -n "$d" ] || { echo "compositor did not start"; tail -30 "$LOG"; exit 1; }
     x=$(sed -n 's/.*Xwayland.*on display \(:[0-9]*\).*/\1/p' "$LOG" | head -1)

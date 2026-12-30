@@ -12,22 +12,31 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2',
 titles() { $H remote _iconbar | cut -f1 | tr '\n' '|'; }
 focusedbtn() { $H remote _iconbar | awk -F'\t' '$2=="focused=1" {print $1}'; }
 field() { $H remote _iconbar | awk -F'\t' -v t="$1" -v f="$2" '$1==t { for (i=2;i<=NF;i++) if (index($i, f"=")==1) print substr($i, length(f)+2) }'; }
-# click the middle of the button with that title
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+# gap: longer than session.doubleClickInterval (250 ms) after a click of
+# the same button, so the next press is not taken for a double click
+gap() { sleep 0.3; }
+# click the middle of the button with that title (done when fbwl-input
+# returns: it waits for the compositor)
 clickbtn() {
     x=$(field "$1" x); w=$(field "$1" w)
     y=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p' | cut -d, -f2)
-    I move $((x + w / 2)) $((y + 8)) click 1; sleep 0.4
+    gap; I move $((x + w / 2)) $((y + 8)) click 1
 }
-mode() { $H remote "SetResourceValue session.screen0.iconbar.mode $1" >/dev/null; sleep 0.5; }
+# SetResourceValue reconfigures: wait until that is done
+setting() { reloaded $H remote "SetResourceValue session.screen0.$1 $2" >/dev/null; }
+mode() { setting iconbar.mode "$1"; }
+focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 CFG=/tmp/fbwl-iconbartest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.iconbar.mode: {static groups} (workspace)\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\n' $CFG > $CFG/init
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 
-$H run "foot -T aa"; sleep 1.2
-$H run "foot -T bb"; sleep 1.2
-$H run "foot -T cc"; sleep 1.2
+$H run "foot -T aa"; wait_for aa focused_title >/dev/null
+$H run "foot -T bb"; wait_for bb focused_title >/dev/null
+$H run "foot -T cc"; wait_for cc focused_title >/dev/null
 
 # --- {static groups}: the order the windows were made in
 check "{static groups}: in the order they were made" "$(titles)" "aa|bb|cc|"
@@ -44,7 +53,7 @@ check "after focusing bb it comes first" "$(titles)" "bb|aa|cc|"
 # --- tabs: one button per group, or per tab without {groups}
 mode "{static groups} (workspace)"
 clickbtn cc
-$H remote "Attach (title=bb|cc)" >/dev/null; sleep 0.5   # one group in cc's window (focused last)
+$H remote "Attach (title=bb|cc)" >/dev/null   # one group in cc's window (focused last)
 check "{groups}: a tab group has one button" "$($H remote _iconbar | wc -l | tr -d ' ')" 2
 mode "{static} (workspace)"
 # a window's buttons in the order of its tabs (the group: cc, then bb that joined it)
@@ -53,9 +62,9 @@ check "{static}: a button per tab, in the order of the tabs" "$(titles)" "aa|$(t
 check "the group: cc's window, bb joined it" "$(tabsof)" "cc|bb"
 # the tabs rearranged: the buttons follow (the group is focused, cc its
 # active tab: one place right; a click on its button would minimize it)
-$H remote MoveTabRight >/dev/null; sleep 0.4
+$H remote MoveTabRight >/dev/null
 check "a tab moved: its button moves too" "$(titles)" "aa|bb|cc|"
-$H remote MoveTabLeft >/dev/null; sleep 0.4
+$H remote MoveTabLeft >/dev/null
 # the group's tab that is not shown (no window line has its title)
 inactive=bb
 [ "$($H remote _windows | grep -c 'title=bb')" = 1 ] && inactive=cc
@@ -66,27 +75,28 @@ check "and its button is the focused one" "$(focusedbtn)" "$inactive"
 # --- iconifiedPattern
 mode "{static groups} (workspace)"
 clickbtn aa
-$H remote Minimize >/dev/null; sleep 0.4
+$H remote Minimize >/dev/null
 check "a minimized window: ( title ) by default" "$(field '( aa )' min)" 1
-$H remote "SetResourceValue session.screen0.iconbar.iconifiedPattern [%t]" >/dev/null; sleep 0.5
+setting iconbar.iconifiedPattern "[%t]"
 check "iconifiedPattern [%t]" "$(field '[aa]' min)" 1
 clickbtn "[aa]"
 check "a click brings it back" "$(field aa min)" 0
 
 # --- alignment: Relative (equal widths) and RelativeSmart (by the titles)
-$H remote "SetTitle x" >/dev/null; sleep 0.3          # aa is focused: a short title
-$H remote "SetResourceValue session.screen0.iconbar.alignment Relative" >/dev/null; sleep 0.5
+$H remote "SetTitle x" >/dev/null          # aa is focused: a short title
+setting iconbar.alignment Relative
 w1=$(field x w); w2=$($H remote _iconbar | sed -n 2p | tr '\t' '\n' | sed -n 's/^w=//p')
 check "Relative: equal widths" "$([ $((w1 - w2)) -ge -1 ] && [ $((w1 - w2)) -le 1 ] && echo yes || echo "no ($w1 $w2)")" yes
-$H remote "SetTitle a rather long title for this window to need more space" >/dev/null; sleep 0.3
-$H remote "SetResourceValue session.screen0.iconbar.alignment RelativeSmart" >/dev/null; sleep 0.5
+$H remote "SetTitle a rather long title for this window to need more space" >/dev/null
+setting iconbar.alignment RelativeSmart
 long=$(field "a rather long title for this window to need more space" w)
 short=$($H remote _iconbar | sed -n 2p | tr '\t' '\n' | sed -n 's/^w=//p')
 check "RelativeSmart: the long title gets the wider button" "$([ "${long:-0}" -gt "${short:-0}" ] && echo yes || echo "no ($long $short)")" yes
 total=$($H remote _iconbar | awk -F'\t' '{ for (i=2;i<=NF;i++) if (index($i,"w=")==1) s+=substr($i,3) } END {print s}')
 check "and the buttons fill the iconbar like with Relative" "$total" "$((w1 + w2))"
 
-$H stop >/dev/null 2>&1
+running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
+$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
 check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all iconbar tests passed"
 exit $fail

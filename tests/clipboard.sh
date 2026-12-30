@@ -14,27 +14,35 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 C() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/clip-client "$@"; }
 state() { $H remote _clipboard | tr '\t' '\n' | sed -n "s/^$1=//p"; }
-# copy in a program that stays (in the background) until it is killed
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+copied() { grep -q copied /tmp/fbwl-clip.out 2>/dev/null; }
+# the selection the program copied to: clipboard or primary
+SLOT=clipboard
+# copy in a program that stays (in the background) until it is killed: it
+# has copied when the compositor has the selection (it waits for that), and
+# the compositor has read its copy when it no longer says +reading
 copy() {
     . /tmp/fbwl-headless.env
+    SLOT=clipboard; case " $* " in *" --primary "*) SLOT=primary ;; esac
+    : > /tmp/fbwl-clip.out
     WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/clip-client copy "$@" > /tmp/fbwl-clip.out & CP=$!
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        grep -q copied /tmp/fbwl-clip.out 2>/dev/null && break
-        sleep 0.1
-    done
-    sleep 0.3 # the compositor reads its copy
+    wait_until copied
+    wait_for program state $SLOT >/dev/null
 }
-quit() { kill $CP 2>/dev/null; wait $CP 2>/dev/null; sleep 0.3; }
+# the program quits: the compositor offers its copy (kept) or none
+gone() { case "$(state $SLOT)" in program*) return 1 ;; esac; }
+quit() { kill $CP 2>/dev/null; wait $CP 2>/dev/null; wait_until gone; }
 CFG=/tmp/fbwl-cliptest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
 : > $CFG/init-wayland
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 # a keyboard for the whole test (a program gets the keyboard focus to copy)
 . /tmp/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input wait 600000 >/dev/null 2>&1 & KB=$!
-sleep 0.3
+wait_for 1 virtual_keyboards >/dev/null
 
 check "nothing copied yet" "$(C paste)" "(empty)"
 copy "hello clipboard"
@@ -72,58 +80,63 @@ copy --file $CFG/big
 quit
 check "2 MiB kept (default 32 MiB)" "$(CLIP_BYTES=1 C paste 2>&1 >/dev/null)" "2097152 bytes"
 printf 'session.clipboard.maxSize: 1\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.3
+reconfigure
 copy --file $CFG/big
 quit
 check "2 MiB with maxSize 1: not kept" "$(C paste)" "(empty)"
 
 # the primary selection (middle click): only with session.clipboard.primary
 : > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.3
+reconfigure
 copy --primary "middle"
 check "the primary selection while its program runs" "$(C paste --primary)" middle
 quit
 check "the primary selection: not kept by default" "$(C paste --primary)" "(empty)"
 printf 'session.clipboard.primary: true\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.3
+reconfigure
 copy --primary "middle"
 quit
 check "session.clipboard.primary true: kept" "$(C paste --primary) $(state primary)" "middle kept"
 
 # session.clipboard.keep false: nothing kept
 printf 'session.clipboard.keep: false\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.3
+reconfigure
 copy "gone"
 quit
 check "session.clipboard.keep false: not kept" "$(C paste)" "(empty)"
 : > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 0.3
+reconfigure
 
 # X11: xclip's clipboard is kept after it quits, and X11 programs paste the copy
 X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
 if command -v xclip >/dev/null && [ -n "$X" ] &&
     DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
     # X11 programs may set the clipboard only while an X11 window has the focus
+    x11_focused() { $H remote _windows | grep 'focused=1' | grep -c 'kind=x11'; }
+    xpaste() { DISPLAY=$X timeout 5 xclip -selection clipboard -o 2>/dev/null; }
     DISPLAY=$X ./$B/tests/x11-icon 30 fbwl-clip >/dev/null 2>&1 & XW=$!
-    sleep 1.5
+    wait_for 1 x11_focused >/dev/null
     printf 'from x11' | DISPLAY=$X xclip -quiet -selection clipboard -i >/dev/null 2>&1 & XC=$!
-    sleep 1
+    # xclip has it: the compositor has read the copy
+    wait_for program state clipboard >/dev/null
     check "X11: pasted while xclip runs" "$(C paste)" "from x11"
-    kill $XC $XW 2>/dev/null; wait $XC $XW 2>/dev/null; sleep 0.5
-    check "X11: kept after xclip quit" "$(C paste) $(state clipboard)" "from x11 kept"
+    kill $XC $XW 2>/dev/null; wait $XC $XW 2>/dev/null
+    check "X11: kept after xclip quit" "$(wait_for kept state clipboard >/dev/null; C paste) $(state clipboard)" "from x11 kept"
     copy "to x11"
     quit
     # and read it only while an X11 window has the focus
     DISPLAY=$X ./$B/tests/x11-icon 30 fbwl-clip >/dev/null 2>&1 & XW=$!
-    sleep 1.5
-    check "an X11 program pastes the kept copy" "$(DISPLAY=$X timeout 5 xclip -selection clipboard -o 2>/dev/null)" "to x11"
+    wait_for 1 x11_focused >/dev/null
+    # the X11 side gets the clipboard when the X11 window has the focus
+    check "an X11 program pastes the kept copy" "$(wait_for "to x11" xpaste)" "to x11"
     kill $XW 2>/dev/null; wait $XW 2>/dev/null
 else
     echo "skip X11 (no xclip or XWayland)"
 fi
 
 kill $KB 2>/dev/null
-$H stop >/dev/null 2>&1; sleep 0.5
+running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
+$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
 check "a clean exit with a kept copy" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all clipboard tests passed"
 exit $fail

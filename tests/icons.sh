@@ -12,6 +12,13 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 win() { $H remote _windows | grep "app=$1"; }
 field() { tr '\t' '\n' | sed -n "s/^$1=//p"; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+# the icon of the window of that app, how many windows it has
+icon() { win "$1" | field icon; }
+windows() { win "$1" | grep -c .; }
+menu() { $H remote _menu; }
+tabbed() { $H remote _windows | grep -c -E "tabs=[2-9]"; }
 # pixels of a colour (red, yellow, blue, magenta) in the screenshot:
 # "<inside the frame of window $2> <outside it> [<inside the rect $4>]"
 count() {
@@ -56,7 +63,7 @@ printf 'session.screen0.iconbar.usePixmap: true\nsession.screen0.tabs.usePixmap:
 printf 'session.screen0.titlebar.left: Stick\nsession.screen0.toolbar.visible: true\n' >> $CFG/init
 # the test application's desktop entry and icon (magenta) after the system's
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$PWD/tests/data/share"
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 . /tmp/fbwl-headless.env
 X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
 
@@ -69,9 +76,8 @@ fi
 if [ $x11 = yes ]; then
 # --- X11: _NET_WM_ICON, red 16x16 and 32x32
 DISPLAY=$X ./$B/tests/x11-icon 30 fbwl-x11icon > /tmp/fbwl-x11icon.id & XP=$!
-sleep 1.5
+check "X11: the icon from _NET_WM_ICON" "$(wait_for "pixmap:16x16,32x32" icon fbwl-x11icon)" "pixmap:16x16,32x32"
 L=$(win fbwl-x11icon)
-check "X11: the icon from _NET_WM_ICON" "$(echo "$L" | field icon)" "pixmap:16x16,32x32"
 set -- $(count red "$(echo "$L" | field geom)")
 check "X11: the icon in the tab" "$(some $1)" yes
 check "X11: the icon in the iconbar" "$(some $2)" yes
@@ -79,42 +85,38 @@ check "X11: the icon in the iconbar" "$(some $2)" yes
 WID=$(cat /tmp/fbwl-x11icon.id)
 V=4,4; i=0; while [ $i -lt 16 ]; do V="$V,0xffffff00"; i=$((i + 1)); done
 DISPLAY=$X xprop -id "$WID" -f _NET_WM_ICON 32c -set _NET_WM_ICON "$V"
-sleep 0.8
+check "X11: a changed _NET_WM_ICON" "$(wait_for "pixmap:4x4" icon fbwl-x11icon)" "pixmap:4x4"
 L=$(win fbwl-x11icon)
-check "X11: a changed _NET_WM_ICON" "$(echo "$L" | field icon)" "pixmap:4x4"
 set -- $(count yellow "$(echo "$L" | field geom)")
 check "X11: the new icon shown" "$(some $1) $(some $2)" "yes yes"
 set -- $(count red "$(echo "$L" | field geom)")
 check "X11: the old icon gone" "$1 $2" "0 0"
 # removed: the icon theme by class (nothing for this class)
 DISPLAY=$X xprop -id "$WID" -remove _NET_WM_ICON
-sleep 0.8
-check "X11: no icon after it was removed" "$(win fbwl-x11icon | field icon)" none
-kill $XP 2>/dev/null; wait $XP 2>/dev/null; sleep 0.5
+check "X11: no icon after it was removed" "$(wait_for none icon fbwl-x11icon)" none
+kill $XP 2>/dev/null; wait $XP 2>/dev/null; wait_for 0 windows fbwl-x11icon >/dev/null
 fi
 
 # --- Wayland: xdg-toplevel-icon with an image (blue 32x32)
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 30 0 icon & CP=$!
-sleep 1.5
+check "Wayland: the icon image from xdg-toplevel-icon" "$(wait_for "pixmap:32x32" icon csd)" "pixmap:32x32"
 L=$(win csd)
-check "Wayland: the icon image from xdg-toplevel-icon" "$(echo "$L" | field icon)" "pixmap:32x32"
 set -- $(count blue "$(echo "$L" | field geom)")
 check "Wayland: the icon in the tab and the iconbar" "$(some $1) $(some $2)" "yes yes"
-kill $CP 2>/dev/null; wait $CP 2>/dev/null; sleep 0.5
+kill $CP 2>/dev/null; wait $CP 2>/dev/null; wait_for 0 windows csd >/dev/null
 
 # --- Wayland: xdg-toplevel-icon with an icon name (from the theme)
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 30 0 iconname fbwl-test-icon & CP=$!
-sleep 1.5
+check "Wayland: the icon name from xdg-toplevel-icon" "$(wait_for "name:fbwl-test-icon" icon csd)" "name:fbwl-test-icon"
 L=$(win csd)
-check "Wayland: the icon name from xdg-toplevel-icon" "$(echo "$L" | field icon)" "name:fbwl-test-icon"
 set -- $(count magenta "$(echo "$L" | field geom)")
 check "Wayland: the named icon in the tab and the iconbar" "$(some $1) $(some $2)" "yes yes"
-kill $CP 2>/dev/null; wait $CP 2>/dev/null; sleep 0.5
+kill $CP 2>/dev/null; wait $CP 2>/dev/null; wait_for 0 windows csd >/dev/null
 
 # --- no icon from the application: its desktop entry's (Icon=fbwl-test-icon)
 if [ $x11 = yes ]; then
 DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-test-app none > /dev/null & XP=$!
-sleep 1.5
+wait_for 1 windows fbwl-test-app >/dev/null
 L=$(win fbwl-test-app)
 check "the desktop entry's icon" "$(echo "$L" | field icon | sed 's|.*/||')" fbwl-test-icon.png
 set -- $(count magenta "$(echo "$L" | field geom)")
@@ -123,7 +125,7 @@ check "the desktop entry's icon in the tab and the iconbar" "$(some $1) $(some $
 # --- usePixmap off; the icon in the MenuIcon button
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: false\n' > $CFG/init-wayland
 printf 'session.screen0.titlebar.left: MenuIcon\n' >> $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 1
+reconfigure
 ID=$($H remote _windows | grep -n "app=fbwl-test-app" | cut -d: -f1); ID=$((ID - 1))
 MB=$($H remote _buttons $ID | awk -F'\t' '$1 == "MenuIcon" {print $2}')
 check "a MenuIcon button" "$([ -n "$MB" ] && echo yes)" yes
@@ -134,12 +136,13 @@ check "usePixmap false: no icon in the titlebar, the menu symbol in the button" 
 # tabs.usePixmap true with a MenuIcon button: the icon in the tab, the button
 # the menu symbol (not the icon twice)
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: true\nsession.screen0.titlebar.left: MenuIcon\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 1
+reconfigure
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
 check "tabs.usePixmap and MenuIcon: the icon in the tab, the menu symbol in the button" "$(some $(($1 - $3))) $3" "yes 0"
 # with a second tab the tabs show the icons and the button the menu symbol
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 20 0 iconname fbwl-test-icon >/dev/null & T2=$!
-sleep 0.8; $H remote "Attach (title=.*)" >/dev/null; sleep 0.5
+# Attach is done when the remote command returns
+wait_for 1 windows csd >/dev/null; $H remote "Attach (title=.*)" >/dev/null
 ID2=$($H remote _windows | grep -n -E "tabs=[2-9]" | cut -d: -f1 | head -1)
 if [ -n "$ID2" ]; then
     ID2=$((ID2 - 1))
@@ -150,11 +153,11 @@ if [ -n "$ID2" ]; then
 else
     check "several tabs in one window" no yes
 fi
-kill $T2 2>/dev/null; wait $T2 2>/dev/null; sleep 0.3
+kill $T2 2>/dev/null; wait $T2 2>/dev/null; wait_for 0 tabbed >/dev/null
 printf 'session.screen0.iconbar.usePixmap: false\nsession.screen0.tabs.usePixmap: false\nsession.screen0.titlebar.left: MenuIcon\n' > $CFG/init-wayland
-$H remote Reconfigure >/dev/null; sleep 1
+reconfigure
 # the client menu shows it too (clientMenu.usePixmap)
-$H remote ClientMenu >/dev/null; sleep 0.5
+$H remote ClientMenu >/dev/null; wait_for open menu >/dev/null
 set -- $(count magenta "$(echo "$L" | field geom)" "$MB")
 check "the icon in the client menu" "$(some $(($1 + $2)))" yes
 $H remote HideMenus >/dev/null
