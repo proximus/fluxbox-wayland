@@ -1,3 +1,29 @@
+fluxbox-wayland (0.3.0) unstable; urgency=medium
+
+  * HDR and color (milestone 0.3):
+    - HDR for each monitor: 10 bit PQ in BT.2020 for a monitor that takes
+      HDR10, with the Vulkan renderer; the desktop and SDR programs look as
+      before (white at 203 cd/m²); the menu and the log say why HDR is off
+      (#4).
+    - Color management for programs (color-management-v1): mpv, games and
+      browsers say how their pictures are encoded and are shown that way
+      (#5).
+    - Content type (content-type-v1) and the apps file's [ContentType]:
+      adaptive sync "Fullscreen games" gives games their own rate and holds
+      a video steady, so an OLED does not flicker (#45).
+    - wlroots 0.20.3 is bundled, with an XWayland fix; explicit sync
+      release points are signalled by wlroots (#65).
+    - The desktop no longer flickers on an OLED when the OSD or the volume
+      slider redraws (#70); audio through libpulse instead of processes
+      (#71); programs started with posix_spawn (#72).
+    - Faster tests: they wait for what they check and run side by side
+      (#67).
+  * Also in this release: the iconbar takes the first click before it is
+    drawn; FBWL_TRACE=focus and FBWL_TRACE=frame traces; the package keeps
+    its debug symbols.
+
+ -- Samuel Gabrielsson <samuel.gabrielsson@gmail.com>  Wed, 30 Dec 2026 22:58:09 +0100
+
 fluxbox-wayland (0.2.0) unstable; urgency=medium
 
   * Daily use (milestone 0.2):
