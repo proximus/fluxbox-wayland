@@ -24,7 +24,9 @@ add_project_arguments(['-Wno-pedantic'], language: 'cpp')
 # XWayland fix from master, see subprojects/README.md), static, in the
 # binary; -Dwlroots=system for the distribution's (#64)
 if get_option('wlroots') == 'system'
-  wlroots = dependency('wlroots-0.20')
+  # 0.20.3: a surface committed before it is paired with its X11 window is
+  # mapped (before, it stayed invisible)
+  wlroots = dependency('wlroots-0.20', version: '>=0.20.3')
 else
   wlroots_proj = subproject('wlroots', default_options: [
     'default_library=static', 'examples=false', 'werror=false',

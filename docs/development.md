@@ -46,7 +46,7 @@ from wlroots' master; Ubuntu 26.04 ships 0.19, see
 `subprojects/README.md`) and linked into the binary; `--skip-subprojects`
 keeps its headers and library out of the installation.
 `meson setup build -Dwlroots=system` builds against the system's
-`wlroots-0.20` instead.
+`wlroots-0.20` (0.20.3 or newer) instead.
 
 Without root, `scripts/devenv.sh` builds against debs unpacked into
 `~/.local/fbwl-root` (see the script).
