@@ -15,10 +15,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # --init: an init process as PID 1 that reaps ended processes (the
-    # tests start the compositor detached), like systemd on a machine
+    # tests start the compositor detached), like systemd on a machine.
+    # --shm-size: the compositors side by side share /dev/shm (their
+    # buffers, a 4K monitor's 33 MB each, the clients' keymaps); the 64 MB
+    # Docker gives ran out (a SIGBUS while drawing, keys that never came)
     container:
       image: ubuntu:26.04
-      options: --init
+      options: --init --shm-size=2g
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -43,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ubuntu:26.04
-      options: --init
+      options: --init --shm-size=2g
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
