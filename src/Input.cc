@@ -287,6 +287,7 @@ void Server::initInput() {
         }
         dropX11Cursor();
         wlr_cursor_set_surface(cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
+        cursorShows = ev->surface ? "client" : "none";
     });
     m_requestSetSelection.connect(&seat->events.request_set_selection, [this](void *d) {
         auto *ev = static_cast<wlr_seat_request_set_selection_event *>(d);
@@ -919,6 +920,28 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     } tipOff{*this};
     if (dragTree)
         wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cx), static_cast<int>(cy));
+    if (locked) {
+        // only a lock surface gets the pointer, and its program says what
+        // the cursor shows (swaylock: none); over the black of a monitor
+        // without one there is no cursor, an OLED is not to keep one lit
+        double sx = 0, sy = 0;
+        wlr_surface *surface = nullptr;
+        wlr_scene_node *node = inputNodeAt(cx, cy, &sx, &sy);
+        if (node && node->type == WLR_SCENE_NODE_BUFFER)
+            if (wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node)))
+                if (wlr_session_lock_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(ss->surface)))
+                    surface = ss->surface;
+        if (surface) {
+            if (seat->pointer_state.focused_surface != surface)
+                wlr_seat_pointer_notify_enter(seat, surface, sx, sy);
+            wlr_seat_pointer_notify_motion(seat, time, sx, sy);
+        } else {
+            wlr_seat_pointer_notify_clear_focus(seat);
+            hideCursor();
+        }
+        m_pointerFocusSurface = surface;
+        return;
+    }
     if (dialog && dialog->moving()) {
         dialog->moveTo(cx, cy);
         return;

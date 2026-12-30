@@ -315,6 +315,16 @@ std::string Ipc::handle(const std::string &line) {
           << "\tsleeping=" << (s.logind && s.logind->sleeping()) << "\n";
         return o.str();
     }
+    if (cmd == "_cursor") {
+        // _cursor: what the cursor shows (an xcursor name, client, none) and
+        // where the pointer is: a lock surface, another surface, nothing
+        wlr_surface *f = s.seat->pointer_state.focused_surface;
+        const char *focus = !f ? "none"
+                            : wlr_session_lock_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(f))
+                                ? "lock"
+                                : "surface";
+        return "image=" + s.cursorShows + "\tfocus=" + focus + "\n";
+    }
     if (cmd == "_tabdrag") {
         // _tabdrag: while a tab is dragged (StartTabbing) where it would go,
         // the outline shown, whether the dragged tab is shown

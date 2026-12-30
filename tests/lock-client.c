@@ -5,7 +5,8 @@
 //
 // SIGUSR1 unlocks and exits; killed (SIGKILL) it is gone without unlocking,
 // like a crashed lock screen. A monitor that goes away loses its lock surface
-// and one that comes gets one, as swaylock does. Prints "locked" once the compositor says so,
+// and one that comes gets one, as swaylock does. Like swaylock it hides the
+// cursor when the pointer enters it. Prints "locked" once the compositor says so,
 // "finished" if it refused the lock.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #define _GNU_SOURCE
@@ -24,6 +25,8 @@
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct ext_session_lock_manager_v1 *manager;
+static struct wl_seat *seat;
+static struct wl_pointer *pointer;
 struct lock_surface {
     uint32_t name; // the wl_output global, 0: free
     struct wl_output *output;
@@ -42,6 +45,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, ext_session_lock_manager_v1_interface.name))
         manager = wl_registry_bind(r, name, &ext_session_lock_manager_v1_interface, 1);
+    else if (!strcmp(iface, wl_seat_interface.name) && !seat)
+        seat = wl_registry_bind(r, name, &wl_seat_interface, 1);
     else if (!strcmp(iface, wl_output_interface.name))
         for (int i = 0; i < 8; ++i)
             if (!surfaces[i].name) {
@@ -109,6 +114,23 @@ static const struct ext_session_lock_v1_listener lock_listener = {lock_locked, l
 
 static void on_usr1(int sig) { unlock_requested = 1; }
 
+// the pointer on a lock surface: no cursor, as swaylock does it
+static void p_enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y) {
+    wl_pointer_set_cursor(p, serial, NULL, 0, 0);
+}
+static void p_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s) {}
+static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
+static void p_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t b, uint32_t st) {}
+static void p_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {}
+static const struct wl_pointer_listener pointer_listener = {p_enter, p_leave, p_motion, p_button, p_axis};
+static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
+    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
+        pointer = wl_seat_get_pointer(s);
+        wl_pointer_add_listener(pointer, &pointer_listener, NULL);
+    }
+}
+static const struct wl_seat_listener seat_listener = {seat_caps};
+
 int main(int argc, char **argv) {
     double seconds = argc > 1 ? atof(argv[1]) : 600;
     struct sigaction sa = {0};
@@ -122,6 +144,8 @@ int main(int argc, char **argv) {
     wl_display_roundtrip(dpy);
     if (!compositor || !shm || !manager)
         return 1;
+    if (seat)
+        wl_seat_add_listener(seat, &seat_listener, NULL);
     lock = ext_session_lock_manager_v1_lock(manager);
     ext_session_lock_v1_add_listener(lock, &lock_listener, NULL);
     for (int i = 0; i < 8; ++i)

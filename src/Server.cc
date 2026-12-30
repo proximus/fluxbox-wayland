@@ -107,8 +107,9 @@ struct Server::SessionLock {
     struct Surface {
         wlr_output *output;
         wlr_scene_tree *tree;
-        Listener map, destroy;
+        Listener map, commit, destroy;
         bool gone = false;
+        bool pointed = false; // the pointer worked out once it was shown
     };
     std::vector<std::unique_ptr<Surface>> surfaces;
     std::vector<wlr_output *> shownOn; // outputs whose lock surface is mapped
@@ -126,6 +127,16 @@ struct Server::SessionLock {
             sf->tree = wlr_scene_subsurface_tree_create(s.lockTree, ls->surface);
             wlr_scene_node_set_position(&sf->tree->node, o->box.x, o->box.y);
             wlr_session_lock_surface_v1_configure(ls, o->box.width, o->box.height);
+            // the pointer to it when it is under it (swaylock hides the cursor
+            // then), without waiting for the mouse to move: at the first commit
+            // it is mapped in, not at its map, which comes before the scene has
+            // its picture (this listener comes after the scene's)
+            sf->commit.connect(&ls->surface->events.commit, [this, ls, sf](void *) {
+                if (sf->pointed || !ls->surface->mapped)
+                    return;
+                sf->pointed = true;
+                s.processCursorMotion(s.nowMsec(), false);
+            });
             sf->map.connect(&ls->surface->events.map, [this, ls, sf](void *) {
                 s.setKeyboardFocus(ls->surface);
                 if (std::find(shownOn.begin(), shownOn.end(), sf->output) == shownOn.end())
@@ -137,6 +148,7 @@ struct Server::SessionLock {
                 // not freed here, in its own callback: the next new surface or the lock's
                 // destroy does that
                 sf->map.disconnect();
+                sf->commit.disconnect();
                 sf->destroy.disconnect();
                 wlr_scene_node_destroy(&sf->tree->node);
                 std::erase(shownOn, sf->output);
@@ -157,7 +169,16 @@ struct Server::SessionLock {
                     wlr_scene_node_destroy(&o->lockBlank->node);
                     o->lockBlank = nullptr;
                 }
+            // the lock surfaces stay until the lock screen destroys them:
+            // no longer shown and no longer under the pointer
+            for (auto &sf : surfaces)
+                if (!sf->gone)
+                    wlr_scene_node_set_enabled(&sf->tree->node, false);
             s.revertFocus();
+            // the cursor back: the arrow, and to what is under it (a
+            // program sets its own when the pointer enters it)
+            s.setCursorImage("default");
+            s.processCursorMotion(s.nowMsec(), false);
         });
         destroy.connect(&l->events.destroy, [this](void *) {
             // a crashed locker keeps the screen locked (blanked) on purpose;
@@ -184,6 +205,9 @@ struct Server::SessionLock {
             wlr_scene_node_lower_to_bottom(&o->lockBlank->node);
         }
         wlr_seat_keyboard_notify_clear_focus(s.seat);
+        // the pointer leaves the session's programs, the cursor goes until a
+        // lock surface is under it
+        s.processCursorMotion(s.nowMsec(), false);
         wlr_session_lock_v1_send_locked(l);
     }
 };
@@ -744,6 +768,7 @@ void Server::initProtocols() {
             return;
         dropX11Cursor();
         wlr_cursor_set_xcursor(cursor, xcursorMgr, wlr_cursor_shape_v1_name(ev->shape));
+        cursorShows = wlr_cursor_shape_v1_name(ev->shape);
     });
 
     idleNotifier = wlr_idle_notifier_v1_create(display);
@@ -2674,6 +2699,15 @@ void Server::setCursorImage(const char *name) {
     }
     dropX11Cursor();
     wlr_cursor_set_xcursor(cursor, xcursorMgr, name);
+    cursorShows = name;
+}
+
+void Server::hideCursor() {
+    if (!cursor)
+        return;
+    dropX11Cursor();
+    wlr_cursor_unset_image(cursor);
+    cursorShows = "none";
 }
 
 // X11 applications give cursors in X11 pixels (a game's cursor image, or
@@ -2683,8 +2717,10 @@ void Server::setX11Cursor(wlr_surface *s, int hx, int hy) {
     dropX11Cursor();
     if (!s) {
         wlr_cursor_set_surface(cursor, nullptr, 0, 0);
+        cursorShows = "none";
         return;
     }
+    cursorShows = "client";
     m_xCursorSurface = s;
     m_xCursorHotX = hx;
     m_xCursorHotY = hy;
@@ -2692,6 +2728,7 @@ void Server::setX11Cursor(wlr_surface *s, int hx, int hy) {
     m_xCursorDestroy.connect(&s->events.destroy, [this](void *) {
         dropX11Cursor();
         wlr_cursor_set_buffer(cursor, nullptr, 0, 0, 1.0f);
+        cursorShows = "none";
     });
     showX11Cursor();
 }

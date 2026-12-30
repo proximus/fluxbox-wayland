@@ -6,6 +6,8 @@
 # screen that dies without unlocking leaves the session locked and black,
 # and the next key starts a new one; the monitors still go off while locked;
 # a monitor that goes away and comes back while locked shows the lock again.
+# Locked, the pointer goes to the lock screen without a move of the mouse
+# (it hides the cursor, as swaylock does); over the black there is no cursor.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -15,6 +17,7 @@ I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 lock() { $H remote _lock | tr '\t' '\n' | sed -n "s/^$1=//p"; }
+cursor() { $H remote _cursor | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 power() { $H remote _outputs | tr '\t' '\n' | sed -n 's/^power=//p'; }
 # the colour in the middle of the screen
 middle() {
@@ -52,9 +55,13 @@ sleep 3.5
 check "locked after lockAfter without input" "$(lock locked)$(lock locker)$(lock starts)" 111
 check "the lock screen on every monitor" "$(lock shown)" 1
 check "it is what is shown" "$(middle)" blue
+check "the pointer on the lock screen, the mouse not moved" "$(cursor focus)" lock
+check "no cursor on it (the lock screen hid it)" "$(cursor image)" none
 pkill -USR1 -x lock-client; sleep 0.5
 check "the lock screen unlocks" "$(lock locked)" 0
 check "the window again" "$(middle)" green
+check "the pointer back on the window" "$(cursor focus)" surface
+check "a cursor again" "$(cursor image | grep -cvx none)" 1
 sleep 1.5
 check "and not locked again at once (the time starts at the unlock)" "$(lock locked)$(lock starts)" 01
 
@@ -65,6 +72,8 @@ check "LockScreen" "$(lock locked)$(lock locker)$(lock starts)" 112
 pkill -KILL -x lock-client; sleep 0.5
 check "a crashed lock screen: still locked" "$(lock locked)$(lock locker)" 10
 check "and nothing of the session shown" "$(middle)" black
+I move 310 310
+check "the mouse moved over the black: no cursor" "$(cursor image)$(cursor focus)" nonenone
 I key a; sleep 1
 check "a key starts a new lock screen" "$(lock locked)$(lock locker)$(lock starts)" 113
 pkill -USR1 -x lock-client; sleep 0.5

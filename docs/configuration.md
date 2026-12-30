@@ -316,7 +316,13 @@ names it (default `swaylock -f`):
 * A lock screen that dies without unlocking leaves the session locked and
   black; the next key or click starts it again. From another console:
   `WAYLAND_DISPLAY=wayland-0 swaylock`.
-* `fluxbox-remote-wayland _lock` shows the state.
+* The pointer goes to the lock screen at once, without a move of the
+  mouse, and the lock screen decides about the cursor (swaylock hides
+  it); over the black of a monitor without a lock screen there is no
+  cursor, so an OLED does not keep it lit.
+* `fluxbox-remote-wayland _lock` shows the state, `_cursor` what the
+  cursor shows (`image=`) and where the pointer is (`focus=`).
+
 ## Scaling
 
 Configuration → Display → Scale (100 % to 300 %, or `session.screen0.scale` in

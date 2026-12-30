@@ -393,6 +393,10 @@ public:
     // "surface xdg_toplevel of 'Title' (the shown tab) pid 123", for logs
     std::string describeSurface(wlr_surface *surf) const;
     void setCursorImage(const char *name);
+    void hideCursor(); // no cursor image: over the black of a locked screen
+    // what the cursor shows: an xcursor name, "client" (a program's image)
+    // or "none" (_cursor)
+    std::string cursorShows = "default";
     void warpCursor(double lx, double ly);
     void notifyWindowChanged(Window *w); // title, state: toolbar, foreign toplevel
     void notifyFocusChanged();
