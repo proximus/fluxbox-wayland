@@ -25,6 +25,11 @@ and look:
   picture from a folder with only subfolders (`fbsetbg -r` of a folder per
   resolution) is picked from the subfolders, like fbsetbg and feh do; with
   no pictures at all the wallpaper chosen last from the menu is used.
+* HDR for each monitor (10 bit PQ in BT.2020, with the Vulkan renderer) and
+  color management (color-management-v1): programs say how their pictures
+  are encoded and are shown that way; the desktop and SDR programs look as
+  before. Adaptive sync can be kept for games only (content-type-v1, or
+  the apps file's `[ContentType]`).
 * X11 applications run through XWayland; Wayland protocols for panels,
   launchers, lock screens, screenshots, screen sharing, `wlr-randr`/`kanshi`
   and taskbars (layer-shell, session-lock, screencopy, output-management,

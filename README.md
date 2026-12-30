@@ -48,8 +48,11 @@ login screen. It is built on wlroots and written in C++.
   mode menu that falls back on its own, settings per monitor
 - **[Sharp scaling](docs/configuration.md#scaling)** — fractional scaling, picked from the
   monitor's size
+- **[HDR](docs/configuration.md#hdr)** for each monitor, and color management:
+  HDR videos and games in HDR, the desktop as before
 - **[Gaming](docs/settings.md#monitors-scale-and-rendering)** — adaptive sync (VRR)
-  for fullscreen games, tearing, a frame rate tool in the toolbar
+  for fullscreen windows, or only for games so a video does not flicker,
+  tearing, a frame rate tool in the toolbar
 - **[Special keys](docs/settings.md#special-keys)** — volume, microphone, brightness
   (DDC/CI) and media players (MPRIS) work without a keys file entry, with an
   on-screen level
@@ -101,7 +104,7 @@ you may have:
 - **NVIDIA**: yes, with the proprietary driver (and AMD, Intel, nouveau):
   [GPU support](docs/gpu.md).
 - **XWayland**: yes, built in. Games and Steam work.
-- **HDR**: not yet, it is the next big step.
+- **HDR**: yes, for each monitor, with the Vulkan renderer: [HDR](docs/configuration.md#hdr).
 - **Not there yet**: vertical toolbars, rounded corners, KDE and
   WindowMaker dock apps; see [Differences from fluxbox](docs/differences.md).
 
@@ -109,7 +112,7 @@ you may have:
 
 - [Features](docs/features.md), in detail
 - [Configuration](docs/configuration.md): starting a session, Wayland-only settings, the
-  keyboard and mouse, monitors and scaling, the clipboard, the tray and the
+  keyboard and mouse, monitors, HDR and scaling, the clipboard, the tray and the
   slit, the lock screen
 - [All settings](docs/settings.md), with their defaults
 - [Differences from X11 fluxbox](docs/differences.md)

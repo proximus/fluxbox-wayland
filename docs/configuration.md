@@ -167,6 +167,32 @@ size); `transform` is `normal`, `90`, `180`, `270` or a `flipped` one;
 `adaptiveSync` is VRR, when the monitor and card can. What `wlr-randr` or
 `kanshi` change is saved there too (the rest of the file is kept), so it is
 still so at the next login, and Reconfigure leaves it.
+
+## HDR
+
+HDR is switched on for each monitor: Configuration → Display → HDR (with
+several monitors, in the monitor's submenu), or in `init-wayland`:
+
+```
+session.renderer:                vulkan
+session.screen0.output.DP-1.hdr: true
+```
+
+It needs a monitor that takes HDR10 (its EDID says it takes PQ and
+BT.2020) and the Vulkan renderer (`session.renderer: vulkan`, used from the
+next login). When one of them is missing, HDR stays off, and the menu and
+the log say why: `HDR: not supported by this monitor` or
+`HDR: needs the Vulkan renderer`.
+
+With HDR on, the desktop, the decorations, the menus and SDR programs look
+as before (their white is 203 cd/m²), and HDR videos and games are shown in
+HDR. With the Vulkan renderer, programs are offered color management
+(color-management-v1): mpv, games and browsers say how their pictures are
+encoded, and they are shown that way. With HDR off, an HDR video is
+converted to SDR and keeps its natural colours. `fluxbox-remote-wayland
+_outputs` shows a monitor's HDR state (`hdr=`, `hdrwant=`, `hdrcan=`,
+`hdrrenderer=`).
+
 ## System tray
 
 The toolbar's `systemtray` tool (in fluxbox' default `toolbar.tools`) shows

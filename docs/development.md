@@ -27,7 +27,7 @@ manager (GDM, ...) then offers both **Fluxbox** (X11) and **Fluxbox
 `~/.fluxbox`) gets the default `init`, `keys` and `menu` there at the first
 login, with the installed programs in the menu's Applications and a scale
 that suits the monitor. Every build gets a higher
-version (`<version>+gitYYYYMMDDHHMM.<commit>`, e.g. `0.2.0+git…`, the same in the CI's packages;
+version (`<version>+gitYYYYMMDDHHMM.<commit>`, e.g. `0.3.0+git…`, the same in the CI's packages;
 `scripts/deb-version.sh`), so installing a newer `.deb` is an upgrade; `sudo apt remove fluxbox-wayland` removes it again. The build only
 needs LXD (`lxd init --minimal` once) and nothing else on the host.
 
