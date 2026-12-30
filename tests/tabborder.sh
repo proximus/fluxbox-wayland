@@ -29,22 +29,28 @@ for xx in range(x, min(W, x + w)):
 print(n)
 PY
 }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
+csd_windows() { $H remote _windows | grep -c 'app=csd'; }
+# drawn: every tab of the window answered the sizes it was sent
+drawn() { wait_for 0 wfield "$1" configuring >/dev/null; }
 CFG=/tmp/fbwl-tabbordertest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'window.tab.border.width: 2\nwindow.tab.border.color: #ff0000\nwindow.title.height: 20\n' > $CFG/style
 printf 'session.menuFile: %s/menu\nsession.styleFile: %s/style\n' $CFG $CFG > $CFG/init
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 . /tmp/fbwl-headless.env
 CSD_TITLE=alone WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & A=$!
-sleep 0.5; $H remote "MoveTo 50 400" >/dev/null; sleep 0.4
+wait_for alone focused >/dev/null; $H remote "MoveTo 50 400" >/dev/null
 check "one tab: no line" "$(redrow "$(wfield title=alone geom)")" 0
-kill $A; wait $A 2>/dev/null; sleep 0.3
-for t in a b c; do CSD_TITLE=$t WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & sleep 0.4; done
-$H remote "Attach (class=csd)" >/dev/null; sleep 0.3
-$H remote "MoveTo 100 100" >/dev/null; sleep 0.4
+kill $A; wait $A 2>/dev/null; wait_for 0 csd_windows >/dev/null
+for t in a b c; do CSD_TITLE=$t WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & wait_for $t focused >/dev/null; done
+$H remote "Attach (class=csd)" >/dev/null
+$H remote "MoveTo 100 100" >/dev/null; drawn tabs=3
 check "three tabs: two lines 2 pixels wide" "$(redrow "$(wfield tabs=3 geom)")" 4
-pkill -f "csd-client 60" 2>/dev/null; sleep 0.3
+pkill -f "csd-client 60" 2>/dev/null; wait_for 0 csd_windows >/dev/null
 
 # a tab that joins and takes a while to draw at the window's size (gnome-
 # terminal): the tab before covers it, the window's background (blue here)
@@ -67,13 +73,13 @@ print(n)
 PY
 }
 printf 'window.frame.focusColor: #0000ff\nwindow.tab.border.width: 0\n' >> $CFG/style
-$H remote Reconfigure >/dev/null; sleep 0.3
-CSD_TITLE=slow CSD_DELAY=1500 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & sleep 0.5
-$H remote "MoveTo 900 300" >/dev/null; sleep 0.3
+reconfigure
+CSD_TITLE=slow CSD_DELAY=1500 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & wait_for slow focused >/dev/null
+$H remote "MoveTo 900 300" >/dev/null
 # the big one focused last: the slow one joins its window (Attach gathers
 # in the window focused most recently) and must draw at its size
-CSD_TITLE=big WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & sleep 0.5
-$H remote "MacroCmd {MoveTo 100 100} {ResizeTo 700 450}" >/dev/null; sleep 0.5
+CSD_TITLE=big WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & wait_for big focused >/dev/null
+$H remote "MacroCmd {MoveTo 100 100} {ResizeTo 700 450}" >/dev/null; drawn title=big
 G=$(wfield title=big geom)
 # Control+drag the slow one's titlebar onto the big one: it joins and is the active tab
 sx=$(wfield title=slow geom | cut -d, -f1); sy=$(wfield title=slow geom | cut -d, -f2)
@@ -81,10 +87,11 @@ bx=$(echo "$G" | cut -d, -f1); by=$(echo "$G" | cut -d, -f2)
 I keydown Control+Control_L move $((sx + 40)) $((sy + 8)) down 1 move $((sx + 60)) $((sy + 30)) move $((bx + 300)) $((by + 200)) up 1 keyup Control+Control_L
 sleep 0.05
 check "a slow tab joined: no background in the window meanwhile" "$(blue "$G")" 0
-sleep 2
+drawn title=slow # its 1.5 s
 check "then the new tab at the window's size" "$(blue "$G") $(wfield title=slow tabs)" "0 2"
 pkill -f "csd-client 60" 2>/dev/null
-$H stop >/dev/null 2>&1; sleep 0.5
+running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
+$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab border tests passed"
 exit $fail

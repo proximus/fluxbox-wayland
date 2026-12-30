@@ -21,12 +21,18 @@ near() {
     dx=$((gx - wx)); dy=$((gy - wy))
     [ ${dx#-} -le 1 ] && [ ${dy#-} -le 1 ] && echo "$2" || echo "$1"
 }
+. tests/lib/wait.sh
+windows() { $H remote _windows | grep -c 'app=selfmove'; }
+# what the program did: its press
+did() { grep -c "^$1" $CFG/moves; }
+# where the window is, within a pixel of 360,130
+followed() { near "$(pos)" 360,130; }
 CFG=/tmp/fbwl-x11selfmove
 for scale in 1 1.25; do
     rm -rf $CFG; mkdir -p $CFG
     : > $CFG/init
     printf 'session.screen0.scale:\t%s\n' $scale > $CFG/init-wayland
-    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
+    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
     . /tmp/fbwl-headless.env
     DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
     export WAYLAND_DISPLAY DISPLAY
@@ -35,15 +41,16 @@ for scale in 1 1.25; do
         $H stop; exit 0
     fi
     ./$B/tests/x11-selfmove > $CFG/moves & P=$!
-    sleep 1.5
-    $H remote "MoveTo 300 100" >/dev/null; sleep 0.5
-    check "scale $scale: the window is at 300,100" "$(pos)" "300,100"
+    wait_for 1 windows >/dev/null
+    $H remote "MoveTo 300 100" >/dev/null
+    check "scale $scale: the window is at 300,100" "$(wait_for 300,100 pos)" "300,100"
     # press 50,50 into the window, then 6 steps of 10,5 (60,30 in all)
     I move 350 150 \; wait 200 \; down 1 \; wait 100 \; move 360 155 \; wait 50 \; move 370 160 \; wait 50 \; \
       move 380 165 \; wait 50 \; move 390 170 \; wait 50 \; move 400 175 \; wait 50 \; move 410 180 \; wait 300 \; up 1
-    sleep 0.5
-    check "scale $scale: the program got the press" "$(grep -c '^press 1' $CFG/moves)" 1
-    check "scale $scale: the window followed the pointer to 360,130" "$(near "$(pos)" 360,130)" "360,130"
+    # the window comes there with the last motion (one that ran away from
+    # the pointer passes it)
+    check "scale $scale: the program got the press" "$(wait_for 1 did 'press 1')" 1
+    check "scale $scale: the window followed the pointer to 360,130" "$(wait_for 360,130 followed)" "360,130"
     kill $P 2>/dev/null
     $H stop
 done
