@@ -1284,14 +1284,11 @@ AdaptiveSyncMode Server::adaptiveSyncMode(const std::string &port) const {
     return parseAdaptiveSyncMode(outputSetting(port, "adaptiveSync")).value_or(AdaptiveSyncMode::Fullscreen);
 }
 
-bool Server::fullscreenShownOn(const Output *o, bool gameOrVideo) const {
+bool Server::fullscreenShownOn(const Output *o, bool gameOnly) const {
     for (Window *w : windows) {
         if (!w->fullscreen || !w->isVisible() || outputForWindow(w) != o)
             continue;
-        if (!gameOrVideo)
-            return true;
-        std::string t = contentType(w->active());
-        if (t == "game" || t == "video")
+        if (!gameOnly || std::string(contentType(w->active())) == "game")
             return true;
     }
     return false;

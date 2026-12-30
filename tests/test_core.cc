@@ -1449,7 +1449,7 @@ static void testAdaptiveSync() {
     // fullscreen: on all the time (no switching), steady on the desktop
     CHECK(adaptiveSyncPlan(M::Fullscreen, false) == (P{true, true}));
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
-    // auto: the same, for the fullscreen window that is a game or a video
+    // auto: the same, for the fullscreen window that is a game
     // (the caller tells whether one is shown)
     CHECK(adaptiveSyncPlan(M::Auto, false) == (P{true, true}));
     CHECK(adaptiveSyncPlan(M::Auto, true) == (P{true, false}));

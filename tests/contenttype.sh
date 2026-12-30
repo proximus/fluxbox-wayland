@@ -2,7 +2,9 @@
 # contenttype.sh - what a window says it shows (content-type-v1, #45): none,
 # photo, video or game, in _windows (content=) and in client patterns
 # ((contenttype=game)). With session.screen0.output.<name>.adaptiveSync
-# auto a fullscreen game or video gets its own rate and any other
+# auto a fullscreen game gets its own rate and any other (a video too:
+# its 24, 30 or 60 fps fit into the highest rate, and an OLED flickers at a
+# low one)
 # fullscreen window is held steady like the desktop (fullscreen: any).
 # FBWL_TEST_OUTPUT_VRR=1: the headless monitor counts as one that can.
 cd "$(dirname "$0")/.."
@@ -39,10 +41,10 @@ check "a window that says none" "$(wfield page content)" none
 check "a pattern for it: (contenttype=game)" "$($H remote "NextWindow (contenttype=game)" >/dev/null; focused_title)" game
 check "and (contenttype=none)" "$($H remote "NextWindow (contenttype=none)" >/dev/null; focused_title)" page
 
-# auto: the desktop held steady; a fullscreen window that is no game or video too
+# auto: the desktop held steady; a fullscreen window that is no game too
 check "auto, the desktop: on, steady" "$(wait_for "1 1" plan)" "1 1"
 $H remote Fullscreen >/dev/null; drawn # page
-check "auto, a fullscreen window that shows neither: still steady" "$(plan)" "1 1"
+check "auto, a fullscreen window that is no game: still steady" "$(plan)" "1 1"
 $H remote Fullscreen >/dev/null; drawn
 $H remote "NextWindow (contenttype=game)" >/dev/null
 $H remote Fullscreen >/dev/null; drawn
@@ -51,7 +53,7 @@ $H remote Fullscreen >/dev/null; drawn
 check "back to the desktop: steady" "$(plan)" "1 1"
 $H remote "NextWindow (contenttype=video)" >/dev/null
 $H remote Fullscreen >/dev/null; drawn
-check "auto, a fullscreen video: its own rate" "$(plan)" "1 0"
+check "auto, a fullscreen video: steady too (no flicker at a low rate)" "$(plan)" "1 1"
 $H remote Fullscreen >/dev/null; drawn
 
 # fullscreen (the default): any fullscreen window
@@ -59,12 +61,12 @@ printf 'session.screen0.output.HEADLESS-1.adaptiveSync:\tfullscreen\n' > $CFG/in
 reconfigure
 $H remote "NextWindow (contenttype=none)" >/dev/null
 $H remote Fullscreen >/dev/null; drawn
-check "fullscreen: a fullscreen window that shows neither gets its own rate too" "$(plan)" "1 0"
+check "fullscreen: a fullscreen window that is no game gets its own rate too" "$(plan)" "1 0"
 $H remote Fullscreen >/dev/null; drawn
 
 # the menu has it
-check "Configuration > Display > Adaptive sync: Fullscreen games and video" \
-    "$($H remote _menutree | grep -c '^      Fullscreen games and video$')" 1
+check "Configuration > Display > Adaptive sync: Fullscreen games" \
+    "$($H remote _menutree | grep -c '^      Fullscreen games$')" 1
 kill $G $N $V 2>/dev/null
 stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0

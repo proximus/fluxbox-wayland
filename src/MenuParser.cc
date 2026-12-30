@@ -300,7 +300,7 @@ std::unique_ptr<Menu> adaptiveSyncMenu(Server &s, const std::string &output) {
             {"Off", AdaptiveSyncMode::Off},
             {"On", AdaptiveSyncMode::On},
             {"Fullscreen only", AdaptiveSyncMode::Fullscreen},
-            {"Fullscreen games and video", AdaptiveSyncMode::Auto},
+            {"Fullscreen games", AdaptiveSyncMode::Auto},
         };
         for (const auto &[label, mode] : choices) {
             auto &it = menu.addAction(label, [output, mode](Server &s, CmdContext &) {

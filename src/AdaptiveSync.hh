@@ -9,9 +9,11 @@
 // a frame at every refresh, the last one again when nothing changed
 // (with VRR an idle desktop would drop to the bottom of the range: OLEDs
 // flicker there). Auto: the same, only for a fullscreen window that says
-// it shows a game or a video (content-type-v1); another one (a browser, a
-// terminal) is held steady like the desktop. On: the rate follows what is
-// drawn everywhere.
+// it shows a game (content-type-v1); another one (a video, a browser, a
+// terminal) is held steady like the desktop: a video's 24, 30 or 60 frames
+// a second fit evenly into a high rate (240 Hz), and with its own rate an
+// OLED flickers at the low one (24 fps: 48 Hz). On: the rate follows what
+// is drawn everywhere.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
@@ -34,7 +36,7 @@ struct AdaptiveSyncPlan {
     bool operator==(const AdaptiveSyncPlan &) const = default;
 };
 // what a monitor should do now; fullscreenShown: a fullscreen window shown
-// on it that gets its own rate (Fullscreen: any, Auto: a game or a video)
+// on it that gets its own rate (Fullscreen: any, Auto: a game)
 AdaptiveSyncPlan adaptiveSyncPlan(AdaptiveSyncMode m, bool fullscreenShown);
 
 // Held steady, a new frame is shown only once the GPU has drawn it: until

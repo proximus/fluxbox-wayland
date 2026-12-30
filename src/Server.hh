@@ -330,8 +330,8 @@ public:
     // the menu's: written to init-wayland, applied at once
     bool hdrWanted(const std::string &port) const;
     void setHdrSetting(const std::string &port, bool on);
-    // a fullscreen window shown on o (gameOrVideo: only one that shows that)
-    bool fullscreenShownOn(const Output *o, bool gameOrVideo = false) const;
+    // a fullscreen window shown on o (gameOnly: only one that shows a game)
+    bool fullscreenShownOn(const Output *o, bool gameOnly = false) const;
     AdaptiveSyncPlan adaptiveSyncPlan(const Output *o) const;
     // Tearing (tearing-control-v1): a game asks for its frames to be shown
     // at once, not at the next refresh (vsync off: the lowest latency, it
