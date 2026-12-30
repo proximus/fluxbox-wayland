@@ -66,6 +66,10 @@ public:
     void toggleStreamMute(uint32_t stream);
     void moveStream(uint32_t stream, const std::string &sink);
 
+    // _audio: what it knows, "connected=1\tlevel=45\tmuted=0\tinput_muted=0\t
+    // default=NAME\tchanging=0" ("-" for what is not known)
+    std::string describe() const;
+
 private:
     void connect();
     void disconnect();     // the context gone, what it said forgotten

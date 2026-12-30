@@ -436,4 +436,15 @@ void Audio::moveStream(uint32_t stream, const std::string &sink) {
     update();
 }
 
+std::string Audio::describe() const {
+    auto flag = [](bool b) { return b ? "1" : "0"; };
+    std::string o = std::string("connected=") + flag(m_ready);
+    o += "\tlevel=" + (m_output ? std::to_string(m_output->percent) : std::string("-"));
+    o += "\tmuted=" + (m_output ? std::string(flag(m_output->muted)) : std::string("-"));
+    o += "\tinput_muted=" + (m_inputMuted ? std::string(flag(*m_inputMuted)) : std::string("-"));
+    o += "\tdefault=" + (m_setup.defaultSink.empty() ? std::string("-") : m_setup.defaultSink);
+    o += "\tchanging=" + std::to_string(m_pending) + "\n";
+    return o;
+}
+
 } // namespace fbwl

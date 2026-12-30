@@ -15,6 +15,7 @@
 #include "Output.hh"
 #include "OutputModes.hh"
 #include "Tray.hh"
+#include "Audio.hh"
 #include "Server.hh"
 #include "VolumeSlider.hh"
 #include "StringUtil.hh"
@@ -370,6 +371,10 @@ std::string Ipc::handle(const std::string &line) {
         // _volumeslider: the volume tool's slider, its level, where its bar
         // and speaker are
         return s.volumeSlider ? s.volumeSlider->describe() : std::string("shown=0\n");
+    }
+    if (cmd == "_audio") {
+        // _audio: the sound as the compositor knows it (Audio::describe)
+        return s.audio ? s.audio->describe() : std::string("connected=0\n");
     }
     if (cmd == "_reloads") {
         // _reloads: how often everything was read again (Reconfigure,

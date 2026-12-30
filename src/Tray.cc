@@ -231,7 +231,13 @@ struct TrayCallbacks {
         // timeout when no screenshot portal is there), a menu half a minute
         // later would be a surprise.
         auto *c = static_cast<Ctx *>(d);
-        if (c->flag && sd_bus_message_is_method_error(m, nullptr) && wantsMenuAfter(sd_bus_message_get_error(m)))
+        if (!c->flag || !sd_bus_message_is_method_error(m, nullptr))
+            return 0;
+        const sd_bus_error *e = sd_bus_message_get_error(m);
+        bool menu = wantsMenuAfter(e);
+        wlr_log(WLR_INFO, "tray: activating %s: %s: %s", c->key.c_str(), e && e->name ? e->name : "an error",
+                menu ? "its menu" : "no menu (it got the click)");
+        if (menu)
             if (Tray::Item *it = c->tray->findItem(c->key))
                 if (!it->menuPath.empty())
                     c->tray->openMenu(*it, c->x, c->y);
