@@ -1331,6 +1331,10 @@ void Server::createColorManager() {
 }
 
 const char *Server::contentType(const Client *c) const {
+    // the apps file's [ContentType] wins (a Steam game through XWayland
+    // says nothing)
+    if (c && c->window && !c->window->contentTypeRule.empty())
+        return c->window->contentTypeRule.c_str();
     wlr_surface *s = c ? c->surface() : nullptr;
     if (!s || !contentTypes)
         return "none";

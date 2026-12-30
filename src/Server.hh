@@ -345,7 +345,8 @@ public:
     // nullptr when none (or tearing is not allowed)
     Client *tearingClient(const Output *o) const;
     std::string tearingHint(const Client *c) const; // "async" or "vsync" (_windows)
-    // what the client says it shows: "none", "photo", "video" or "game"
+    // what the client shows: "none", "photo", "video" or "game", as the apps
+    // file's [ContentType] for its window says, else as it says itself
     // (_windows, (contenttype=...) in patterns, adaptiveSync auto)
     const char *contentType(const Client *c) const;
     // color-management-v1 (#5), with a renderer that converts (Vulkan)

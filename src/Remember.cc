@@ -193,6 +193,13 @@ void Remember::apply(Client *c, Window *w) {
         w->ignoreSizeHints = yes(p->value);
     if (const AppProperty *p = a.find("tab"))
         w->tabbable = toBool(p->value, true);
+    if (const AppProperty *p = a.find("contenttype")) {
+        std::string v = toLower(trim(p->value));
+        if (v == "none" || v == "photo" || v == "video" || v == "game")
+            w->contentTypeRule = v;
+        else
+            wlr_log(WLR_ERROR, "apps: [ContentType] {%s}: none, photo, video or game", p->value.c_str());
+    }
 }
 
 // --- Remember... -------------------------------------------------------------
