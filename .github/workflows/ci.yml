@@ -22,14 +22,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      # as many tests side by side as the runner has processors, each with
+      # its own compositor (a failing one's logs are in the artifacts)
       - name: Build and run all tests (headless compositor, XWayland, D-Bus)
-        run: sh scripts/ci.sh
+        run: sh scripts/ci.sh -j "$(nproc)"
         env:
           # tests print what they found around a failure (tests/slit.sh)
           FBWL_TEST_DIAG: 1
-      - name: The compositor log of the last test
-        if: failure()
-        run: tail -n 150 /tmp/fbwl-headless.log || true
       - name: Logs and screenshots of failing tests
         if: failure()
         uses: actions/upload-artifact@v5
@@ -49,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build with ASan/UBSan and run all tests
-        run: sh scripts/ci.sh
+        run: sh scripts/ci.sh -j "$(nproc)"
         env:
           SANITIZE: 1
           FBWL_TEST_DIAG: 1
