@@ -100,6 +100,7 @@ srcs = files(
 # Everything that does not need wlroots lives in a static library so the
 # unit tests can link against it without a running compositor.
 core_srcs = files(
+  'src/Spawn.cc',
   'src/ResourceDB.cc',
   'src/Color.cc',
   'src/Texture.cc',

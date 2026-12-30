@@ -29,12 +29,15 @@
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
 #include "SlitLayout.hh"
+#include "Spawn.hh"
 #include "StringUtil.hh"
 #include "Texture.hh"
 #include "Theme.hh"
 #include "ToolbarSettings.hh"
 #include "Trace.hh"
 
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -42,6 +45,7 @@
 #include <cstdlib>
 #include <string>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -1643,6 +1647,84 @@ static void testSpecialKeys() {
     rmdir(dir.c_str());
 }
 
+// what a program started with spawnProgram wrote to its stdout, and its
+// exit status (-1: not started)
+static std::string spawnOutput(const std::vector<std::string> &argv, int *status, SpawnOptions o = {}) {
+    int p[2];
+    if (pipe(p) < 0)
+        return "(no pipe)";
+    o.in = kSpawnDevNull;
+    o.out = p[1];
+    pid_t pid = spawnProgram(argv, o);
+    close(p[1]);
+    std::string out;
+    char buf[4096];
+    ssize_t n;
+    while ((n = read(p[0], buf, sizeof buf)) > 0)
+        out.append(buf, static_cast<size_t>(n));
+    close(p[0]);
+    *status = -1;
+    if (pid > 0) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        *status = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    }
+    return out;
+}
+
+// a line of /proc/self/status of a program started: "SigBlk", "SigIgn"
+static std::string spawnedStatusLine(const std::string &name) {
+    int st = 0;
+    std::string out = spawnOutput({"cat", "/proc/self/status"}, &st);
+    size_t at = out.find(name + ":\t");
+    if (at == std::string::npos)
+        return "(none)";
+    size_t end = out.find('\n', at);
+    return out.substr(at + name.size() + 2, end - at - name.size() - 2);
+}
+
+static void testSpawn() {
+    int st = 0;
+    // its output, its exit status
+    CHECK_EQ(spawnOutput({"sh", "-c", "echo started; exit 3"}, &st), std::string("started\n"));
+    CHECK_EQ(st, 3);
+    // the environment and the working directory are the compositor's
+    setenv("FBWL_SPAWN_TEST", "inherited", 1);
+    CHECK_EQ(spawnOutput({"sh", "-c", "printf %s \"$FBWL_SPAWN_TEST\""}, &st), std::string("inherited"));
+    unsetenv("FBWL_SPAWN_TEST");
+    char cwd[4096];
+    CHECK(getcwd(cwd, sizeof cwd) != nullptr);
+    CHECK_EQ(spawnOutput({"pwd", "-P"}, &st), std::string(cwd) + "\n");
+    // stdin /dev/null: nothing to read
+    CHECK_EQ(spawnOutput({"sh", "-c", "cat; echo end"}, &st), std::string("end\n"));
+    // a program that is not there: not started, said at once
+    errno = 0;
+    CHECK_EQ(spawnProgram({"fbwl-no-such-program"}), pid_t(-1));
+    CHECK_EQ(errno, ENOENT);
+    CHECK_EQ(spawnProgram({}), pid_t(-1));
+    // what the compositor blocks (the signals it handles) and ignores
+    // (SIGPIPE) is not the program's: an empty mask, nothing ignored
+    sigset_t blocked, before;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGUSR1);
+    sigaddset(&blocked, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &blocked, &before);
+    void (*pipeBefore)(int) = signal(SIGPIPE, SIG_IGN);
+    CHECK_EQ(spawnedStatusLine("SigBlk"), std::string("0000000000000000"));
+    CHECK_EQ(spawnedStatusLine("SigIgn"), std::string("0000000000000000"));
+    signal(SIGPIPE, pipeBefore);
+    sigprocmask(SIG_SETMASK, &before, nullptr);
+    // a session of its own, or the compositor's
+    SpawnOptions own;
+    own.newSession = true;
+    // the same number twice: its session is its own pid
+    std::string both = spawnOutput({"sh", "-c", "ps -o sid= -p $$ | tr -d \" \"; echo $$"}, &st, own);
+    size_t nl = both.find('\n');
+    CHECK(nl != std::string::npos && both.substr(0, nl) + "\n" == both.substr(nl + 1));
+    std::string sid = spawnOutput({"sh", "-c", "ps -o sid= -p $$ | tr -d \" \""}, &st);
+    CHECK_EQ(sid, std::to_string(getsid(0)) + "\n");
+}
+
 static void testTrace() {
     const unsigned x11 = unsigned(TraceCategory::X11), xdg = unsigned(TraceCategory::Xdg),
                    grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync),
@@ -1803,6 +1885,7 @@ int main() {
     testLayoutNames();
     testAppsEdit();
     testTrace();
+    testSpawn();
     testSpecialKeys();
     testRefreshStats();
     testFrameStep();

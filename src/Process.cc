@@ -1,11 +1,14 @@
 // Process.cc - runs a program and reads its output in the event loop.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Process.hh"
+#include "Spawn.hh"
+#include "wlr.hh"
 
 #include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
@@ -34,30 +37,16 @@ ProcessRunner::Job *ProcessRunner::start(const std::vector<std::string> &argv) {
     int pipefd[2];
     if (argv.empty() || pipe2(pipefd, O_CLOEXEC) < 0)
         return nullptr;
-    pid_t pid = fork();
+    SpawnOptions o;
+    o.in = kSpawnDevNull;
+    o.out = pipefd[1];
+    o.err = kSpawnDevNull;
+    pid_t pid = spawnProgram(argv, o);
+    close(pipefd[1]);
     if (pid < 0) {
         close(pipefd[0]);
-        close(pipefd[1]);
         return nullptr;
     }
-    if (pid == 0) {
-        sigset_t set;
-        sigemptyset(&set);
-        sigprocmask(SIG_SETMASK, &set, nullptr);
-        for (int sig : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGCHLD})
-            signal(sig, SIG_DFL);
-        int null = open("/dev/null", O_RDWR);
-        dup2(null, 0);
-        dup2(pipefd[1], 1);
-        dup2(null, 2);
-        std::vector<char *> args;
-        for (const std::string &a : argv)
-            args.push_back(const_cast<char *>(a.c_str()));
-        args.push_back(nullptr);
-        execvp(args[0], args.data());
-        _exit(127);
-    }
-    close(pipefd[1]);
     fcntl(pipefd[0], F_SETFL, fcntl(pipefd[0], F_GETFL) | O_NONBLOCK);
     m_jobs.push_back({});
     Job &j = m_jobs.back();
@@ -71,7 +60,18 @@ ProcessRunner::Job *ProcessRunner::start(const std::vector<std::string> &argv) {
 void ProcessRunner::run(const std::vector<std::string> &argv, Done done) {
     Job *j = start(argv);
     if (!j) {
-        done(-1, {});
+        // not found or not executable: said from the event loop, as an
+        // exit status would be (the caller may start the next one then)
+        struct Failed {
+            Done done;
+        };
+        auto *f = new Failed{std::move(done)};
+        wl_event_loop_add_idle(m_loop, [](void *d) {
+            auto *f = static_cast<Failed *>(d);
+            Done cb = std::move(f->done);
+            delete f;
+            cb(-1, {});
+        }, f);
         return;
     }
     j->done = std::move(done);
@@ -138,6 +138,46 @@ void ProcessRunner::finish(Job *j, int status) {
             break;
         }
     done(status, out); // may run the next program
+}
+
+ChildReaper::~ChildReaper() {
+    for (Child &c : m_children) {
+        if (c.source)
+            wl_event_source_remove(c.source);
+        if (c.fd >= 0)
+            close(c.fd);
+        // not waited for: init reaps it once we are gone
+    }
+}
+
+void ChildReaper::reap(pid_t pid) {
+    if (pid <= 0)
+        return;
+    int fd = static_cast<int>(syscall(SYS_pidfd_open, pid, 0));
+    if (fd < 0) {
+        // a kernel without pidfds (before 5.3): it is a child that ends at
+        // once (setsid --fork), wait for it here
+        wlr_log_errno(WLR_ERROR, "pidfd_open %d", pid);
+        waitpid(pid, nullptr, 0);
+        return;
+    }
+    m_children.push_back({this, pid, fd, nullptr});
+    Child &c = m_children.back();
+    c.source = wl_event_loop_add_fd(m_loop, fd, WL_EVENT_READABLE, onEnded, &c);
+}
+
+int ChildReaper::onEnded(int, uint32_t, void *data) {
+    auto *c = static_cast<Child *>(data);
+    ChildReaper *r = c->reaper;
+    waitpid(c->pid, nullptr, WNOHANG);
+    wl_event_source_remove(c->source);
+    close(c->fd);
+    for (auto it = r->m_children.begin(); it != r->m_children.end(); ++it)
+        if (&*it == c) {
+            r->m_children.erase(it);
+            break;
+        }
+    return 0;
 }
 
 } // namespace fbwl

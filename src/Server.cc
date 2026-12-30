@@ -25,6 +25,7 @@
 #include "Logind.hh"
 #include "Slit.hh"
 #include "Process.hh"
+#include "Spawn.hh"
 #include "LevelOsd.hh"
 #include "VolumeSlider.hh"
 #include "Mpris.hh"
@@ -233,6 +234,7 @@ Server::~Server() {
     if (m_bindingRepeat.timer)
         wl_event_source_remove(m_bindingRepeat.timer);
     processes.reset(); // first: no answer comes to what follows any more
+    children.reset();
     audio.reset();
     mpris.reset(); // its session bus connection
     brightness.reset();
@@ -542,6 +544,7 @@ bool Server::init(const Options &o) {
     // soon as the toolbar is made in loadConfig); none of them needs the
     // settings to be made (the level reads the style when it is shown)
     processes = std::make_unique<ProcessRunner>(loop);
+    children = std::make_unique<ChildReaper>(loop);
     audio = std::make_unique<Audio>(*this);
     audio->changed = [this] {
         if (toolbar)
@@ -985,17 +988,10 @@ void Server::startXembed() {
         wlr_log(WLR_INFO, "fluxbox-wayland-xembed not found: no tray icons of X11 programs");
         return;
     }
-    pid_t pid = fork();
-    if (pid < 0)
+    pid_t pid = spawnProgram({path});
+    if (pid < 0) {
+        wlr_log_errno(WLR_ERROR, "could not start %s", path.c_str());
         return;
-    if (pid == 0) {
-        sigset_t set;
-        sigemptyset(&set);
-        sigprocmask(SIG_SETMASK, &set, nullptr);
-        for (int sig : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGCHLD})
-            signal(sig, SIG_DFL);
-        execl(path.c_str(), "fluxbox-wayland-xembed", static_cast<char *>(nullptr));
-        _exit(127);
     }
     m_xembedPid = pid;
     wlr_log(WLR_INFO, "started %s (pid %d)", path.c_str(), pid);
@@ -2454,21 +2450,16 @@ void Server::showClientMenu(const std::string &pattern, int x, int y, bool kbd) 
 
 // --- misc -----------------------------------------------------------------------------------
 
-// Runs a short helper and waits for it (at most `timeout_ms`).
+// Runs a short helper and waits for it (at most `timeout_ms`), in a
+// session of its own (killed as a group when it takes too long).
 static void runAndWait(const std::string &cmd, int timeout_ms) {
-    pid_t pid = fork();
+    SpawnOptions o;
+    o.in = kSpawnDevNull;
+    o.out = kSpawnDevNull;
+    o.newSession = true;
+    pid_t pid = spawnProgram({"/bin/sh", "-c", cmd}, o);
     if (pid < 0)
         return;
-    if (pid == 0) {
-        setsid();
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, STDIN_FILENO);
-            dup2(devnull, STDOUT_FILENO);
-        }
-        execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char *>(nullptr));
-        _exit(127);
-    }
     for (int waited = 0; waited < timeout_ms; waited += 20) {
         if (waitpid(pid, nullptr, WNOHANG) == pid)
             return;
@@ -2531,27 +2522,21 @@ void Server::updateActivationEnvironment(bool starting) {
             starting ? " and stopped stale desktop portals" : " and stopped the desktop portals");
 }
 
+// A program of the user's (a key's or menu entry's command, the startup
+// programs, the run dialog): with sh, in a session of its own, and not our
+// child. setsid --fork starts it and ends at once (only that is reaped,
+// from the event loop); the program is left to init, as a double fork did,
+// so it is no zombie of a program that runs in our place after a Restart
+// into it. Without fork() of the compositor (Spawn.hh).
 void Server::spawn(const std::string &cmd) {
     if (trim(cmd).empty())
         return;
-    pid_t pid = fork();
-    if (pid < 0)
+    pid_t pid = spawnProgram({"setsid", "--fork", "/bin/sh", "-c", cmd});
+    if (pid < 0) {
+        wlr_log_errno(WLR_ERROR, "could not start '%s' (setsid)", cmd.c_str());
         return;
-    if (pid == 0) {
-        setsid();
-        sigset_t set;
-        sigemptyset(&set);
-        sigprocmask(SIG_SETMASK, &set, nullptr);
-        for (int sig : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGCHLD})
-            signal(sig, SIG_DFL);
-        pid_t p2 = fork();
-        if (p2 == 0) {
-            execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char *>(nullptr));
-            _exit(127);
-        }
-        _exit(p2 < 0 ? 1 : 0);
     }
-    waitpid(pid, nullptr, 0);
+    children->reap(pid);
 }
 
 bool Server::executeCommand(const std::string &cmd, Window *target) {
