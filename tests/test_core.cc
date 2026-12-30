@@ -1434,8 +1434,10 @@ static void testAdaptiveSync() {
     CHECK(parseAdaptiveSyncMode("Off") == M::Off);
     CHECK(parseAdaptiveSyncMode("no") == M::Off);
     CHECK(!parseAdaptiveSyncMode("sometimes"));
+    CHECK(parseAdaptiveSyncMode("auto") == M::Auto);
+    CHECK(parseAdaptiveSyncMode(" Auto ") == M::Auto);
     // what the menu writes reads back as the same
-    for (M m : {M::Off, M::On, M::Fullscreen})
+    for (M m : {M::Off, M::On, M::Fullscreen, M::Auto})
         CHECK(parseAdaptiveSyncMode(adaptiveSyncSettingValue(m)) == m);
     CHECK_EQ(std::string(adaptiveSyncSettingValue(M::On)), std::string("true"));
     using P = AdaptiveSyncPlan;
@@ -1446,6 +1448,11 @@ static void testAdaptiveSync() {
     // fullscreen: on all the time (no switching), steady on the desktop
     CHECK(adaptiveSyncPlan(M::Fullscreen, false) == (P{true, true}));
     CHECK(adaptiveSyncPlan(M::Fullscreen, true) == (P{true, false}));
+    // auto: the same, for the fullscreen window that is a game or a video
+    // (the caller tells whether one is shown)
+    CHECK(adaptiveSyncPlan(M::Auto, false) == (P{true, true}));
+    CHECK(adaptiveSyncPlan(M::Auto, true) == (P{true, false}));
+    CHECK_EQ(std::string(adaptiveSyncSettingValue(M::Auto)), std::string("auto"));
 }
 
 static void testMimeDefaults() {

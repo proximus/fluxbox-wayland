@@ -1,0 +1,72 @@
+#!/bin/sh
+# contenttype.sh - what a window says it shows (content-type-v1, #45): none,
+# photo, video or game, in _windows (content=) and in client patterns
+# ((contenttype=game)). With session.screen0.output.<name>.adaptiveSync
+# auto a fullscreen game or video gets its own rate and any other
+# fullscreen window is held steady like the desktop (fullscreen: any).
+# FBWL_TEST_OUTPUT_VRR=1: the headless monitor counts as one that can.
+cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
+H=scripts/headless.sh
+B=${BUILD:-build}
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+of() { $H remote _outputs | awk -F'\t' -v f="$1" '{ for (i=3;i<=NF;i++) if (index($i,f"=")==1) print substr($i,length(f)+2) }' | head -1; }
+# adaptive sync on, held steady
+plan() { echo "$(of vrrwant) $(of vrrsteady)"; }
+wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
+CFG=$FBWL_RUN/fbwl-contenttypetest
+rm -rf $CFG; mkdir -p $CFG
+printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
+printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
+printf 'session.screen0.output.HEADLESS-1.adaptiveSync:\tauto\n' > $CFG/init-wayland
+FBWL_TEST_OUTPUT_VRR=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
+. $FBWL_RUN/fbwl-headless.env
+window() { CSD_TITLE=$1 CSD_CONTENT=$2 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 60 0 & }
+
+window game game; G=$!
+wait_for game focused_title >/dev/null
+window page none; N=$!
+wait_for page focused_title >/dev/null
+window film video; V=$!
+wait_for film focused_title >/dev/null
+check "a game says so" "$(wfield game content)" game
+check "a video" "$(wfield film content)" video
+check "a window that says none" "$(wfield page content)" none
+check "a pattern for it: (contenttype=game)" "$($H remote "NextWindow (contenttype=game)" >/dev/null; focused_title)" game
+check "and (contenttype=none)" "$($H remote "NextWindow (contenttype=none)" >/dev/null; focused_title)" page
+
+# auto: the desktop held steady; a fullscreen window that is no game or video too
+check "auto, the desktop: on, steady" "$(wait_for "1 1" plan)" "1 1"
+$H remote Fullscreen >/dev/null; drawn # page
+check "auto, a fullscreen window that shows neither: still steady" "$(plan)" "1 1"
+$H remote Fullscreen >/dev/null; drawn
+$H remote "NextWindow (contenttype=game)" >/dev/null
+$H remote Fullscreen >/dev/null; drawn
+check "auto, a fullscreen game: its own rate" "$(plan)" "1 0"
+$H remote Fullscreen >/dev/null; drawn
+check "back to the desktop: steady" "$(plan)" "1 1"
+$H remote "NextWindow (contenttype=video)" >/dev/null
+$H remote Fullscreen >/dev/null; drawn
+check "auto, a fullscreen video: its own rate" "$(plan)" "1 0"
+$H remote Fullscreen >/dev/null; drawn
+
+# fullscreen (the default): any fullscreen window
+printf 'session.screen0.output.HEADLESS-1.adaptiveSync:\tfullscreen\n' > $CFG/init-wayland
+reconfigure
+$H remote "NextWindow (contenttype=none)" >/dev/null
+$H remote Fullscreen >/dev/null; drawn
+check "fullscreen: a fullscreen window that shows neither gets its own rate too" "$(plan)" "1 0"
+$H remote Fullscreen >/dev/null; drawn
+
+# the menu has it
+check "Configuration > Display > Adaptive sync: Fullscreen games and video" \
+    "$($H remote _menutree | grep -c '^      Fullscreen games and video$')" 1
+kill $G $N $V 2>/dev/null
+stopped
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
+[ $fail -eq 0 ] && echo "all content type tests passed"
+exit $fail

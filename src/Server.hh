@@ -326,18 +326,23 @@ public:
     // values count as the default), whether a visible fullscreen window is
     // on it, and so what it should do now
     AdaptiveSyncMode adaptiveSyncMode(const std::string &port) const;
-    bool fullscreenShownOn(const Output *o) const;
+    // a fullscreen window shown on o (gameOrVideo: only one that shows that)
+    bool fullscreenShownOn(const Output *o, bool gameOrVideo = false) const;
     AdaptiveSyncPlan adaptiveSyncPlan(const Output *o) const;
     // Tearing (tearing-control-v1): a game asks for its frames to be shown
     // at once, not at the next refresh (vsync off: the lowest latency, it
     // may tear). Allowed with session.screen0.allowTearing (init-wayland).
     wlr_tearing_control_manager_v1 *tearingControl = nullptr;
+    wlr_content_type_manager_v1 *contentTypes = nullptr; // what a window shows (content-type-v1)
     bool allowTearing = false;
     // the client whose frames may tear on a monitor now: the focused window
     // shown fullscreen on it, its surface asking for async presentation;
     // nullptr when none (or tearing is not allowed)
     Client *tearingClient(const Output *o) const;
     std::string tearingHint(const Client *c) const; // "async" or "vsync" (_windows)
+    // what the client says it shows: "none", "photo", "video" or "game"
+    // (_windows, (contenttype=...) in patterns, adaptiveSync auto)
+    const char *contentType(const Client *c) const;
     // FBWL_TEST_OUTPUT_VRR=1: outputs count as having adaptive sync on for
     // holding them steady (the tests' headless ones cannot have it)
     bool testOutputVrr = false;

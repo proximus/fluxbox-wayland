@@ -8,7 +8,10 @@
 // resync), and while no fullscreen window is shown on the monitor it gets
 // a frame at every refresh, the last one again when nothing changed
 // (with VRR an idle desktop would drop to the bottom of the range: OLEDs
-// flicker there). On: the rate follows what is drawn everywhere.
+// flicker there). Auto: the same, only for a fullscreen window that says
+// it shows a game or a video (content-type-v1); another one (a browser, a
+// terminal) is held steady like the desktop. On: the rate follows what is
+// drawn everywhere.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
@@ -17,12 +20,12 @@
 
 namespace fbwl {
 
-enum class AdaptiveSyncMode { Off, On, Fullscreen };
+enum class AdaptiveSyncMode { Off, On, Fullscreen, Auto };
 
-// the setting: false/off/no/0, true/on/yes/1, fullscreen (any case); empty:
-// the default (Fullscreen); anything else: nullopt
+// the setting: false/off/no/0, true/on/yes/1, fullscreen, auto (any case);
+// empty: the default (Fullscreen); anything else: nullopt
 std::optional<AdaptiveSyncMode> parseAdaptiveSyncMode(const std::string &setting);
-// what is written for it: "false", "true", "fullscreen"
+// what is written for it: "false", "true", "fullscreen", "auto"
 const char *adaptiveSyncSettingValue(AdaptiveSyncMode m);
 
 struct AdaptiveSyncPlan {
@@ -30,7 +33,8 @@ struct AdaptiveSyncPlan {
     bool steady = false;  // and a frame at every refresh: its highest rate
     bool operator==(const AdaptiveSyncPlan &) const = default;
 };
-// what a monitor should do now
+// what a monitor should do now; fullscreenShown: a fullscreen window shown
+// on it that gets its own rate (Fullscreen: any, Auto: a game or a video)
 AdaptiveSyncPlan adaptiveSyncPlan(AdaptiveSyncMode m, bool fullscreenShown);
 
 // Held steady, a new frame is shown only once the GPU has drawn it: until

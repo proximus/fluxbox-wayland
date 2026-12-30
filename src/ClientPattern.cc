@@ -78,6 +78,8 @@ std::string ClientPattern::property(const Server &s, const Window *w, const Clie
         return c ? c->role() : "";
     if (p == "transient")
         return yn(c && c->transientFor());
+    if (p == "contenttype")
+        return s.contentType(c); // what it says it shows: none, photo, video, game
     if (!w)
         return "";
     if (p == "maximized")

@@ -147,7 +147,7 @@ std::string Ipc::handle(const std::string &line) {
             int configuring = 0;
             for (Client *t : w->clients)
                 configuring += t == c ? t->configureNotDrawn() : t->configurePending();
-            o << "\tconfiguring=" << configuring << "\n";
+            o << "\tconfiguring=" << configuring << "\tcontent=" << s.contentType(c) << "\n";
         }
         return o.str();
     }

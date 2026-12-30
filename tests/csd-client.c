@@ -15,6 +15,7 @@
 // window for a dragged out tab does). CSD_DELAY=MS: a new size is drawn only
 // that long after it was asked for (as a slow program, gnome-terminal).
 // CSD_STATES=1: prints its states when they change ("states: max=0 full=0").
+// CSD_CONTENT=game|video|photo|none: what its window shows (content-type-v1).
 // CSD_SCALE=1: asks for the fractional scale before it is shown (as mpv) and
 // prints the one it has at its first configure ("scale at configure: 1.25";
 // 0: none yet).
@@ -39,6 +40,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 
+#include "content-type-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -65,6 +67,7 @@ static struct wl_surface *helper;
 static long helper_frames;
 static struct xdg_toplevel_icon_manager_v1 *icon_manager;
 static struct wp_fractional_scale_manager_v1 *frac_manager;
+static struct wp_content_type_manager_v1 *content_manager;
 static double frac_scale; // the preferred fractional scale (0: none yet)
 static void frac_preferred(void *d, struct wp_fractional_scale_v1 *f, uint32_t scale) { frac_scale = scale / 120.0; }
 static const struct wp_fractional_scale_v1_listener frac_listener = {frac_preferred};
@@ -86,6 +89,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name, const char 
         icon_manager = wl_registry_bind(r, name, &xdg_toplevel_icon_manager_v1_interface, 1);
     else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
         frac_manager = wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
+    else if (!strcmp(iface, wp_content_type_manager_v1_interface.name))
+        content_manager = wl_registry_bind(r, name, &wp_content_type_manager_v1_interface, 1);
 }
 static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener registry_listener = {global, global_remove};
@@ -244,6 +249,18 @@ int main(int argc, char **argv) {
     if (getenv("CSD_SCALE") && frac_manager) {
         struct wp_fractional_scale_v1 *f = wp_fractional_scale_manager_v1_get_fractional_scale(frac_manager, surface);
         wp_fractional_scale_v1_add_listener(f, &frac_listener, NULL);
+    }
+    if (getenv("CSD_CONTENT")) {
+        // what the window shows (content-type-v1), before it is shown
+        const char *want = getenv("CSD_CONTENT");
+        uint32_t type = !strcmp(want, "game")    ? WP_CONTENT_TYPE_V1_TYPE_GAME
+                        : !strcmp(want, "video") ? WP_CONTENT_TYPE_V1_TYPE_VIDEO
+                        : !strcmp(want, "photo") ? WP_CONTENT_TYPE_V1_TYPE_PHOTO
+                                                 : WP_CONTENT_TYPE_V1_TYPE_NONE;
+        if (!content_manager)
+            return 1;
+        struct wp_content_type_v1 *ct = wp_content_type_manager_v1_get_surface_content_type(content_manager, surface);
+        wp_content_type_v1_set_content_type(ct, type);
     }
     xsurface = xdg_wm_base_get_xdg_surface(wm_base, surface);
     xdg_surface_add_listener(xsurface, &xs_listener, NULL);

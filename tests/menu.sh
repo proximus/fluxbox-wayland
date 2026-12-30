@@ -111,6 +111,7 @@ Configuration/
       Off
       On
       Fullscreen only
+      Fullscreen games and video
     Screen off/
       After 5 minutes
       After 10 minutes

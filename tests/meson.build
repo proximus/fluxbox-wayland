@@ -40,11 +40,13 @@ foreach xml : ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml', 'staging/xd
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
 csd_protos = []
-foreach kind : ['client-header', 'private-code']
-  csd_protos += custom_target('fractional_scale_' + kind.underscorify(),
-    input: wl_protocol_dir / 'staging/fractional-scale/fractional-scale-v1.xml',
-    output: kind == 'client-header' ? '@BASENAME@-client-protocol.h' : '@BASENAME@-client-protocol.c',
-    command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
+foreach xml : ['staging/fractional-scale/fractional-scale-v1.xml', 'staging/content-type/content-type-v1.xml']
+  foreach kind : ['client-header', 'private-code']
+    csd_protos += custom_target(xml.underscorify() + '_' + kind.underscorify(),
+      input: wl_protocol_dir / xml,
+      output: kind == 'client-header' ? '@BASENAME@-client-protocol.h' : '@BASENAME@-client-protocol.c',
+      command: [wayland_scanner, kind, '@INPUT@', '@OUTPUT@'])
+  endforeach
 endforeach
 executable('csd-client', 'csd-client.c', xdg_client_protos, csd_protos, dependencies: [wayland_c])
 executable('x11-pointer', 'x11-pointer.c', dependencies: [xcb])
