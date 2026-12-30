@@ -55,7 +55,7 @@ session.screen0.output.HEADLESS-1.mode: 1600x900
 session.screen0.toolbar.tools: prevworkspace, workspacename, nextworkspace, iconbar, clock
 session.screen0.strftimeFormat: %a %d %b  %H:%M
 session.screen0.iconbar.mode: {static groups} (workspace)
-session.screen0.slit.placement: RightCenter
+session.screen0.slit.placement: LeftCenter
 session.screen0.windowPlacement: RowSmartPlacement
 EOF
     FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || { echo "compositor did not start"; exit 1; }
@@ -66,7 +66,7 @@ EOF
     # one tab group (in keys' window, focused last), moved to the top left,
     # htop's tab shown
     R "Attach (title=htop|keys)"; sleep 0.5
-    R "MoveTo 40 40"; R "NextTab"; sleep 0.3
+    R "MoveTo 160 40"; R "NextTab"; sleep 0.3
     # a shell with the styles
     $H run "foot -T 'styles - fluxbox-wayland' -W 72x16 sh -c 'cd data/styles; printf \"\$ ls data/styles\\n\"; ls -C; printf \"\\n\$ \"; sleep 1d'"; sleep 1.2
     R "MoveTo 760 470"
@@ -85,7 +85,7 @@ EOF
         sleep 2.5
     fi
     # the tab group focused again: a click on its titlebar
-    I move 400 50 click 1; sleep 0.3
+    I move 460 50 click 1; sleep 0.3
     # the root menu, opened with a right click on the desktop
     I move 640 620 click 3; sleep 0.6
     I move 700 650; sleep 0.3
