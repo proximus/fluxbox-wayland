@@ -367,8 +367,9 @@ public:
     // --- misc --------------------------------------------------------------------
     void spawn(const std::string &cmd);
     bool executeCommand(const std::string &cmd, Window *target = nullptr); // for IPC/menus
-    // Reconfigure and Restart done (both are done after the command that
-    // asked for them, in an idle callback): _reloads, for the tests to wait for
+    // Reconfigure, Restart and a style read again (SetStyle) done (all are
+    // done after the command that asked for them, in an idle callback):
+    // _reloads, for the tests to wait for
     uint64_t reloads = 0;
     void executeCommand(const std::string &cmd, CmdContext &ctx);
     void scheduleRedraw();      // decorations, toolbar after theme change

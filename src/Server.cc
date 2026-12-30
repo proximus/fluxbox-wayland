@@ -1539,6 +1539,7 @@ void Server::reloadStyle() {
         s->theme.load(s->config.styleFile(), s->config.styleOverlay());
         clearImageCache();
         s->scheduleRedraw();
+        ++s->reloads;
     }, this);
 }
 

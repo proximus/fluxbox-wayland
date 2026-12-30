@@ -141,7 +141,11 @@ std::string Ipc::handle(const std::string &line) {
               << "\ttearing=" << s.tearingHint(c) << "\ttabtitles=";
             for (size_t i = 0; i < w->clients.size(); ++i)
                 o << (i ? "|" : "") << w->clients[i]->displayTitle();
-            o << "\n";
+            // its tabs that have not answered every size they were sent
+            int configuring = 0;
+            for (Client *t : w->clients)
+                configuring += t->configurePending();
+            o << "\tconfiguring=" << configuring << "\n";
         }
         return o.str();
     }
@@ -377,8 +381,8 @@ std::string Ipc::handle(const std::string &line) {
         return s.audio ? s.audio->describe() : std::string("connected=0\n");
     }
     if (cmd == "_reloads") {
-        // _reloads: how often everything was read again (Reconfigure,
-        // Restart), counted when it is done
+        // _reloads: how often everything or the style was read again
+        // (Reconfigure, Restart, SetStyle), counted when it is done
         return std::to_string(s.reloads) + "\n";
     }
     if (cmd == "_osd") {
