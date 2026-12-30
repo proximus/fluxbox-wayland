@@ -2,8 +2,10 @@
 # defaultkeys.sh - the built-in keys (used without ~/.fluxbox/keys) load
 # without errors and behave like fluxbox' stock keys file.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 ws() { $H remote _workspace | head -1 | sed 's/current=\([0-9]*\).*/\1/'; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -16,15 +18,15 @@ term() { $H run "foot -T $1"; wait_for "$1" focused_title >/dev/null; }
 # longer than session.doubleClickInterval (250 ms), so a drag's press is
 # not taken for a double click with the one before
 gap() { sleep 0.3; }
-logged() { grep -c "$1" /tmp/fbwl-headless.log; }
+logged() { grep -c "$1" $FBWL_RUN/fbwl-headless.log; }
 
-CFG=/tmp/fbwl-defaultkeys
+CFG=$FBWL_RUN/fbwl-defaultkeys
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.keyFile: %s/no-such-keys-file\nsession.screen0.workspaces: 4\n' $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 # headless.sh copies ~/.fluxbox and passes its own -rc first; ours comes later and wins
 check "built-in keys used" "$(wait_for 1 logged 'not found, using defaults')" 1
-check "built-in keys parse without errors" "$(grep -c '\] keys:' /tmp/fbwl-headless.log)" 0
+check "built-in keys parse without errors" "$(grep -c '\] keys:' $FBWL_RUN/fbwl-headless.log)" 0
 
 I move 640 400 scroll 1
 check "OnDesktop Mouse5 NextWorkspace (as in fluxbox)" "$(ws)" 2

@@ -6,6 +6,8 @@
 # workspace that is gone sends its windows to the last one. Restart with
 # another program still execs it.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
@@ -20,7 +22,7 @@ focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i+
 shown() { wait_for "$1" nwin >/dev/null; }
 # a restart is done, and the windows have drawn at the sizes they were sent
 restarted() { reloaded "$@" >/dev/null; wait_for 0 configuring >/dev/null; }
-CFG=/tmp/fbwl-restarttest
+CFG=$FBWL_RUN/fbwl-restarttest
 rm -rf $CFG; mkdir -p $CFG/pics
 P1=$CFG/pics/one.png
 echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | base64 -d > $P1
@@ -33,9 +35,9 @@ init() {
 }
 init 4 "one,two,three,four,"
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
-PID=$(pgrep -f '/fluxbox-wayland -d' | head -1)
+. $FBWL_RUN/fbwl-headless.env
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
+PID=$($H pid)
 
 # Wayland windows: one moved (with an X11 window as a tab, if X11 runs), one
 # maximized, one minimized, one on workspace 3
@@ -59,18 +61,18 @@ CLIENTS="$CLIENTS $C2 $C3 $C4"
 wait_for 0 configuring >/dev/null
 BEFORE=$(state)
 check "four windows (one with two tabs, if X11 runs)" "$($H remote _windows | wc -l | tr -d ' ')" 4
-PICKS=$(grep -c 'background: random from' /tmp/fbwl-headless.log)
+PICKS=$(grep -c 'background: random from' $FBWL_RUN/fbwl-headless.log)
 
 # the configuration changes, then Restart
 init 4 "eins,zwei,drei,vier,"
 restarted $H remote Restart
-check "the same compositor process" "$(pgrep -f '/fluxbox-wayland -d' | head -1)" "$PID"
+check "the same compositor process" "$($H pid)" "$PID"
 alive=0; for p in $CLIENTS; do kill -0 $p 2>/dev/null && alive=$((alive + 1)); done
 check "the applications keep running" "$alive" "$(echo $CLIENTS | wc -w | tr -d ' ')"
 check "every window as it was" "$(state)" "$BEFORE"
 check "init read again (workspace names)" "$($H remote _workspace | sed -n 2p | cut -f2)" eins
-check "rootCommand run again" "$(grep -c 'background: random from' /tmp/fbwl-headless.log)" "$((PICKS + 1))"
-check "logged" "$(grep -c 'restart: done, 4 windows kept' /tmp/fbwl-headless.log)" 1
+check "rootCommand run again" "$(grep -c 'background: random from' $FBWL_RUN/fbwl-headless.log)" "$((PICKS + 1))"
+check "logged" "$(grep -c 'restart: done, 4 windows kept' $FBWL_RUN/fbwl-headless.log)" 1
 
 # SIGHUP restarts the same way
 restarted kill -HUP $PID
@@ -89,16 +91,10 @@ check "the window of workspace 3 on workspace 2" "$($H remote _windows | grep -c
 check "none on a workspace that is gone" "$($H remote _windows | grep -c -E 'ws=[34]')" 0
 
 # Restart with another program execs it: the compositor ends
-# running: a compositor process that is not a zombie
-running() {
-    for p in $(pgrep -f '/fluxbox-wayland -d'); do
-        [ "$(ps -o stat= -p $p 2>/dev/null | cut -c1)" = Z ] || { echo yes; return; }
-    done
-    echo no
-}
+# the program it became (true) ends: no compositor process (not a zombie)
 $H remote "Restart true" >/dev/null
-check "Restart <program>: the compositor is replaced" "$(wait_for no running)" no
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "Restart <program>: the compositor is replaced" "$(wait_for ended $H running)" ended
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 kill $CLIENTS 2>/dev/null
 $H stop >/dev/null 2>&1
 [ $fail -eq 0 ] && echo "all restart tests passed"

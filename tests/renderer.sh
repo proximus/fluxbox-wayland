@@ -4,11 +4,13 @@
 # back to the automatic choice (a menu choice must never leave a black
 # screen), WLR_RENDERER wins, and the menu saves the choice.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-CFG=/tmp/fbwl-renderertest
+CFG=$FBWL_RUN/fbwl-renderertest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
@@ -49,7 +51,7 @@ else
     start gles2
     check "no GPU, WLR_RENDERER=gles2: an error" \
           "$(grep -c 'the renderer requested with WLR_RENDERER=gles2 could not be created' $LOG)" 1
-    check "and no compositor (WLR_RENDERER must work)" "$(pgrep -f '/fluxbox-wayland -d' >/dev/null && echo running || echo ended)" ended
+    check "and no compositor (WLR_RENDERER must work)" "$($H running)" ended
     $H stop
 fi
 
@@ -60,7 +62,7 @@ check "WLR_RENDERER wins" "$(grep -c 'using the pixman renderer (WLR_RENDERER)' 
 # the menu saves the choice in init-wayland, the rest of the file is kept
 printf '! mine\nsession.renderer: pixman\n' > $CFG/init-wayland
 $H stop; start pixman
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 $H remote RootMenu >/dev/null; sleep 0.3
 # Display: Resolution, Refresh rate, Scale, Renderer
 I key c; I key Right; I key d; I key Right; I key End; I key Right; I key a; I key Return; sleep 0.5

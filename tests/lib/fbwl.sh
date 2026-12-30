@@ -10,7 +10,8 @@
 #   virtual_keyboards  how many virtual keyboards there are (_input)
 #   focused_title      the title of the focused window
 #   configuring        how many tabs of all windows have not answered every
-#                      size they were sent (_windows configuring=)
+#                      size they were sent, a shown one also not drawn it
+#                      (_windows configuring=)
 #   drawn              waits until none has: every window has drawn at its
 #                      size, its frame has that size
 #   stopped            stops the compositor and waits until it has ended
@@ -39,9 +40,5 @@ configuring() {
 
 drawn() { wait_for 0 configuring >/dev/null; }
 
-compositor_running() { pgrep -f '/fluxbox-wayland -d' >/dev/null && echo running || echo ended; }
-
-stopped() {
-    scripts/headless.sh stop >/dev/null 2>&1
-    wait_for ended compositor_running >/dev/null
-}
+# headless.sh stop waits until it has ended
+stopped() { scripts/headless.sh stop >/dev/null 2>&1; }

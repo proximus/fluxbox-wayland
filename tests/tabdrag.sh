@@ -7,9 +7,11 @@
 # marker shows the spot between them: along its own tabs it moves there,
 # into another window it goes in there. Letting go does that.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -25,14 +27,14 @@ tabdrag() {
     I keydown Control+Control_L move $x $y down 1 move $((x + 20)) $((y + 20)) move $2 $3 wait 800 move $4 $5 wait 800 up 1 keyup Control+Control_L &
     DR=$!
 }
-CFG=/tmp/fbwl-tabdragtest
+CFG=$FBWL_RUN/fbwl-tabdragtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.focusModel: ClickToFocus\n' $CFG > $CFG/init
 tb_visible() { $H remote _toolbar | cut -f1; }
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 wait_for visible=1 tb_visible >/dev/null
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 # a new window takes the focus: then MoveTo moves it
 windows() { $H remote _windows | grep -c .; }
 kind_target() { echo "$(drag kind) $(drag target)"; }
@@ -40,9 +42,9 @@ kind_at() { echo "$(drag kind) $(drag outline | cut -d, -f1-2)"; }
 kind_outline() { echo "$(drag kind) $(drag outline)"; }
 kind_pos() { echo "$(drag kind) $(drag pos)"; }
 at() { echo "$(gx "$1"),$(gy "$1")"; }
-CSD_TITLE=one WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C1=$!
+CSD_TITLE=one WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!"; C1=$!
 wait_for one focused_title >/dev/null; $H remote "MoveTo 50 50" >/dev/null
-CSD_TITLE=two WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C2=$!
+CSD_TITLE=two WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!"; C2=$!
 wait_for two focused_title >/dev/null; $H remote "MoveTo 600 300" >/dev/null
 check "not dragging" "$($H remote _tabdrag)" none
 
@@ -73,7 +75,7 @@ wait_for 0 windows >/dev/null
 
 # along its own tabs: moved there, a marker between the tabs shows where
 tabs() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,"tabtitles=")==1) v=substr($i,11) } if (ok) print v}'; }
-for t in a b c; do CSD_TITLE=$t WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & wait_for $t focused_title >/dev/null; done
+for t in a b c; do CSD_TITLE=$t WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!"; wait_for $t focused_title >/dev/null; done
 $H remote "Attach (class=csd)" >/dev/null
 wait_for 1 windows >/dev/null
 $H remote "MoveTo 100 100" >/dev/null
@@ -90,7 +92,7 @@ wait $DR
 check "let go: the first tab is last" "$(wait_for "$T1|$T2|$T0" tabs "$T0")" "$T1|$T2|$T0"
 check "and it is the active one" "$($H remote _windows | grep -c "title=$T0")" 1
 # another window between the first two tabs
-CSD_TITLE=d WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 &
+CSD_TITLE=d WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!";
 wait_for d focused_title >/dev/null
 $H remote "MoveTo 600 400" >/dev/null
 wait_for 600,400 at d >/dev/null
@@ -99,20 +101,20 @@ check "over another window's tabs: attach there" "$(wait_for "attach 1" kind_pos
 wait $DR
 check "let go: between the first two" "$(wait_for "$T1|d|$T2|$T0" tabs d)" "$T1|d|$T2|$T0"
 
-pkill -f "csd-client 120" 2>/dev/null
+kill $CLIENTS 2>/dev/null; CLIENTS=
 wait_for 0 windows >/dev/null
 
 # a window without decorations (like Steam) that gets a tab shows its
 # titlebar (the tabs are in it); alone again it has none
 height() { wfield "$1" geom | cut -dx -f2; }
-CSD_TITLE=nodeco WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 &
+CSD_TITLE=nodeco WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!";
 wait_for nodeco focused_title >/dev/null
 H_DECO=$(height nodeco)
 $H remote "MacroCmd {MoveTo 100 100} {SetDecor NONE}" >/dev/null
 undecorated() { [ "$(height nodeco)" -lt "$H_DECO" ] && echo yes || echo no; }
 wait_for yes undecorated >/dev/null
 H0=$(height nodeco)
-CSD_TITLE=term WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 &
+CSD_TITLE=term WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & CLIENTS="$CLIENTS $!";
 wait_for term focused_title >/dev/null
 $H remote "MoveTo 600 300" >/dev/null
 wait_for 600,300 at term >/dev/null
@@ -126,8 +128,8 @@ wait $DR
 check "alone again: no titlebar" "$(wait_for "$H0" height nodeco)" "$H0"
 check "the tab out of it: decorated as it wants" "$([ "$(height term)" -gt "$H0" ] && echo decorated)" decorated
 
-pkill -f "csd-client 120" 2>/dev/null
+kill $CLIENTS 2>/dev/null; CLIENTS=
 stopped
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab drag tests passed"
 exit $fail

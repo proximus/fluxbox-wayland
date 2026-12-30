@@ -6,9 +6,11 @@
 # alignment and pictures, the clock's 12/24 hours and format. The workspace
 # name: left click the previous workspace, right click the next.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -27,7 +29,7 @@ tb_h() { tb geom | cut -dx -f2; }
 menu() { geom; I move $((TX + TW / 2)) $((TY + 8)) click 3; wait_for open menu_state >/dev/null; }
 choose() { for k in "$@"; do I key "$k"; done; }
 closed() { wait_for closed menu_state >/dev/null; }
-CFG=/tmp/fbwl-toolbarmenutest
+CFG=$FBWL_RUN/fbwl-toolbarmenutest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\nsession.screen0.workspaces: 4\n' $CFG $CFG > $CFG/init
@@ -113,7 +115,7 @@ menu; choose i Right s Return Escape
 check "Show Pictures off" "$(wait_for false res iconbar.usePixmap)" false
 
 # All Windows shows the windows of the other workspaces too
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=elsewhere ./$B/tests/csd-client 60 0 & C=$!
 elsewhere_focused() { $H remote _windows | grep -c 'focused=1.*title=elsewhere'; }
 elsewhere_buttons() { $H remote _iconbar | cut -f1 | grep -cx elsewhere; }

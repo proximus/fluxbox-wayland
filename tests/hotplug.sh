@@ -6,6 +6,8 @@
 # the new monitor while it was still being set up, at 0x0: half outside the
 # top left corner.)
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
@@ -15,14 +17,14 @@ geoms() { $H remote _windows | awk -F'\t' '{print $13, $5, $10}' | sort | tr '\n
 . tests/lib/fbwl.sh
 windows() { $H remote _windows | grep -c .; }
 outputs() { $H remote _outputs | grep -c .; }
-CFG=/tmp/fbwl-hotplugtest
+CFG=$FBWL_RUN/fbwl-hotplugtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
 printf 'session.screen0.scale: 1.25\n' > $CFG/init-wayland
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+. $FBWL_RUN/fbwl-headless.env
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 OUT0=$($H remote _outputs)
 NAME=$(echo "$OUT0" | cut -f1 | head -1)
 

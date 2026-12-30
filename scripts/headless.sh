@@ -5,7 +5,13 @@
 #   scripts/headless.sh run CMD    run a client inside it
 #   scripts/headless.sh shot FILE  take a screenshot with grim
 #   scripts/headless.sh remote CMD send a fluxbox command
-#   scripts/headless.sh stop
+#   scripts/headless.sh pid        the compositor's process id
+#   scripts/headless.sh running    "running" while it runs, else "ended"
+#   scripts/headless.sh stop       stop it, and wait until it has ended
+#
+# FBWL_RUN=DIR: its files (state, log, the copy of ~/.fluxbox, the
+# clients' log) are there, default /tmp; each test of scripts/ci.sh -j N
+# has its own, so tests run side by side, each with its own compositor.
 set -e
 cd "$(dirname "$0")/.."
 . scripts/devenv.sh
@@ -14,17 +20,34 @@ export FBWL_STYLES_DIR=$PWD/data/styles
 # no core dumps from test runs (XWayland runs with -core and would write one
 # into the source tree when it cannot start)
 ulimit -c 0
-STATE=/tmp/fbwl-headless.env
-LOG=/tmp/fbwl-headless.log
+RUN=${FBWL_RUN:-/tmp}
+STATE=$RUN/fbwl-headless.env
+LOG=$RUN/fbwl-headless.log
+PIDFILE=$RUN/fbwl-headless.pid
+
+# the compositor of this FBWL_RUN (not another one's), while it is there:
+# not a zombie (one whose parent has not reaped it yet has ended)
+compositor() {
+    [ -s "$PIDFILE" ] || return 1
+    _p=$(cat "$PIDFILE")
+    case "$(ps -o stat= -p "$_p" 2>/dev/null)" in ""|Z*) return 1 ;; esac
+    echo "$_p"
+}
+
+# stop it and wait until it has ended (its log is complete then), at most 5 s
+stop_compositor() {
+    _p=$(compositor) || return 0
+    kill "$_p" 2>/dev/null || true
+    for i in $(seq 1 250); do
+        compositor >/dev/null || return 0
+        sleep 0.02
+    done
+}
 
 case "$1" in
 start)
     # the compositor before ends first (its log is complete then)
-    pkill -f "/fluxbox-wayland -d" 2>/dev/null || true
-    for i in $(seq 1 250); do
-        pgrep -f "/fluxbox-wayland -d" >/dev/null || break
-        sleep 0.02
-    done
+    stop_compositor
     # FBWL_KEEP_LOGS=DIR (the CI): the log of the compositor before is kept
     # there (a test may start several), else only the last one is left
     if [ -n "${FBWL_KEEP_LOGS:-}" ] && [ -s "$LOG" ]; then
@@ -35,7 +58,7 @@ start)
     : > "$LOG"
     # Tests never write to the real ~/.fluxbox: work on a fresh copy.
     # (SaveRC, SetStyle and wallpaper choices are written to the copy.)
-    TESTCFG=/tmp/fbwl-test-config
+    TESTCFG=$RUN/fbwl-test-config
     rm -rf "$TESTCFG" && mkdir -p "$TESTCFG"
     [ -d "$HOME/.fluxbox" ] && cp -r "$HOME/.fluxbox/." "$TESTCFG/"
     # the system tray only with TRAY=1 (on a private bus, tests/tray.sh): a
@@ -60,6 +83,7 @@ start)
     # until it runs, at most 5 s; one that ended (it could not start) is
     # not waited for (setsid execs it: $! is the compositor)
     P=$!
+    echo $P > "$PIDFILE"
     for i in $(seq 1 250); do
         d=$(sed -n 's/.*running on WAYLAND_DISPLAY=\([^ ]*\).*/\1/p' "$LOG" | head -1)
         [ -n "$d" ] && break
@@ -77,19 +101,25 @@ run)
     . "$STATE"; export WAYLAND_DISPLAY FLUXBOX_SOCKET
     DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' "$LOG" | head -1)
     [ -n "$DISPLAY" ] && export DISPLAY
-    setsid sh -c "$*" >>/tmp/fbwl-clients.log 2>&1 </dev/null &
+    setsid sh -c "$*" >>"$RUN/fbwl-clients.log" 2>&1 </dev/null &
     ;;
 shot)
     . "$STATE"; export WAYLAND_DISPLAY
-    grim "${2:-/tmp/fbwl.png}"
+    grim "${2:-$RUN/fbwl.png}"
     ;;
 remote)
     shift
     . "$STATE"; export WAYLAND_DISPLAY FLUXBOX_SOCKET
     ./${BUILD:-build}/fluxbox-remote-wayland "$@"
     ;;
+pid)
+    compositor
+    ;;
+running)
+    compositor >/dev/null && echo running || echo ended
+    ;;
 stop)
-    pkill -f "/fluxbox-wayland -d" || true
+    stop_compositor
     ;;
 log)
     tail -${2:-40} "$LOG"

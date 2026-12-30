@@ -8,16 +8,18 @@
 # leaves the keys alone. Without a server it is said once, and the keys
 # work once one is there; when the server restarts it is found again.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-LOG=/tmp/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/pulse.sh
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
-CFG=/tmp/fbwl-volumekeystest
+CFG=$FBWL_RUN/fbwl-volumekeystest
 rm -rf $CFG; mkdir -p $CFG
 osd() { $H remote _osd | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 # what the compositor knows of the sound (_audio): a key changes the level

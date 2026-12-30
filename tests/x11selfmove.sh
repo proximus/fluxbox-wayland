@@ -6,13 +6,15 @@
 # relative to where it was at the press, the window ran away.
 # Needs a working XWayland (skipped otherwise).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 # pointer positions in layout coordinates (the outputs are scaled)
-I() { . /tmp/fbwl-headless.env; FBWL_INPUT_EXTENT=$($H remote _outputs | awk '{print $2}' | cut -d, -f3) \
+I() { . $FBWL_RUN/fbwl-headless.env; FBWL_INPUT_EXTENT=$($H remote _outputs | awk '{print $2}' | cut -d, -f3) \
       WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 pos() { $H remote _windows | awk -F'\t' '/app=selfmove/ {print $10}' | sed 's/geom=//' | cut -d, -f1,2; }
 # within a pixel (rounding at fractional scales)
@@ -27,13 +29,13 @@ windows() { $H remote _windows | grep -c 'app=selfmove'; }
 did() { grep -c "^$1" $CFG/moves; }
 # where the window is, within a pixel of 360,130
 followed() { near "$(pos)" 360,130; }
-CFG=/tmp/fbwl-x11selfmove
+CFG=$FBWL_RUN/fbwl-x11selfmove
 for scale in 1 1.25; do
     rm -rf $CFG; mkdir -p $CFG
     : > $CFG/init
     printf 'session.screen0.scale:\t%s\n' $scale > $CFG/init-wayland
     FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
-    . /tmp/fbwl-headless.env
+    . $FBWL_RUN/fbwl-headless.env
     DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
     export WAYLAND_DISPLAY DISPLAY
     if ! timeout 10 xwininfo -root >/dev/null 2>&1; then

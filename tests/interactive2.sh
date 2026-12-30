@@ -1,8 +1,10 @@
 #!/bin/sh
 # interactive2.sh - tabs, move geometry, MRU alt-tab, window menu, resize.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 W() { echo "--- $1"; $H remote _windows | awk -F'\t' '{print $1, $3, $8, $10, $11, $14}'; }
 
 $H start >/dev/null
@@ -26,7 +28,7 @@ W "before resize"
 # tabbing: control+drag titlebar of 'three' (top right) onto window 'one'
 I move 900 10 keydown Control+Control_L drag 900 10 400 300 keyup Control+Control_L; sleep 0.4
 W "control-drag 'three' onto 'one' -> one window with 2 tabs"
-$H shot /tmp/fbwl-t1.png
+$H shot $FBWL_RUN/fbwl-t1.png
 I key Mod4+Tab; sleep 0.3
 W "Mod4+Tab -> next tab"
 # drag the tab out onto the desktop -> detach (control + drag on the tab)

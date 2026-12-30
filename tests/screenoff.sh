@@ -8,21 +8,23 @@
 # or the key) does not switch on again;
 # "Never" in Configuration > Display > Screen off.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 power() { $H remote _outputs | tr '\t' '\n' | sed -n 's/^power=//p'; }
 geoms() { $H remote _windows | tr '\t' '\n' | grep '^geom=' | tr '\n' ' '; }
-CFG=/tmp/fbwl-screenofftest
+CFG=$FBWL_RUN/fbwl-screenofftest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
 # 3 s without input; fullscreen keeps it on up to 9 s
 printf '! test\nsession.screen0.screenOff: 0.05\nsession.screen0.screenOffFullscreen: 0.15\n' > $CFG/init-wayland
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C1=$!
 sleep 1; I move 900 650; G=$(geoms)
 check "on at the start" "$(power)" on
@@ -70,7 +72,7 @@ check "Never: stays on" "$(power)" on
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 30 0 inhibit & C3=$!
 sleep 1; $H remote ScreenOff >/dev/null; sleep 0.3
 check "off with an inhibitor client connected" "$(power)" off
-P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
+P=$($H pid)
 $H remote Exit >/dev/null
 # a slow machine (a CI runner) may need a few seconds; a hang does not end.
 # A process that ended but was not reaped yet (a zombie: PID 1 of a CI
@@ -87,14 +89,14 @@ if [ $running = yes ]; then
     echo "     threads of the compositor:"
     for t in /proc/$P/task/*; do echo "       $(cat $t/comm 2>/dev/null) $(cat $t/wchan 2>/dev/null)"; done
     echo "     the end of its log:"
-    tail -n 25 /tmp/fbwl-headless.log | sed 's/^/       /'
+    tail -n 25 $FBWL_RUN/fbwl-headless.log | sed 's/^/       /'
     if command -v gdb >/dev/null; then
         echo "     backtrace:"
         timeout 60 gdb -q -p $P -batch -ex "thread apply all bt" 2>&1 | grep -E "^Thread|^#" | head -60 | sed 's/^/       /'
     fi
 fi
 check "Exit while off: the compositor ended (within 10 s)" "$([ $running = yes ] && echo running || echo ended)" ended
-check "and shut down cleanly" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "and shut down cleanly" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 kill $C1 $C3 2>/dev/null
 $H stop
 exit $fail

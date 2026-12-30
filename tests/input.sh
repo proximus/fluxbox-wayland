@@ -7,6 +7,8 @@
 # on Reconfigure, the default for one that does not compile. (Pointer and
 # touchpad settings need libinput devices: unit tests only.)
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
@@ -15,14 +17,14 @@ setting() { $H remote _input | grep '^settings' | tr '\t' '\n' | sed -n "s/^$1=/
 kbd() { $H remote _input | grep '^keyboard' | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
-CFG=/tmp/fbwl-inputtest
+CFG=$FBWL_RUN/fbwl-inputtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
 printf 'session.keyboard.layout: de\nsession.keyboard.variant: nodeadkeys\nsession.keyboard.options: ctrl:nocaps\n' > $CFG/init-wayland
 printf 'session.keyboard.repeatRate: 33\nsession.keyboard.repeatDelay: 250\n' >> $CFG/init-wayland
 XKB_DEFAULT_LAYOUT=fr FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 
 check "init-wayland's layout (before XKB_DEFAULT_LAYOUT)" "$(setting layout) $(setting variant) $(setting options)" "de nodeadkeys ctrl:nocaps"
 check "from init-wayland" "$(setting source)" init-wayland
@@ -84,6 +86,6 @@ kill $K 2>/dev/null; wait $K 2>/dev/null
 check "the nested one ended cleanly" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $NC/log)" 0
 
 $H stop >/dev/null 2>&1
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all input tests passed"
 exit $fail

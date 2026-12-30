@@ -4,11 +4,13 @@
 # nothing to pick the last chosen wallpaper (~/.fluxbox/lastwallpaper.wayland)
 # is used instead of leaving the desktop empty.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-CFG=/tmp/fbwl-wallpapertest
+CFG=$FBWL_RUN/fbwl-wallpapertest
 rm -rf $CFG; mkdir -p $CFG/wp/3840x1200 $CFG/pics
 P=$CFG/wp/3840x1200/one.png   # a 1x1 picture
 echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | base64 -d > $P

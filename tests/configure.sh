@@ -4,15 +4,17 @@
 # no configure is sent again; another size is; after its answer, the size
 # it has is not sent again either.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 configures() { tail -n +$(($1 + 1)) $LOG | grep -c "xdg slow#[0-9]* 'slow': configure #"; }
 
 FBWL_TRACE=xdg $H start >/dev/null 2>&1; sleep 0.5
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/slow-client 600 slow & P=$!
 sleep 1
 m=$(wc -l < $LOG)

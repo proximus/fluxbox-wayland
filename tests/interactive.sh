@@ -2,8 +2,10 @@
 # interactive.sh - scripted interaction test using virtual input devices.
 # Uses the user's ~/.fluxbox configuration. Prints window state after steps.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 W() { echo "--- $1"; $H remote _windows | cut -f1-9,12; }
 WS() { $H remote _workspace | head -1; }
 
@@ -65,5 +67,5 @@ $H remote _menu
 
 I key Mod1+F9
 W "Mod1+F9 -> minimized focused"
-$H shot /tmp/fbwl-int.png
-grep -E "ERROR|assert|Segmentation" /tmp/fbwl-headless.log | head -5
+$H shot $FBWL_RUN/fbwl-int.png
+grep -E "ERROR|assert|Segmentation" $FBWL_RUN/fbwl-headless.log | head -5

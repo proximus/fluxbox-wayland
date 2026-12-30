@@ -6,6 +6,8 @@
 # second time, over the titlebar, and clicks missed) and the margin must not
 # cover the frame.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
@@ -14,16 +16,16 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2',
 . tests/lib/fbwl.sh
 windows() { $H remote _windows | grep -c 'app=csd'; }
 $H start >/dev/null
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 8 20 & CP=$!
 wait_for 1 windows >/dev/null
 $H remote "MacroCmd {MoveTo 200 150} {ResizeTo 300 200}" >/dev/null; drawn
 L=$($H remote _windows | grep 'app=csd')
 G=$(echo "$L" | tr '\t' '\n' | sed -n 's/^geom=//p'); C=$(echo "$L" | tr '\t' '\n' | sed -n 's/^client=//p')
-WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-csd.ppm
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-csd.ppm
 # the client area: frame position + borders/titlebar (frame size - client size,
 # the titlebar and handle are at the top and bottom, the borders equal)
-python3 - "$G" "$C" /tmp/fbwl-csd.ppm <<'PY' > /tmp/fbwl-csd.out
+python3 - "$G" "$C" $FBWL_RUN/fbwl-csd.ppm <<'PY' > $FBWL_RUN/fbwl-csd.out
 import sys
 g, c, f = sys.argv[1], sys.argv[2], sys.argv[3]
 fx, fy, fwh = g.split(','); fw, fh = map(int, fwh.split('x')); fx, fy = int(fx), int(fy)
@@ -44,15 +46,15 @@ print('right', at(fx + b + cw - 1, fy + fh // 2), at(fx + b + cw, fy + fh // 2) 
 print('top', top is not None and at(mid, top + ch - 1) == 'green' and at(mid, top + ch) != 'green')
 print('red', sum(at(x, y) == 'red' for x in range(fx, fx + fw) for y in range(fy, fy + fh)))
 PY
-check "client area starts at the left border" "$(sed -n 's/^left //p' /tmp/fbwl-csd.out)" "green True"
-check "and ends at the right border" "$(sed -n 's/^right //p' /tmp/fbwl-csd.out)" "green True"
-check "it is exactly as high as the client size" "$(sed -n 's/^top //p' /tmp/fbwl-csd.out)" True
-check "none of the margin is drawn over the frame" "$(sed -n 's/^red //p' /tmp/fbwl-csd.out)" 0
+check "client area starts at the left border" "$(sed -n 's/^left //p' $FBWL_RUN/fbwl-csd.out)" "green True"
+check "and ends at the right border" "$(sed -n 's/^right //p' $FBWL_RUN/fbwl-csd.out)" "green True"
+check "it is exactly as high as the client size" "$(sed -n 's/^top //p' $FBWL_RUN/fbwl-csd.out)" True
+check "none of the margin is drawn over the frame" "$(sed -n 's/^red //p' $FBWL_RUN/fbwl-csd.out)" 0
 # without decorations the client's margin (its shadow) is shown again
 $H remote "SetDecor NONE" >/dev/null; drawn
 L=$($H remote _windows | grep 'app=csd'); G=$(echo "$L" | tr '\t' '\n' | sed -n 's/^geom=//p')
-WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-csd.ppm
-python3 - "$G" /tmp/fbwl-csd.ppm <<'PY' > /tmp/fbwl-csd.out
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-csd.ppm
+python3 - "$G" $FBWL_RUN/fbwl-csd.ppm <<'PY' > $FBWL_RUN/fbwl-csd.out
 import sys
 g, f = sys.argv[1], sys.argv[2]
 fx, fy, fwh = g.split(','); fx, fy = int(fx), int(fy)
@@ -63,24 +65,24 @@ def at(x, y):
     return 'green' if px[i + 1] > 200 and px[i] < 50 else 'red' if px[i] > 200 and px[i + 1] < 50 else 'other'
 print(at(fx, fy), at(fx - 5, fy - 5))
 PY
-check "undecorated: window at the frame position, its own margin around it" "$(cat /tmp/fbwl-csd.out)" "green red"
+check "undecorated: window at the frame position, its own margin around it" "$(cat $FBWL_RUN/fbwl-csd.out)" "green red"
 kill $CP 2>/dev/null; wait $CP 2>/dev/null; wait_for 0 windows >/dev/null
 
 # Firefox keeps a surface at -200,-200 outside its window and its drawing
 # waits for that surface's frame callbacks (it froze on NVIDIA): it must
 # get them although it is cut off by the frame and off screen.
 $H remote "SetDecor NORMAL" >/dev/null 2>&1
-WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 helper > /tmp/fbwl-csd-helper.out & HP=$!
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 helper > $FBWL_RUN/fbwl-csd-helper.out & HP=$!
 wait_for 1 windows >/dev/null
 $H remote "MoveTo 0 0" >/dev/null; wait $HP
-N=$(sed -n 's/^helper frames: //p' /tmp/fbwl-csd-helper.out)
+N=$(sed -n 's/^helper frames: //p' $FBWL_RUN/fbwl-csd-helper.out)
 check "a hidden helper surface still gets frame callbacks (got ${N:-0} in 3 s)" \
       "$([ "${N:-0}" -ge 30 ] && echo yes || echo no)" yes
 # a surface without a role (Firefox draws a restored window's content into
 # one before it gives it a role, and waited for it): frame callbacks too
-WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 roleless > /tmp/fbwl-csd-roleless.out & RP=$!
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 roleless > $FBWL_RUN/fbwl-csd-roleless.out & RP=$!
 wait $RP
-N=$(sed -n 's/^roleless frames: //p' /tmp/fbwl-csd-roleless.out)
+N=$(sed -n 's/^roleless frames: //p' $FBWL_RUN/fbwl-csd-roleless.out)
 check "a surface without a role gets frame callbacks (got ${N:-0} in 3 s)" \
       "$([ "${N:-0}" -ge 30 ] && echo yes || echo no)" yes
 $H stop

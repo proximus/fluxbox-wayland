@@ -7,9 +7,11 @@
 # is a keyboard of the seat (headless has none); virtual keyboards keep
 # their own keymap and layout.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -37,7 +39,7 @@ no_item() { $H remote "_menuitem $1" | grep -c none; }
 click_item() { wait_for 0 no_item "$1" >/dev/null; gap; I move $($H remote "_menuitem $1") click 1; }
 layout_line() { $H remote _input | grep '^layout' | cut -f2-; }
 init_wayland() { sed -n "s/^session.keyboard.$1:[[:space:]]*//p" $CFG/init-wayland; }
-CFG=/tmp/fbwl-kblayouttest
+CFG=$FBWL_RUN/fbwl-kblayouttest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'Mod4 space :NextKeyboardLayout\n' > $CFG/keys
@@ -143,7 +145,7 @@ click_item 'Each window'
 check "Each window its own layout: in init-wayland" "$(wait_for true init_wayland layoutPerWindow)" true
 I key Escape; wait_for closed menu >/dev/null
 $H remote "SetKeyboardLayout se" >/dev/null
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=one ./$B/tests/csd-client 60 0 & C1=$!
 wait_for one focused >/dev/null; $H remote "MoveTo 20 20" >/dev/null
 $H remote "SetKeyboardLayout us" >/dev/null

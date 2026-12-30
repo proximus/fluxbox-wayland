@@ -5,9 +5,11 @@
 # windows and Firefox waited for the drop forever); the drag ends. A window
 # that makes itself bigger after it is shown stays on the screen.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -19,12 +21,12 @@ wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v="
 # a window that grows on its own 0.5 s after it is shown: its frame is no
 # longer GEOM, and the compositor's answer (a smaller size) is drawn
 grown() { [ "$(wfield "$1" geom)" != "$2" ] && [ "$(wfield "$1" configuring)" = 0 ]; }
-CFG=/tmp/fbwl-dndtest
+CFG=$FBWL_RUN/fbwl-dndtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 # a pointer for the whole test (the client asks for it at its start)
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input move 10 10 wait 600000 >/dev/null 2>&1 & KB=$!
 wait_for 1 pointers >/dev/null
@@ -60,6 +62,6 @@ gw=$(echo "$g" | cut -d, -f3 | cut -dx -f1)
 check "larger than the screen: shrunk to it" "$([ "$gw" -le "$W" ] && echo yes || echo "no ($g)")" yes
 kill $G $KB 2>/dev/null
 stopped
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all dnd tests passed"
 exit $fail

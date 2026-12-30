@@ -4,18 +4,20 @@
 # toolbar.dimLevel percent, in a smooth fade; the pointer over it brings it
 # back at once; Configuration > Toolbar > Dim when idle.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 tb() { $H remote _toolbar | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 # the mean brightness (0..255) of the toolbar on the screen, and the number
 # of pixels that are not black
 light() {
-    . /tmp/fbwl-headless.env
-    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-tbdim.ppm
-    python3 - /tmp/fbwl-tbdim.ppm "$(tb geom)" <<'PY'
+    . $FBWL_RUN/fbwl-headless.env
+    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-tbdim.ppm
+    python3 - $FBWL_RUN/fbwl-tbdim.ppm "$(tb geom)" <<'PY'
 import sys
 data = open(sys.argv[1], 'rb').read(); parts = data.split(maxsplit=4)
 W = int(parts[1]); px = parts[4]
@@ -30,7 +32,7 @@ PY
 }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
-CFG=/tmp/fbwl-tbdimtest
+CFG=$FBWL_RUN/fbwl-tbdimtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.toolbar.visible: true\n' $CFG $CFG > $CFG/init

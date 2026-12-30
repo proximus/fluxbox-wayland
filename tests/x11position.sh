@@ -4,9 +4,11 @@
 # without the flag the window is placed as any other.
 # Needs a working XWayland (skipped otherwise).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 # the window's position on the X11 screen
@@ -18,7 +20,7 @@ titled() { $H remote _windows | grep -c "title=$1"; }
 placed_by_us() { _p=$(pos "$1"); [ -n "$_p" ] && [ "$_p" != "," ] && [ "$_p" != "410,330" ]; }
 
 $H start >/dev/null 2>&1
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
 export WAYLAND_DISPLAY DISPLAY
 if ! timeout 10 xwininfo -root >/dev/null 2>&1; then

@@ -8,9 +8,11 @@
 #   scripts/ci.sh --no-deps  build and test only
 #   scripts/ci.sh --wipe     build from scratch (a build there is used as it is:
 #                            ninja picks up what changed; the CI starts fresh)
+#   scripts/ci.sh -j N       N tests side by side (default 1), each with its
+#                            own compositor and files (scripts/ci-test.sh)
 #
-# Each test's time is in its line; the slowest ones and the whole run's at
-# the end.
+# Each test's time is in its line (in the order they end); the slowest ones,
+# the failures in full and the whole run's time at the end.
 #
 # SANITIZE=1: the AddressSanitizer/UBSan build (build-asan) instead of the
 # release build. For a failing test its compositor logs and screenshots are
@@ -20,13 +22,19 @@ cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 deps=yes
 wipe=
-for a in "$@"; do
-    case "$a" in
+jobs=1
+usage() { echo "usage: $0 [--no-deps] [--wipe] [-j N]" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+    case "$1" in
     --no-deps) deps=no ;;
     --wipe) wipe=--wipe ;;
-    *) echo "usage: $0 [--no-deps] [--wipe]" >&2; exit 2 ;;
+    -j) [ $# -ge 2 ] || usage; jobs=$2; shift ;;
+    -j*) jobs=${1#-j} ;;
+    *) usage ;;
     esac
+    shift
 done
+case "$jobs" in ''|*[!0-9]*|0) usage ;; esac
 now() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
 run_start=$(now)
@@ -80,50 +88,26 @@ echo "== unit tests"
 ./$BUILD/tests/test_core | tail -1 || fail=1
 ./$BUILD/tests/test_core | grep -q " 0 failures" || fail=1
 
+# each test in its own directory (scripts/ci-test.sh), N side by side
+export CI_RUNS=/tmp/fbwl-ci-runs ART
+rm -rf "$CI_RUNS"
+mkdir -p "$CI_RUNS"
+ls tests/*.sh | xargs -P "$jobs" -n 1 sh scripts/ci-test.sh
 for t in tests/*.sh; do
-    name=$(basename "$t" .sh)
-    logs=/tmp/fbwl-ci-logs/$name
-    rm -rf "$logs"
-    : > /tmp/fbwl-headless.log # not the last test's log for this one
-    touch /tmp/fbwl-ci-stamp
-    t_start=$(now)
-    out=$(FBWL_KEEP_LOGS=$logs timeout 300 sh "$t" 2>&1) || true
-    took=$(since $t_start)
+    R=$CI_RUNS/$(basename "$t" .sh)
+    if [ ! -s "$R/result" ]; then
+        echo "== $t: no result"
+        fail=1
+        continue
+    fi
+    read -r took ok bad skip crashed < "$R/result"
     echo "$took $t" >> "$times"
-    # the last compositor's log with the earlier ones of this test
-    if [ -s /tmp/fbwl-headless.log ]; then
-        mkdir -p "$logs"
-        cp /tmp/fbwl-headless.log "$logs/compositor-last.log"
-    fi
-    ok=$(echo "$out" | grep -c '^ok' || true)
-    # FAIL lines, and what lifecycle.sh reports in words
-    bad=$(echo "$out" | grep -cE '^FAIL|STILL RUNNING|COMPOSITOR DIED|SHUTDOWN CRASHED|INHERITED' || true)
-    skip=$(echo "$out" | grep -c '^skip' || true)
-    echo "== $t: $ok ok, $bad failed, $skip skipped ($took s)"
-    crashed=no
-    if [ -d "$logs" ] && grep -qE 'Assertion|Segmentation|ERROR: AddressSanitizer|runtime error' "$logs"/*.log 2>/dev/null; then
-        crashed=yes
-    fi
-    if [ "$bad" -gt 0 ]; then
-        # all of it: tests print what they found around a failure
-        echo "$out" | sed 's/^/   | /'
+    if [ "$bad" -gt 0 ] || [ "$crashed" = yes ]; then
+        echo "== $t: $ok ok, $bad failed, $skip skipped ($took s)"
+        cat "$R/report"
         fail=1
-    fi
-    if [ $crashed = yes ]; then
-        echo "   the compositor crashed or reported an error:"
-        grep -h -E -A12 'Assertion|Segmentation|ERROR: AddressSanitizer|runtime error' "$logs"/*.log | head -40
-        fail=1
-    fi
-    if [ "$bad" -gt 0 ] || [ $crashed = yes ]; then
-        # for the CI's artifacts: the logs and the screenshots the test took
-        mkdir -p "$ART/$name"
-        echo "$out" > "$ART/$name/output.txt"
-        [ -d "$logs" ] && cp "$logs"/*.log "$ART/$name/" 2>/dev/null || true
-        find /tmp -maxdepth 1 -name 'fbwl*' \( -name '*.ppm' -o -name '*.png' \) -newer /tmp/fbwl-ci-stamp \
-            -exec cp {} "$ART/$name/" \; 2>/dev/null || true
     fi
 done
-scripts/headless.sh stop >/dev/null 2>&1 || true
 echo "== the slowest tests:"
 sort -rn "$times" | head -10 | awk '{ printf "   %6.1f s  %s\n", $1, $2 }'
 echo "== tests: $(awk '{ s += $1 } END { printf "%.1f", s }' "$times") s, the whole run: $(since $run_start) s"

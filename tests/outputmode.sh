@@ -4,13 +4,15 @@
 # kept, and a kept one is saved as session.screen0.output.<name>.mode in
 # init-wayland and used at the next start. (Headless outputs take any size.)
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-LOG=/tmp/fbwl-headless.log
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 size() { $H remote _outputs | awk '{print $2}' | cut -d, -f3; }
-CFG=/tmp/fbwl-outputmodetest
+CFG=$FBWL_RUN/fbwl-outputmodetest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.keyFile: %s/keys\n' $CFG > $CFG/init
 printf '! test\n' > $CFG/init-wayland

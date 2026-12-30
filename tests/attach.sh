@@ -3,6 +3,8 @@
 # become one tab group, in the window of the one focused most recently; one
 # match changes nothing; the focused window is not taken unless it matches.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -14,7 +16,7 @@ focusedtitle() { W | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index
 . tests/lib/fbwl.sh
 # a terminal: shown (it has the focus then)
 term() { $H run "foot -T $1"; wait_for "$1" focused_title >/dev/null; }
-CFG=/tmp/fbwl-attachtest
+CFG=$FBWL_RUN/fbwl-attachtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
@@ -44,6 +46,6 @@ check "a third one: one group with three tabs" "$(W | awk -F'\t' '$8=="tabs=3"' 
 check "two windows left" "$(count)" 2
 
 stopped
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all attach tests passed"
 exit $fail

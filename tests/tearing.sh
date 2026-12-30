@@ -6,10 +6,12 @@
 # not otherwise. The headless monitor takes them (it ignores the flag), so
 # _outputs tearing= says what was asked for.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-LOG=/tmp/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 of() { $H remote _outputs | awk -F'\t' -v f="$1" '{ for (i=3;i<=NF;i++) if (index($i,f"=")==1) print substr($i,length(f)+2) }' | head -1; }
@@ -22,13 +24,13 @@ tears() { sleep 0.3; of tearing; }
 tearing() { wait_for "$1" of tearing; }
 focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 titled() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) c++ } END { print c+0 }'; }
-CFG=/tmp/fbwl-tearingtest
+CFG=$FBWL_RUN/fbwl-tearingtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 printf '! test\n' > $CFG/init-wayland
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 $H run "foot -T other"; wait_for other focused >/dev/null
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/tearing-client async game & P=$!
 wait_for game focused >/dev/null

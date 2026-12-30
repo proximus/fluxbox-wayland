@@ -7,17 +7,19 @@
 # without Activate (AppIndicator) shows its menu on the left click; Passive
 # items are hidden; an item that exits goes away.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 if [ -z "$FBWL_PRIVATE_BUS" ]; then
     command -v dbus-run-session >/dev/null || { echo "skip dbus-run-session missing"; exit 0; }
     exec env FBWL_PRIVATE_BUS=1 dbus-run-session -- sh "$0" "$@"
 fi
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
-CFG=/tmp/fbwl-traytest
+CFG=$FBWL_RUN/fbwl-traytest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.keyFile: %s/keys\nsession.screen0.toolbar.tools: workspacename, iconbar, systemtray, clock\n' $CFG > $CFG/init
 # the items talk to the compositor over D-Bus: what they register, what
@@ -78,7 +80,7 @@ I key Escape; wait_for closed menu >/dev/null
 # Activate failing because the application was too slow to answer (a
 # timeout, like Flameshot without a screenshot portal): it got the click,
 # no menu; another error (it has no Activate of its own): its menu
-log_lines() { grep -c "$1" /tmp/fbwl-headless.log; }
+log_lines() { grep -c "$1" $FBWL_RUN/fbwl-headless.log; }
 kill $S2 2>/dev/null; wait_for 1 icons >/dev/null
 ./$B/tests/sni-item 30 --activate-error org.freedesktop.DBus.Error.NoReply > $CFG/item2.log 2>&1 & S2=$!
 wait_for 2 icons >/dev/null
@@ -133,8 +135,7 @@ check "delta starts: it is first" "$(wait_for "delta gamma beta alpha " order)" 
 kill $S7 2>/dev/null
 kill $S4 $S5 $S6 2>/dev/null
 wait_for 0 items >/dev/null
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H remote Exit >/dev/null; wait_for exited running >/dev/null
-check "a clean exit with tray items" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+$H remote Exit >/dev/null; wait_for ended $H running >/dev/null
+check "a clean exit with tray items" "$(grep -cE 'Assertion|Aborted|Segmentation|ERROR: AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 $H stop
 exit $fail

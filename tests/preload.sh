@@ -4,10 +4,12 @@
 # starts itself again without them; the programs it starts get them back;
 # FBWL_KEEP_LD_PRELOAD=1 keeps them.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-CFG=/tmp/fbwl-preloadtest
+CFG=$FBWL_RUN/fbwl-preloadtest
 rm -rf $CFG; mkdir -p $CFG
 # a harmless library the compositor does not load otherwise
 LIB=$(ldconfig -p | awk '/libdl\.so\.2 / { print $NF; exit }')

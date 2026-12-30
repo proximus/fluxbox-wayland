@@ -6,9 +6,11 @@
 # ones to it), hides itself with autoHide and goes away with its last dock
 # app.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 slitf() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
@@ -18,7 +20,7 @@ usable() { $H remote _outputs | head -1 | tr '\t' '\n' | sed -n 's/^usable=//p';
 . tests/lib/fbwl.sh
 # the size of the slit's first dock app
 item1() { $H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3; }
-CFG=/tmp/fbwl-slittest
+CFG=$FBWL_RUN/fbwl-slittest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 init() {
@@ -28,8 +30,8 @@ init() {
 }
 start() {
     FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-    . /tmp/fbwl-headless.env
-    X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+    . $FBWL_RUN/fbwl-headless.env
+    X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 }
 # waitdock NAME OUT PID: up to 10 s (slow machines) until the dock app is in
 # the slit (or, wrongly, a window); if not and FBWL_TEST_DIAG=1 (the CI sets
@@ -51,7 +53,7 @@ waitdock() {
         DISPLAY=$X xprop -id "$WID" WM_STATE WM_HINTS 2>&1 | sed 's/^/   xprop: /'
     fi
     # everything the compositor logged from XWayland's start on
-    sed -n '/Starting Xwayland/,$p' /tmp/fbwl-headless.log | sed 's/^/   log: /' | head -80
+    sed -n '/Starting Xwayland/,$p' $FBWL_RUN/fbwl-headless.log | sed 's/^/   log: /' | head -80
     return 1
 }
 init "placement: LeftCenter" "autoHide: false" "maxOver: false"
@@ -131,6 +133,6 @@ waitdock fbwl-dock2 $CFG/dock2.out $D2
 check "ordered like the slitlist" "$($H remote _slit | tail -n +2 | cut -f1 | tr '\n' ' ')" "fbwl-dock2 fbwl-dock1 "
 kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null
 $H stop >/dev/null 2>&1
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all slit tests passed"
 exit $fail

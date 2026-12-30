@@ -2,9 +2,11 @@
 # bindings.sh - exercises every binding of ~/.fluxbox/keys (the user's keys
 # file, which is fluxbox' stock keys file plus a few changes).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-LOG=/tmp/fbwl-headless.log
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 W() { $H remote _windows; }
 field() { W | awk -F'\t' -v id="$1" -v f="$2" '$1==id { for (i=1;i<=NF;i++) if (index($i, f"=")==1) print substr($i, length(f)+2) }'; }
 geom() { field "$1" geom; }               # x,y,WxH of the frame
@@ -36,7 +38,7 @@ logmark() { wc -l < "$LOG"; }
 logsince() { tail -n +"$(( $1 + 1 ))" "$LOG"; }
 
 # stand-ins for the programs the keys file starts; they record their calls
-SHIMS=/tmp/fbwl-shims; rm -rf $SHIMS; mkdir -p $SHIMS/bin
+SHIMS=$FBWL_RUN/fbwl-shims; rm -rf $SHIMS; mkdir -p $SHIMS/bin
 for p in x-terminal-emulator fbrun amixer; do
     printf '#!/bin/sh\necho "%s $*" >> %s/calls\n' "$p" "$SHIMS" > $SHIMS/bin/$p
     chmod +x $SHIMS/bin/$p
@@ -270,8 +272,7 @@ open_foot victim2
 n=$(count); I key Mod1+F4
 check "Mod1 F4       Close" "$(wait_for $(( n - 1 )) count)" $(( n - 1 ))
 
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
 I key Control+Mod1+Delete
-check "Control Mod1 Delete Exit" "$(wait_for exited running)" exited
+check "Control Mod1 Delete Exit" "$(wait_for ended $H running)" ended
 grep -E "Assertion|Aborted|AddressSanitizer|runtime error" "$LOG" | head -3
 exit $fail

@@ -3,8 +3,10 @@
 # pointer events at the bottom edge go to the window (e.g. edge panning in
 # games), not to the hidden toolbar.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 focused() { $H remote _windows | awk -F'\t' '/focused=1/ {print $1}'; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -37,7 +39,7 @@ check "after leaving fullscreen the toolbar works again" "$([ "$(focused)" != "$
 
 # X11: a window that asks for fullscreen before it maps (SDL games) maps
 # fullscreen, above the dock, with no decorations
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 if [ -n "$X" ]; then
     DISPLAY=$X ./${BUILD:-build}/tests/x11-icon 30 x11full fullscreen >/dev/null & XP=$!
     wait_for 1 titled x11full >/dev/null

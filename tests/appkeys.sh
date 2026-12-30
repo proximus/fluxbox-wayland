@@ -6,13 +6,15 @@
 # Print runs Screenshot (here a fake flameshot). With programs of its own
 # (XDG directories of the test).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-LOG=/tmp/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-CFG=/tmp/fbwl-appkeystest
+CFG=$FBWL_RUN/fbwl-appkeystest
 rm -rf $CFG; mkdir -p $CFG/bin $CFG/config $CFG/data/applications $CFG/sys $CFG/ran
 entry() { # id, name, extra lines
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec=touch %s/ran/%s\n%s\n' "$2" $CFG "$1" "$3" \

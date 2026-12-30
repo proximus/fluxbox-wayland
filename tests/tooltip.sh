@@ -4,9 +4,11 @@
 # for a title that fits, gone when the pointer leaves, on a click (until the
 # pointer is on something else) and when the title changes; never with -1.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 tip() { $H remote _tooltip | tr '\t' '\n' | sed -n "s/^$1=//p"; }
@@ -33,12 +35,12 @@ configuring() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ok=0; v=""; fo
 shown_text() { echo "$(tip shown) $(tip text)"; }
 shown_pending() { echo "$(tip shown)$(tip pending)"; }
 LONG="a window title that is much too long for its iconbar button and its titlebar, so that it is cut off"
-CFG=/tmp/fbwl-tooltiptest
+CFG=$FBWL_RUN/fbwl-tooltiptest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.tooltipDelay: 300\nsession.screen0.toolbar.tools: iconbar, clock\nsession.screen0.iconbar.mode: {static groups} (workspace)\nsession.screen0.iconbar.alignment: Left\nsession.screen0.iconbar.iconWidth: 150\n' $CFG $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 CSD_TITLE=short WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & A=$!
 wait_for short focused >/dev/null; $H remote "MoveTo 20 20" >/dev/null
 CSD_TITLE="$LONG" CSD_TITLE2=tiny WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & L=$!
@@ -88,6 +90,6 @@ check "tooltipDelay 0: at once" "$(wait_for 1 tip shown)" 1
 
 kill $A $L 2>/dev/null
 stopped
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tooltip tests passed"
 exit $fail

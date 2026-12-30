@@ -4,10 +4,12 @@
 # on its workspace, also when it names it only after it is shown; with
 # xdg-dialog-v1 it is modal: a click on the parent focuses the dialog.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-D() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY exec ./$B/tests/dialog-client "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+D() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY exec ./$B/tests/dialog-client "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 # a field of the window with that title
@@ -20,12 +22,12 @@ focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i+
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
 titled() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) c++ } END { print c+0 }'; }
-handle() { sed -n 's/^handle //p' /tmp/fbwl-dlg-parent.out; }
+handle() { sed -n 's/^handle //p' $FBWL_RUN/fbwl-dlg-parent.out; }
 has_handle() { [ -n "$(handle)" ]; }
 # a parent: shown (it has the focus), exported, its handle
 parent() {
-    : > /tmp/fbwl-dlg-parent.out
-    D $1 120 ${2:-parent} > /tmp/fbwl-dlg-parent.out & P=$!
+    : > $FBWL_RUN/fbwl-dlg-parent.out
+    D $1 120 ${2:-parent} > $FBWL_RUN/fbwl-dlg-parent.out & P=$!
     wait_until has_handle
     HANDLE=$(handle)
     wait_for ${2:-parent} focused >/dev/null
@@ -36,7 +38,7 @@ gone() { wait_for 0 titled "$1" >/dev/null; }
 # gap: longer than session.doubleClickInterval (250 ms) after a click of
 # the same button, so the next press is not taken for a double click
 gap() { sleep 0.3; }
-CFG=/tmp/fbwl-xdgdialogtest
+CFG=$FBWL_RUN/fbwl-xdgdialogtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.workspaces: 2\nsession.screen0.focusModel: ClickToFocus\n' $CFG $CFG > $CFG/init
@@ -87,6 +89,6 @@ check "xdg-foreign v1: over its parent" "$(near "$(centre dialog5)" "$(centre pa
 kill $D5 $P 2>/dev/null; wait $D5 $P 2>/dev/null
 
 stopped
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all xdg dialog tests passed"
 exit $fail

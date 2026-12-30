@@ -4,8 +4,10 @@
 # window keeps its focus state); with ClickToTabFocus (the default) hovering
 # a tab changes nothing.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 W() { $H remote _windows; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -16,7 +18,7 @@ idof() { W | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) print 
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
 # input is done when fbwl-input returns: a tab switched then
-CFG=/tmp/fbwl-tabfocustest
+CFG=$FBWL_RUN/fbwl-tabfocustest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.tabFocusModel: SloppyTabFocus\nsession.screen0.focusModel: ClickFocus\n' $CFG > $CFG/init
@@ -58,6 +60,6 @@ I click 1; drawn
 check "a click does" "$(field "$id" title)" "$left"
 
 stopped
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab focus tests passed"
 exit $fail

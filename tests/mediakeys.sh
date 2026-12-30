@@ -4,17 +4,19 @@
 # MediaPrevious, MediaStop for a media player over MPRIS: the one playing,
 # else the one that played last. On a private session bus.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 if [ -z "$FBWL_PRIVATE_BUS" ]; then
     command -v dbus-run-session >/dev/null || { echo "skip dbus-run-session missing"; exit 0; }
     exec env FBWL_PRIVATE_BUS=1 dbus-run-session -- sh "$0" "$@"
 fi
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-LOG=/tmp/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-CFG=/tmp/fbwl-mediakeystest
+CFG=$FBWL_RUN/fbwl-mediakeystest
 rm -rf $CFG; mkdir -p $CFG
 said() { tail -n 1 $CFG/calls 2>/dev/null; }
 . tests/lib/wait.sh

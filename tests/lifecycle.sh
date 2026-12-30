@@ -1,8 +1,10 @@
 #!/bin/sh
 # lifecycle.sh - reconfigure, restyle, restart and exit with windows open.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
 tb_visible() { $H remote _toolbar | cut -f1; }
@@ -31,7 +33,7 @@ $H remote "NoSuchCommand"
 # signals: USR1/USR2 reconfigure, HUP restarts in place (the windows stay).
 # They must not kill the compositor, whichever thread the kernel delivers
 # them to.
-P=$(pgrep -f "/fluxbox-wayland -d" | head -1)
+P=$($H pid)
 NWIN=$(windows)
 for sig in USR1 USR2 HUP; do
     reloaded kill -$sig "$P"
@@ -64,17 +66,11 @@ fi
 $H run "foot -T three"; wait_for three focused_title >/dev/null
 I key Mod1+F4
 wait_for "$NWIN" windows
-# exited: no process left that is not a zombie (a zombie, not reaped yet by
-# PID 1 of a CI container, has exited)
-alive() {
-    running=0
-    for p in $(pgrep -f "/fluxbox-wayland -d"); do
-        [ "$(ps -o stat= -p $p 2>/dev/null | cut -c1)" = Z ] || running=1
-    done
-    echo $running
-}
+# exited: its process is gone or a zombie (not reaped yet by PID 1 of a CI
+# container: it has exited)
+alive() { [ "$($H running)" = running ] && echo 1 || echo 0; }
 I key Control+Mod1+Delete
 [ "$(wait_for 0 alive)" = 1 ] && echo "STILL RUNNING after Exit" || echo "exited cleanly"
-grep -E "Assertion|Aborted|Segmentation" /tmp/fbwl-headless.log && echo "SHUTDOWN CRASHED"
-grep -cE "AddressSanitizer|runtime error|LeakSanitizer" /tmp/fbwl-headless.log
-grep -E -A12 "AddressSanitizer|runtime error" /tmp/fbwl-headless.log | head -40
+grep -E "Assertion|Aborted|Segmentation" $FBWL_RUN/fbwl-headless.log && echo "SHUTDOWN CRASHED"
+grep -cE "AddressSanitizer|runtime error|LeakSanitizer" $FBWL_RUN/fbwl-headless.log
+grep -E -A12 "AddressSanitizer|runtime error" $FBWL_RUN/fbwl-headless.log | head -40

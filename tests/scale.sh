@@ -5,11 +5,13 @@
 # real resolution, X11 windows get their size in real pixels, the pointer is
 # converted, and Xft.dpi is 96 x scale. Needs a working XWayland.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 # pointer positions in layout coordinates (the outputs are scaled)
-I() { . /tmp/fbwl-headless.env; FBWL_INPUT_EXTENT=$($H remote _outputs | awk '{print $2}' | cut -d, -f3) \
+I() { . $FBWL_RUN/fbwl-headless.env; FBWL_INPUT_EXTENT=$($H remote _outputs | awk '{print $2}' | cut -d, -f3) \
       WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -25,13 +27,13 @@ animate_windows() { $H remote _windows | grep -c 'app=animate'; }
 xg() { xwininfo -name animate | awk '/Width:/ {w=$2} /Height:/ {h=$2} END {print w "x" h}'; }
 xpointer() { ./$B/tests/x11-pointer | awk '{print $4}'; }
 xdpi() { xrdb -query 2>/dev/null | sed -n 's/^Xft.dpi:[[:space:]]*//p'; }
-CFG=/tmp/fbwl-scaletest
+CFG=$FBWL_RUN/fbwl-scaletest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 printf '! test\nsession.screen0.scale:\t2\n' > $CFG/init-wayland
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
 export WAYLAND_DISPLAY DISPLAY
 check "the output has scale 2" "$($H remote _outputs | grep -o 'scale=[0-9.]*')" scale=2

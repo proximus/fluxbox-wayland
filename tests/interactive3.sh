@@ -1,8 +1,10 @@
 #!/bin/sh
 # interactive3.sh - detach tab, window menu, close, iconbar minimize/restore.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 W() { echo "--- $1"; $H remote _windows | awk -F'\t' '{print $1, $3, $4, $5, $8, $10, $14}'; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
@@ -30,7 +32,7 @@ G=$($H remote _windows | awk -F'\t' '/focused=1/{print $10}' | sed 's/geom=//')
 X=$(echo $G | cut -d, -f1); Y=$(echo $G | cut -d, -f2)
 gap; I move $((X+200)) $((Y+10)) click 3; wait_for open $H remote _menu >/dev/null
 $H remote _menu
-$H shot /tmp/fbwl-wm.png
+$H shot $FBWL_RUN/fbwl-wm.png
 I key Down key Down key Down key Return; drawn
 W "window menu -> Maximize"
 
@@ -43,5 +45,5 @@ W "clicked it again"
 # the program closes its window when it is asked to
 I key Mod1+F4; wait_for 1 windows >/dev/null
 W "Mod1+F4 closes the focused window"
-grep -E "ERROR" /tmp/fbwl-headless.log | head -5
-pgrep -f "fluxbox-wayland -d" >/dev/null && echo "compositor still running"
+grep -E "ERROR" $FBWL_RUN/fbwl-headless.log | head -5
+[ "$($H running)" = running ] && echo "compositor still running"

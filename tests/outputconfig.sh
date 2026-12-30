@@ -5,6 +5,8 @@
 # monitor is plugged in; what wlr-randr changes is saved there (the rest of
 # the file kept) and stays on Reconfigure.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -15,7 +17,7 @@ setting() { sed -n "s/^session.screen0.output.$1.$2:[[:space:]]*//p" $CFG/init-w
 . tests/lib/fbwl.sh
 # the monitors there (each is set up when it comes)
 outputs() { $H remote _outputs | grep -c '^HEADLESS-'; }
-CFG=/tmp/fbwl-outputconfigtest
+CFG=$FBWL_RUN/fbwl-outputconfigtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
@@ -46,7 +48,7 @@ check "the file: the comment kept" "$(head -1 $CFG/init-wayland)" "! my outputs"
 
 # wlr-randr: applied and saved in init-wayland, Reconfigure keeps it
 if command -v wlr-randr >/dev/null 2>&1; then
-    . /tmp/fbwl-headless.env
+    . $FBWL_RUN/fbwl-headless.env
     WAYLAND_DISPLAY=$WAYLAND_DISPLAY wlr-randr --output HEADLESS-2 --scale 2 --transform 180 --pos 3000,100 >/dev/null 2>&1
     randr() { echo "$(of HEADLESS-2 scale) $(of HEADLESS-2 transform) $(of HEADLESS-2 geom | cut -d, -f1,2)"; }
     check "wlr-randr: scale 2, transform 180, at 3000,100" "$(wait_for "2 180 3000,100" randr)" "2 180 3000,100"
@@ -90,7 +92,7 @@ printf 'session.screen0.output.Test_Monitor_HEADLESS-2@HEADLESS-2.scale:\t2\n' >
 reconfigure
 check "the monitor on this port: its scale wins" "$(of HEADLESS-2 scale)" 2
 if command -v wlr-randr >/dev/null 2>&1; then
-    . /tmp/fbwl-headless.env
+    . $FBWL_RUN/fbwl-headless.env
     WAYLAND_DISPLAY=$WAYLAND_DISPLAY wlr-randr --output HEADLESS-2 --transform 270 >/dev/null 2>&1
     saved() { sed -n 's/^session.screen0.output.Test_Monitor_HEADLESS-2@HEADLESS-2.transform:[[:space:]]*//p' $CFG/init-wayland; }
     check "wlr-randr: saved under the most specific name with settings (monitor@port)" "$(wait_for 270 saved)" 270

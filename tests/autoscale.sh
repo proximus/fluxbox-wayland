@@ -5,6 +5,8 @@
 # at 3840x2160 that is 140 dpi, scale 1.25. Another resolution gets its own
 # scale with it; a setting wins, and without one again it is automatic.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -13,7 +15,7 @@ scale() { $H remote _outputs | head -1 | grep -o 'scale=[0-9.]*'; }
 . tests/lib/fbwl.sh
 # a monitor is set up (its mode, its scale) when it comes, before the
 # compositor runs; a mode is set when SetOutputMode returns
-CFG=/tmp/fbwl-autoscaletest
+CFG=$FBWL_RUN/fbwl-autoscaletest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 printf 'session.screen0.output.HEADLESS-1.mode:\t3840x2160\n' > $CFG/init-wayland

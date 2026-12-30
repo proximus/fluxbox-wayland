@@ -7,10 +7,12 @@
 # in the apps file, SetFocusProtection: Deny, Refuse, Lock, Gain) and
 # noFocusWhileTypingDelay keep the focus where it is.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
-A() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY exec ./$B/tests/activate-client "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+A() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY exec ./$B/tests/activate-client "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -37,7 +39,7 @@ flashes() {
     for i in 1 2 3 4 5 6 7 8 9 10; do seen="$seen$(wfield "$1" flash)"; sleep 0.1; done
     case "$seen" in *0*1*|*1*0*) echo yes ;; *) echo "no ($seen)" ;; esac
 }
-CFG=/tmp/fbwl-urgencytest
+CFG=$FBWL_RUN/fbwl-urgencytest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 cat > $CFG/apps <<'APPS'
@@ -53,7 +55,7 @@ cat > $CFG/apps <<'APPS'
 APPS
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.appsFile: %s/apps\nsession.screen0.focusModel: ClickToFocus\nsession.screen0.demandsAttentionTimeout: 200\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\nsession.screen0.iconbar.mode: {static} (workspace)\nsession.screen0.tooltipDelay: 100\n' $CFG $CFG $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 # a keyboard for the whole test (programs get the keyboard focus)
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input wait 600000 >/dev/null 2>&1 & KB=$!
 wait_for 1 virtual_keyboards >/dev/null
@@ -140,7 +142,7 @@ check "the focused window's bell: no attention" "$(wfield one urgent)" 0
 reconfigure
 
 # X11: the urgency hint (xterm's bellIsUrgent)
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 if [ -n "$X" ] && DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
     DISPLAY=$X ./$B/tests/x11-icon 60 urgx11 >/dev/null & XP=$!
     wait_for urgx11 focused >/dev/null; $H remote "MoveTo 900 20" >/dev/null
@@ -193,6 +195,6 @@ kill $PT1 $PT2 $P1 $P2 2>/dev/null; wait $PT1 $PT2 $P1 $P2 2>/dev/null
 
 kill $KB 2>/dev/null
 stopped
-check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all urgency tests passed"
 exit $fail

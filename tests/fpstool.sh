@@ -5,6 +5,8 @@
 # headless monitor's rate; with adaptive sync following what is drawn
 # (true) an idle desktop shows about nothing.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -14,7 +16,7 @@ num() { fps | grep -o '^[0-9]*'; }
 . tests/lib/fbwl.sh
 # the rate is counted over a second, the tool shows the last one: 3 s each
 # for a settled rate
-CFG=/tmp/fbwl-fpstooltest
+CFG=$FBWL_RUN/fbwl-fpstooltest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.screen0.toolbar.tools: workspacename, iconbar, fps, clock\n' > $CFG/init
 printf '! test\n' > $CFG/init-wayland

@@ -2,8 +2,10 @@
 # buttons.sh - titlebar buttons must work even with "OnTitlebar Mouse1"
 # bindings (the stock and the user's keys file have one).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 # centre of button $2 of window $1
 B() { $H remote "_buttons $1" | awk -F'\t' -v n="$2" '$1==n { split($2,a,/[,x]/); print a[1]+int(a[3]/2), a[2]+int(a[4]/2) }'; }
 field() { $H remote _windows | awk -F'\t' -v id="$1" -v f="$2" '$1==id { for (i=1;i<=NF;i++) if (index($i, f"=")==1) print substr($i, length(f)+2) }'; }

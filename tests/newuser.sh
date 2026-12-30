@@ -7,12 +7,14 @@
 # monitors' scale is automatic without a setting (1 on a headless output,
 # which has no size).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-T=/tmp/fbwl-newuser
+T=$FBWL_RUN/fbwl-newuser
 rm -rf $T; mkdir -p $T/home $T/sys/applications
 export HOME=$T/home XDG_DATA_HOME=$T/home/.local/share XDG_DATA_DIRS=$T/sys XDG_CURRENT_DESKTOP=fluxbox LANG=C
 # the programs of the entries (an entry whose program is missing is not shown)
@@ -45,7 +47,7 @@ NORC=1 $H start >/dev/null 2>&1 || true
 check "~/.fluxbox has init, keys and menu" "$(ls $HOME/.fluxbox | tr '\n' ' ')" "init keys menu "
 check "the menu file: with Applications" "$(grep -c '^ *\[applications\] (Applications)' $HOME/.fluxbox/menu)" 1
 check "the keys file: fluxbox' bindings" "$(grep -c '^Mod1 Tab :NextWindow' $HOME/.fluxbox/keys)" 1
-check "the compositor reads them" "$(grep -c 'keys file .* not found' /tmp/fbwl-headless.log)" 0
+check "the compositor reads them" "$(grep -c 'keys file .* not found' $FBWL_RUN/fbwl-headless.log)" 0
 tree=$($H remote _menutree)
 check "the root menu: Terminal first, Applications" "$(echo "$tree" | head -3 | tr '\n' '|')" "Terminal|Run...|Applications/|"
 apps=$(echo "$tree" | sed -n '/^Applications\//,/^[^ ]/p' | sed '$d')

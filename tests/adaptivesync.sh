@@ -10,9 +10,11 @@
 # is tested at the desk); FBWL_TEST_OUTPUT_VRR=1 lets it count as on, to
 # test the steady frames.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
-LOG=/tmp/fbwl-headless.log
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -25,7 +27,7 @@ setting() { sed -n "s/^session.screen0.output.HEADLESS-1.adaptiveSync:[[:space:]
 fps() { a=$(of frames); sleep 1; b=$(of frames); echo $((b - a)); }
 # quiet: no frame within 100 ms (what the step before drew is done)
 quiet() { a=$(of frames); sleep 0.1; [ "$(of frames)" = "$a" ] && echo quiet || echo busy; }
-CFG=/tmp/fbwl-adaptivesynctest
+CFG=$FBWL_RUN/fbwl-adaptivesynctest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init

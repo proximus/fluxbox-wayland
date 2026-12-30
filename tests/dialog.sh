@@ -6,19 +6,21 @@
 # SetWorkspaceNameDialog and SetResourceValueDialog change and save; Escape
 # and a click outside close a dialog without doing anything.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 # a virtual keyboard with dead keys at levels it can reach (us intl:
 # ` and ~ on the grave key, ' the acute)
-Iintl() { . /tmp/fbwl-headless.env; XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+Iintl() { . $FBWL_RUN/fbwl-headless.env; XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=intl WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
 dlg() { $H remote _dialog | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 state() { $H remote _dialog | cut -f1; }
-CFG=/tmp/fbwl-dialogtest
+CFG=$FBWL_RUN/fbwl-dialogtest
 rm -rf $CFG; mkdir -p $CFG/bin
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
@@ -29,7 +31,7 @@ chmod +x $CFG/bin/fbwltestprog
 tb_visible() { $H remote _toolbar | cut -f1; }
 PATH=$CFG/bin:$PATH FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 wait_for visible=1 tb_visible >/dev/null
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 # the dialog's keys are handled when fbwl-input returns; what a program
 # started from it, a client or a reload does is waited for
 state_title() { echo "$(state) $(dlg title)"; }
@@ -137,6 +139,6 @@ check "SetResourceValueDialog applies it" "$(wait_for visible=0 tb_visible)" "vi
 check "and saves it in init" "$(wait_for 1 saved_visible)" 1
 
 stopped
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all dialog tests passed"
 exit $fail

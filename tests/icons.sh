@@ -6,6 +6,8 @@
 # iconbar.usePixmap and tabs.usePixmap switch them off; a MenuIcon button
 # shows the menu symbol.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
@@ -22,9 +24,9 @@ tabbed() { $H remote _windows | grep -c -E "tabs=[2-9]"; }
 # pixels of a colour (red, yellow, blue, magenta) in the screenshot:
 # "<inside the frame of window $2> <outside it> [<inside the rect $4>]"
 count() {
-    . /tmp/fbwl-headless.env
-    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-icons.ppm
-    python3 - /tmp/fbwl-icons.ppm "$1" "$2" "$3" <<'PY'
+    . $FBWL_RUN/fbwl-headless.env
+    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-icons.ppm
+    python3 - $FBWL_RUN/fbwl-icons.ppm "$1" "$2" "$3" <<'PY'
 import re, sys
 f, colour, geom, rect = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 data = open(f, 'rb').read(); parts = data.split(maxsplit=4)
@@ -55,7 +57,7 @@ PY
 }
 some() { [ "$1" -gt 20 ] && echo yes || echo no; } # an icon, not a stray pixel
 
-CFG=/tmp/fbwl-iconstest
+CFG=$FBWL_RUN/fbwl-iconstest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
@@ -64,8 +66,8 @@ printf 'session.screen0.titlebar.left: Stick\nsession.screen0.toolbar.visible: t
 # the test application's desktop entry and icon (magenta) after the system's
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$PWD/tests/data/share"
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+. $FBWL_RUN/fbwl-headless.env
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 
 x11=yes
 if ! DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
@@ -75,14 +77,14 @@ fi
 
 if [ $x11 = yes ]; then
 # --- X11: _NET_WM_ICON, red 16x16 and 32x32
-DISPLAY=$X ./$B/tests/x11-icon 30 fbwl-x11icon > /tmp/fbwl-x11icon.id & XP=$!
+DISPLAY=$X ./$B/tests/x11-icon 30 fbwl-x11icon > $FBWL_RUN/fbwl-x11icon.id & XP=$!
 check "X11: the icon from _NET_WM_ICON" "$(wait_for "pixmap:16x16,32x32" icon fbwl-x11icon)" "pixmap:16x16,32x32"
 L=$(win fbwl-x11icon)
 set -- $(count red "$(echo "$L" | field geom)")
 check "X11: the icon in the tab" "$(some $1)" yes
 check "X11: the icon in the iconbar" "$(some $2)" yes
 # the application changes it: 4x4 yellow (xprop sets up to 64 values)
-WID=$(cat /tmp/fbwl-x11icon.id)
+WID=$(cat $FBWL_RUN/fbwl-x11icon.id)
 V=4,4; i=0; while [ $i -lt 16 ]; do V="$V,0xffffff00"; i=$((i + 1)); done
 DISPLAY=$X xprop -id "$WID" -f _NET_WM_ICON 32c -set _NET_WM_ICON "$V"
 check "X11: a changed _NET_WM_ICON" "$(wait_for "pixmap:4x4" icon fbwl-x11icon)" "pixmap:4x4"

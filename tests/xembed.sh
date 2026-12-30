@@ -11,25 +11,27 @@ if [ -z "${FBWL_PRIVATE_BUS:-}" ]; then
     exec env FBWL_PRIVATE_BUS=1 dbus-run-session -- sh "$0" "$@"
 fi
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 # a pixel of the screen, "RRGGBB" (grim's ppm: the last three bytes)
-pixel() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm -g "$1,$2 1x1" - 2>/dev/null | tail -c 3 | od -An -tx1 | tr -d ' \n'; }
+pixel() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm -g "$1,$2 1x1" - 2>/dev/null | tail -c 3 | od -An -tx1 | tr -d ' \n'; }
 item() { $H remote _trayicons | awk -F'\t' -v id="$1" '$3==id { print $2 }'; }
 . tests/lib/wait.sh
-logged() { grep -c "$1" /tmp/fbwl-headless.log; }
+logged() { grep -c "$1" $FBWL_RUN/fbwl-headless.log; }
 has_item() { [ -n "$(item "$1")" ]; }
 # what the program got (it logs each button)
 got() { grep -c "^$1\$" $CFG/icon.log; }
-CFG=/tmp/fbwl-xembedtest
+CFG=$FBWL_RUN/fbwl-xembedtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.toolbar.tools: iconbar, systemtray, clock\n' $CFG > $CFG/init
 TRAY=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 if [ -z "$X" ] || ! DISPLAY=$X timeout 10 xwininfo -root >/dev/null 2>&1; then
     echo "skip XWayland not usable here"; $H stop >/dev/null 2>&1; exit 0
 fi
@@ -57,7 +59,7 @@ $H stop >/dev/null 2>&1
 
 # another program has the X11 tray: fluxbox-wayland-xembed leaves it
 FBWL_XEMBED=0 TRAY=1 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 : > $CFG/owner.log
 DISPLAY=$X ./$B/tests/x11-trayicon 10 owner > $CFG/owner.log 2>&1 & O=$!
 # it says owner when the X server has made it the owner

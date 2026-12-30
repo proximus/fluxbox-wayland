@@ -6,9 +6,11 @@
 # when the window closes. The apps file is changed line by line: comments,
 # groups and other entries stay. [Tab] {no}, [FocusNewWindow] {no}.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
@@ -29,7 +31,7 @@ started() {
     if [ "${2:-}" = nofocus ]; then wait_for 1 titled "$1" >/dev/null; else wait_for "$1" focused >/dev/null; fi
     wait_for 0 wfield "$1" configuring >/dev/null
 }
-CFG=/tmp/fbwl-remembertest
+CFG=$FBWL_RUN/fbwl-remembertest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf '[begin]\n  [shade]\n  [extramenus]\n  [close]\n[end]\n' > $CFG/windowmenu
@@ -54,7 +56,7 @@ APPS
 cp $CFG/apps $CFG/apps.orig
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.appsFile: %s/apps\nsession.screen0.windowMenu: %s/windowmenu\nsession.screen0.focusModel: ClickFocus\n' $CFG $CFG $CFG $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 client() { WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_APPID=$1 CSD_TITLE=$2 ./$B/tests/csd-client 120 0 & }
 
 client keeper keeper; K=$!; started keeper

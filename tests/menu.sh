@@ -4,6 +4,8 @@
 # menu they are in, a directory that does not exist adds nothing (Ubuntu's
 # stock menu has [stylesdir] (~/.fluxbox/styles) which usually is missing).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -11,7 +13,7 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2',
 . tests/lib/fbwl.sh
 menu() { $H remote _menu; }
 
-CFG=/tmp/fbwl-menutest
+CFG=$FBWL_RUN/fbwl-menutest
 rm -rf $CFG; mkdir -p $CFG/styles/Alpha $CFG/styles2 $CFG/wp/a $CFG/wp2
 printf 'x\n' > $CFG/styles/Beta
 printf 'x\n' > $CFG/styles/Alpha/theme.cfg
@@ -270,11 +272,11 @@ Screen/
 Exit'
 check "styles and wallpapers are listed in place, missing dirs add nothing" "$T" "$want"
 [ "$T" = "$want" ] || printf '%s\n' "$T"
-check "no menu errors" "$(grep -c '\] menu:' /tmp/fbwl-headless.log)" 0
+check "no menu errors" "$(grep -c '\] menu:' $FBWL_RUN/fbwl-headless.log)" 0
 
 # a Configuration toggle is saved to the init file (and survives the
 # reconfigure that applies it), like in fluxbox
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 # a toggle saves the setting and reconfigures (done when reloaded returns)
 $H remote RootMenu >/dev/null; wait_for open menu >/dev/null
 I key c; I key Right; I key w; I key w; reloaded I key Return

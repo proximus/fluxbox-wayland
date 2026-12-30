@@ -7,18 +7,20 @@
 # and the next key starts a new one; the monitors still go off while locked;
 # a monitor that goes away and comes back while locked shows the lock again.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
 B=${BUILD:-build}
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 lock() { $H remote _lock | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 power() { $H remote _outputs | tr '\t' '\n' | sed -n 's/^power=//p'; }
 # the colour in the middle of the screen
 middle() {
-    . /tmp/fbwl-headless.env
-    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-lock.ppm
-    python3 - /tmp/fbwl-lock.ppm <<'PY'
+    . $FBWL_RUN/fbwl-headless.env
+    WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-lock.ppm
+    python3 - $FBWL_RUN/fbwl-lock.ppm <<'PY'
 import sys
 data = open(sys.argv[1], 'rb').read(); parts = data.split(maxsplit=4)
 W, H = int(parts[1]), int(parts[2]); px = parts[4]
@@ -28,7 +30,7 @@ print('blue' if b > 200 and r < 50 and g < 50 else 'green' if g > 200 and r < 50
       'black' if r + g + b < 30 else 'other')
 PY
 }
-CFG=/tmp/fbwl-locktest
+CFG=$FBWL_RUN/fbwl-locktest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\n' $CFG $CFG > $CFG/init
@@ -39,7 +41,7 @@ wl() {
 # 3 s without input; the monitors never go off (until later)
 wl "lockAfter: 0.05" "screenOff: 0"
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
-. /tmp/fbwl-headless.env
+. $FBWL_RUN/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 120 0 & C1=$!
 sleep 0.5; $H remote "MacroCmd {MoveTo 0 0} {Maximize}" >/dev/null
 I move 300 300; sleep 0.5
@@ -90,7 +92,7 @@ wl "lockAfter: 0" "screenOff: 0"
 $H remote Reconfigure >/dev/null; sleep 0.5
 $H remote _sleep 1 >/dev/null; sleep 0.8
 check "before sleep: locked" "$(lock locked)$(lock starts)" 15
-check "logged" "$(grep -c 'going to sleep, locking the screen first' /tmp/fbwl-headless.log)" 1
+check "logged" "$(grep -c 'going to sleep, locking the screen first' $FBWL_RUN/fbwl-headless.log)" 1
 $H remote _sleep 0 >/dev/null
 pkill -USR1 -x lock-client; sleep 0.5
 printf 'session.lockBeforeSleep: false\n' >> $CFG/init-wayland
@@ -102,7 +104,7 @@ $H remote _sleep 0 >/dev/null
 # logind's Lock signal (loginctl lock-session): the lock screen starts
 $H remote _logindlock >/dev/null; sleep 0.8
 check "loginctl lock-session: locked" "$(lock locked)$(lock starts)" 16
-check "logged" "$(grep -c 'the session is to be locked (loginctl lock-session)' /tmp/fbwl-headless.log)" 1
+check "logged" "$(grep -c 'the session is to be locked (loginctl lock-session)' $FBWL_RUN/fbwl-headless.log)" 1
 pkill -USR1 -x lock-client; sleep 0.5
 
 # the monitor goes away and comes back while locked (as after a suspend):
@@ -136,7 +138,7 @@ check "Configuration > Lock screen" \
 # a clean exit while locked
 $H remote LockScreen >/dev/null; sleep 0.8
 $H stop >/dev/null 2>&1; sleep 0.5
-check "a clean exit while locked" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
+check "a clean exit while locked" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
 pkill -x lock-client 2>/dev/null
 [ $fail -eq 0 ] && echo "all lock tests passed"
 exit $fail
