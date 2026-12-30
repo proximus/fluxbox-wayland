@@ -14,6 +14,10 @@ check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2',
 slitf() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 items() { $H remote _slit | tail -n +2 | tr '\t' ' ' | tr '\n' ';'; }
 usable() { $H remote _outputs | head -1 | tr '\t' '\n' | sed -n 's/^usable=//p'; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+# the size of the slit's first dock app
+item1() { $H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3; }
 CFG=/tmp/fbwl-slittest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
@@ -23,7 +27,7 @@ init() {
     printf 'session.screen0.slit.%s\n' "$@" >> $CFG/init
 }
 start() {
-    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
     . /tmp/fbwl-headless.env
     X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' /tmp/fbwl-headless.log | head -1)
 }
@@ -31,10 +35,10 @@ start() {
 # the slit (or, wrongly, a window); if not and FBWL_TEST_DIAG=1 (the CI sets
 # it), what happened
 waitdock() {
-    for i in $(seq 1 50); do
+    for i in $(seq 1 500); do
         $H remote _slit | tail -n +2 | cut -f1 | grep -qx "$1" && return 0
         $H remote _windows | grep -q "app=$1" && break
-        sleep 0.2
+        sleep 0.02
     done
     echo "   dock app $1 is not in the slit"
     [ "${FBWL_TEST_DIAG:-0}" = 1 ] || return 1
@@ -79,8 +83,8 @@ check "the slitlist file has both" "$(tr '\n' ' ' < $CFG/slitlist)" "fbwl-dock1 
 
 # a dock app that grows: the slit follows
 H1=$(slitf geom | cut -dx -f2)
-kill -USR1 $D1; sleep 0.8
-check "a dock app's new size" "$($H remote _slit | sed -n 2p | cut -f2 | cut -d, -f3)" 64x128
+kill -USR1 $D1
+check "a dock app's new size" "$(wait_for 64x128 item1)" 64x128
 check "the slit grows with it" "$(( $(slitf geom | cut -dx -f2) - H1 ))" 64
 
 # the menu (Configuration > Slit)
@@ -88,34 +92,34 @@ check "Configuration > Slit" "$($H remote _menutree | grep -c '^  Slit/')" 1
 
 # placement, maxOver, autoHide from init
 init "placement: RightBottom" "autoHide: false" "maxOver: true"
-$H remote Reconfigure >/dev/null; sleep 0.8
+reconfigure
 G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
 SW=$(echo "$G" | cut -d, -f3 | cut -dx -f1); SH=$(echo "$G" | cut -dx -f2)
 check "RightBottom: at the right bottom corner" "$((SX + SW)),$((SY + SH))" "$OW,$OH"
 check "maxOver: no reserved edge" "$(usable)" "$FULL"
 init "placement: RightBottom" "autoHide: true" "maxOver: false"
-$H remote Reconfigure >/dev/null; sleep 0.5
-I move 200 200; sleep 0.8
-check "autoHide: hidden" "$(slitf hidden)" 1
+reconfigure
+I move 200 200
+check "autoHide: hidden" "$(wait_for 1 slitf hidden)" 1
 check "only 2 pixels left at the edge" "$(slitf geom | cut -d, -f1)" "$((OW - 2))"
 check "autoHide: no reserved edge" "$(usable)" "$FULL"
-I move $((OW - 1)) $((OH - 10)); sleep 0.5
-check "the pointer at the edge shows it" "$(slitf hidden)" 0
-I move 200 200; sleep 0.8
-check "and away hides it again" "$(slitf hidden)" 1
+I move $((OW - 1)) $((OH - 10))
+check "the pointer at the edge shows it" "$(wait_for 0 slitf hidden)" 0
+I move 200 200
+check "and away hides it again" "$(wait_for 1 slitf hidden)" 1
 # autoRaise: above the dock layer while the pointer is on it (fluxbox)
 init "placement: RightBottom" "autoHide: false" "maxOver: false" "autoRaise: true"
-$H remote Reconfigure >/dev/null; sleep 0.5
+reconfigure
 check "autoRaise: not raised" "$(slitf raised)" 0
 G=$(slitf geom); SX=$(echo "$G" | cut -d, -f1); SY=$(echo "$G" | cut -d, -f2)
-I move $((SX + 4)) $((SY + 4)); sleep 0.3
-check "the pointer on it: raised" "$(slitf raised)" 1
-I move 200 200; sleep 0.3
-check "away: back in its layer" "$(slitf raised)" 0
+I move $((SX + 4)) $((SY + 4))
+check "the pointer on it: raised" "$(wait_for 1 slitf raised)" 1
+I move 200 200
+check "away: back in its layer" "$(wait_for 0 slitf raised)" 0
 
 # the order from the slitlist file at the next start
-kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null; sleep 0.5
-check "the last dock app gone: no slit" "$(slitf visible)" 0
+kill $D1 $D2 2>/dev/null; wait $D1 $D2 2>/dev/null
+check "the last dock app gone: no slit" "$(wait_for 0 slitf visible)" 0
 $H stop >/dev/null 2>&1
 printf 'fbwl-dock2\nfbwl-dock1\n' > $CFG/slitlist
 init "placement: LeftTop" "autoHide: false" "maxOver: false"

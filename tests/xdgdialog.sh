@@ -17,67 +17,76 @@ near() { # two centres within 3 pixels
     echo "$1 $2" | awk '{split($1,a,","); split($2,b,","); dx=a[1]-b[1]; dy=a[2]-b[2]; print (dx*dx <= 9 && dy*dy <= 9) ? "yes" : "no " $1 " " $2}'
 }
 focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
-# a parent: exported, its handle
+. tests/lib/wait.sh
+titled() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) c++ } END { print c+0 }'; }
+handle() { sed -n 's/^handle //p' /tmp/fbwl-dlg-parent.out; }
+has_handle() { [ -n "$(handle)" ]; }
+# a parent: shown (it has the focus), exported, its handle
 parent() {
+    : > /tmp/fbwl-dlg-parent.out
     D $1 120 ${2:-parent} > /tmp/fbwl-dlg-parent.out & P=$!
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        HANDLE=$(sed -n 's/^handle //p' /tmp/fbwl-dlg-parent.out)
-        [ -n "$HANDLE" ] && break
-        sleep 0.1
-    done
+    wait_until has_handle
+    HANDLE=$(handle)
+    wait_for ${2:-parent} focused >/dev/null
 }
+# a dialog: shown (placed then); gone
+shown() { wait_for 1 titled "$1" >/dev/null; }
+gone() { wait_for 0 titled "$1" >/dev/null; }
+# gap: longer than session.doubleClickInterval (250 ms) after a click of
+# the same button, so the next press is not taken for a double click
+gap() { sleep 0.3; }
 CFG=/tmp/fbwl-xdgdialogtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.keyFile: %s/keys\nsession.screen0.workspaces: 2\nsession.screen0.focusModel: ClickToFocus\n' $CFG $CFG > $CFG/init
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 
 parent export
 check "the parent exported" "$([ -n "$HANDLE" ] && echo yes)" yes
-$H remote "MoveTo 100 100" >/dev/null; sleep 0.3
+$H remote "MoveTo 100 100" >/dev/null
 PC=$(centre parent)
 
 # a dialog naming the parent from the start: over it
-D import "$HANDLE" 60 dialog1 & D1=$!; sleep 0.6
+D import "$HANDLE" 60 dialog1 & D1=$!; shown dialog1
 check "a dialog of another program: centred over its parent" "$(near "$(centre dialog1)" "$PC")" yes
 check "on its workspace" "$(wfield dialog1 ws)" "$(wfield parent ws)"
 # not modal: a click on the parent focuses the parent
-I move 115 390 click 1; sleep 0.3
+gap; I move 115 390 click 1
 check "not modal: a click on the parent focuses it" "$(focused)" parent
-kill $D1; wait $D1 2>/dev/null; sleep 0.3
+kill $D1; wait $D1 2>/dev/null; gone dialog1
 
 # modal: a click on the parent focuses the dialog
-D import "$HANDLE" 60 modal dialog2 & D2=$!; sleep 0.6
+D import "$HANDLE" 60 modal dialog2 & D2=$!; shown dialog2
 check "a modal dialog: over its parent" "$(near "$(centre dialog2)" "$PC")" yes
-I move 115 390 click 1; sleep 0.3
+gap; I move 115 390 click 1
 check "modal: a click on the parent focuses the dialog" "$(focused)" dialog2
-kill $D2; wait $D2 2>/dev/null; sleep 0.3
+kill $D2; wait $D2 2>/dev/null; gone dialog2
 check "the dialog gone: the parent has the focus" "$(focused)" parent
 
 # the parent on workspace 2, the dialog opened from workspace 1: on 2
-$H remote "SendToWorkspace 2" >/dev/null; sleep 0.3
+$H remote "SendToWorkspace 2" >/dev/null
 check "the parent on workspace 2" "$(wfield parent ws)" 2
-D import "$HANDLE" 60 dialog3 & D3=$!; sleep 0.6
+D import "$HANDLE" 60 dialog3 & D3=$!; shown dialog3
 check "its dialog goes to workspace 2" "$(wfield dialog3 ws)" 2
-kill $D3; wait $D3 2>/dev/null; sleep 0.3
+kill $D3; wait $D3 2>/dev/null; gone dialog3
 
 # the parent named only after it is shown (0.3 s): moved to it then
-D import "$HANDLE" 60 late dialog4 & D4=$!; sleep 0.15
+D import "$HANDLE" 60 late dialog4 & D4=$!; shown dialog4
 check "late: first on the current workspace" "$(wfield dialog4 ws)" 1
-sleep 0.7
-check "late: then on its parent's workspace" "$(wfield dialog4 ws)" 2
+check "late: then on its parent's workspace" "$(wait_for 2 wfield dialog4 ws)" 2
 check "and over it" "$(near "$(centre dialog4)" "$PC")" yes
-kill $D4 $P; wait $D4 $P 2>/dev/null; sleep 0.3
+kill $D4 $P; wait $D4 $P 2>/dev/null; gone dialog4; gone parent
 
 # xdg-foreign v1 (GTK 3)
-$H remote "Workspace 1" >/dev/null; sleep 0.2
+$H remote "Workspace 1" >/dev/null
 parent export1 parent1
-$H remote "MoveTo 500 200" >/dev/null; sleep 0.3
-D import "$HANDLE" 60 v1 dialog5 & D5=$!; sleep 0.6
+$H remote "MoveTo 500 200" >/dev/null
+D import "$HANDLE" 60 v1 dialog5 & D5=$!; shown dialog5
 check "xdg-foreign v1: over its parent" "$(near "$(centre dialog5)" "$(centre parent1)")" yes
 kill $D5 $P 2>/dev/null; wait $D5 $P 2>/dev/null
 
-$H stop >/dev/null 2>&1; sleep 0.5
+running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
+$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all xdg dialog tests passed"
 exit $fail

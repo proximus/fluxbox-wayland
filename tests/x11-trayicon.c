@@ -46,7 +46,9 @@ int main(int argc, char **argv) {
 
     if (!strcmp(name, "owner")) {
         xcb_set_selection_owner(c, win, tray, XCB_CURRENT_TIME);
-        xcb_flush(c);
+        // a reply: the X server has done the request before it, the
+        // selection is ours when "owner" is printed
+        free(xcb_get_selection_owner_reply(c, xcb_get_selection_owner(c, tray), NULL));
         printf("owner\n");
         fflush(stdout);
         usleep((useconds_t)(seconds * 1e6));
