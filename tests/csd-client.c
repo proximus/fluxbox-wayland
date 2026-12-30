@@ -16,6 +16,7 @@
 // that long after it was asked for (as a slow program, gnome-terminal).
 // CSD_STATES=1: prints its states when they change ("states: max=0 full=0").
 // CSD_CONTENT=game|video|photo|none: what its window shows (content-type-v1).
+// CSD_GLOBALS=1: prints the globals the compositor offers ("global wl_compositor").
 // CSD_SCALE=1: asks for the fractional scale before it is shown (as mpv) and
 // prints the one it has at its first configure ("scale at configure: 1.25";
 // 0: none yet).
@@ -75,6 +76,8 @@ static volatile sig_atomic_t retitle;
 static void on_usr1(int sig) { retitle = 1; }
 
 static void global(void *data, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
+    if (getenv("CSD_GLOBALS"))
+        printf("global %s\n", iface);
     if (!strcmp(iface, wl_compositor_interface.name))
         compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
     else if (!strcmp(iface, wl_shm_interface.name))

@@ -678,6 +678,7 @@ void Server::initProtocols() {
     tearingControl = wlr_tearing_control_manager_v1_create(display, 1);
     contentTypes = wlr_content_type_manager_v1_create(display, 1);
     wlr_scene_set_gamma_control_manager_v1(scene, wlr_gamma_control_manager_v1_create(display));
+    createColorManager();
 
     // Explicit synchronization (linux-drm-syncobj-v1). Needed by the NVIDIA
     // driver to avoid flicker and stutter, also used by Mesa drivers and
@@ -1294,6 +1295,42 @@ bool Server::fullscreenShownOn(const Output *o, bool gameOrVideo) const {
             return true;
     }
     return false;
+}
+
+// color-management-v1: a program says how its pictures are encoded (an HDR
+// video in PQ, a game in BT.2020), the scene converts them for the monitor
+// (an HDR one, #4, shows them as HDR) and tells each program what each
+// monitor prefers (mpv tone maps an HDR video itself for an SDR one). The
+// renderer converts only with input color transforms (Vulkan): with
+// another one programs are not told of it and draw in SDR as before.
+void Server::createColorManager() {
+    if (!renderer->features.input_color_transform) {
+        wlr_log(WLR_INFO, "color management for programs (color-management-v1): needs the Vulkan renderer");
+        return;
+    }
+    size_t ntf = 0, nprim = 0;
+    wp_color_manager_v1_transfer_function *tfs = wlr_color_manager_v1_transfer_function_list_from_renderer(renderer, &ntf);
+    wp_color_manager_v1_primaries *prims = wlr_color_manager_v1_primaries_list_from_renderer(renderer, &nprim);
+    const wp_color_manager_v1_render_intent intents[] = {WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL};
+    wlr_color_manager_v1_options opt{};
+    opt.features.parametric = true;                      // descriptions from parameters
+    opt.features.set_mastering_display_primaries = true; // HDR10 metadata
+    opt.render_intents = intents;
+    opt.render_intents_len = 1;
+    opt.transfer_functions = tfs;
+    opt.transfer_functions_len = ntf;
+    opt.primaries = prims;
+    opt.primaries_len = nprim;
+    colorManager = wlr_color_manager_v1_create(display, 2, &opt);
+    free(tfs);
+    free(prims);
+    if (!colorManager) {
+        wlr_log(WLR_ERROR, "color management for programs (color-management-v1) could not be set up");
+        return;
+    }
+    wlr_scene_set_color_manager_v1(scene, colorManager);
+    wlr_log(WLR_INFO, "color management for programs (color-management-v1): %zu transfer functions, %zu primaries",
+            ntf, nprim);
 }
 
 const char *Server::contentType(const Client *c) const {
