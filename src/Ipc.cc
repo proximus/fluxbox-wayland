@@ -371,6 +371,11 @@ std::string Ipc::handle(const std::string &line) {
         // and speaker are
         return s.volumeSlider ? s.volumeSlider->describe() : std::string("shown=0\n");
     }
+    if (cmd == "_reloads") {
+        // _reloads: how often everything was read again (Reconfigure,
+        // Restart), counted when it is done
+        return std::to_string(s.reloads) + "\n";
+    }
     if (cmd == "_osd") {
         // _osd: the level shown for the volume and brightness keys
         return s.levelOsd ? s.levelOsd->describe() : std::string("shown=0\n");

@@ -1530,6 +1530,7 @@ void Server::reloadEverything(bool restart) {
         toolbar->update();
     if (restart)
         wlr_log(WLR_INFO, "restart: done, %zu windows kept", windows.size());
+    ++reloads;
 }
 
 void Server::reloadStyle() {
