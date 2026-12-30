@@ -25,6 +25,7 @@
 #include "Image.hh"
 #include "OutputModes.hh"
 #include "HeldBuffers.hh"
+#include "Hdr.hh"
 #include "RefreshStats.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
@@ -1455,6 +1456,27 @@ static void testAdaptiveSync() {
     CHECK_EQ(std::string(adaptiveSyncSettingValue(M::Auto)), std::string("auto"));
 }
 
+static void testHdr() {
+    CHECK(parseHdrSetting("") == false); // the default: off
+    CHECK(parseHdrSetting("true") == true);
+    CHECK(parseHdrSetting(" On ") == true);
+    CHECK(parseHdrSetting("1") == true);
+    CHECK(parseHdrSetting("false") == false);
+    CHECK(parseHdrSetting("no") == false);
+    CHECK(!parseHdrSetting("maybe"));
+    using P = HdrPlan;
+    // not wanted: off, nothing to say
+    CHECK(hdrPlan(false, true, true) == (P{false, HdrBlocker::None}));
+    CHECK(hdrPlan(false, false, false) == (P{false, HdrBlocker::None}));
+    // wanted: on when the monitor and the renderer can, else why not
+    CHECK(hdrPlan(true, true, true) == (P{true, HdrBlocker::None}));
+    CHECK(hdrPlan(true, false, true) == (P{false, HdrBlocker::Monitor}));
+    CHECK(hdrPlan(true, true, false) == (P{false, HdrBlocker::Renderer}));
+    CHECK(hdrPlan(true, false, false) == (P{false, HdrBlocker::Monitor})); // the monitor first
+    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Monitor)), std::string("the monitor cannot"));
+    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Renderer)), std::string("it needs the Vulkan renderer"));
+}
+
 static void testMimeDefaults() {
     MimeEnv e;
     e.configHome = "/h/.config";
@@ -1846,6 +1868,7 @@ int main() {
     testMimeDefaults();
     testAdaptiveSync();
     testHeldBuffers();
+    testHdr();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();

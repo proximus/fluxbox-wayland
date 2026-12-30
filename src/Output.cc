@@ -119,13 +119,15 @@ Output::Output(Server &s, wlr_output *o) : server(s), wlr(o) {
     });
     // A commit that disables the output or changes its mode or format makes
     // wlroots destroy the swapchain while it applies it, before the commit
-    // event: let go of our frame first. Held past that, the scene's damage
+    // event: let go of our frame first (also when HDR goes on or off: a
+    // frame drawn for the other color encoding is not shown again). Held past that, the scene's damage
     // ring kept a buffer the swapchain freed, and writing to it crashed
     // when the monitor went away.
     m_precommit.connect(&o->events.precommit, [this](void *data) {
         const wlr_output_state *st = static_cast<wlr_output_event_precommit *>(data)->state;
         if (st->committed &
-            (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_RENDER_FORMAT)) {
+            (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_RENDER_FORMAT |
+             WLR_OUTPUT_STATE_IMAGE_DESCRIPTION)) {
             holdShownBuffer(nullptr);
             // a frame kept for the GPU is for the old buffers: drawn anew
             if (m_waiting) {
@@ -203,6 +205,43 @@ std::vector<ModeInfo> Output::modeInfos(std::vector<wlr_output_mode *> *list) co
 }
 
 ModeInfo Output::currentMode() const { return {wlr->width, wlr->height, wlr->refresh, false}; }
+
+bool Output::hdrMonitorCan() const {
+    return (wlr->supported_transfer_functions & WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) &&
+           (wlr->supported_primaries & WLR_COLOR_NAMED_PRIMARIES_BT2020);
+}
+
+bool Output::hdrRendererCan() const { return wlr->renderer && wlr->renderer->features.output_color_transform; }
+
+bool Output::hdrOn() const {
+    return wlr->image_description && wlr->image_description->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+}
+
+void Output::applyHdr(bool wanted) {
+    HdrPlan p = hdrPlanFor(wanted);
+    if (p.blocker != HdrBlocker::None && p.blocker != m_hdrBlockerSaid)
+        wlr_log(WLR_INFO, "%s: no HDR: %s", wlr->name, hdrBlockerText(p.blocker));
+    m_hdrBlockerSaid = p.blocker;
+    m_hdrWanted = p.on;
+    hdrRefused = false; // the setting changed: tried again
+    if (m_hdrWanted != hdrOn())
+        wlr_output_schedule_frame(wlr);
+}
+
+// what HDR on or off is in a frame's state: 10 bit (PQ in 8 bit bands) with
+// PQ in BT.2020, or 8 bit and no image description (SDR, the default)
+static void setHdrState(wlr_output_state &st, bool on) {
+    if (on) {
+        wlr_output_state_set_render_format(&st, DRM_FORMAT_XRGB2101010);
+        wlr_output_image_description d{};
+        d.primaries = WLR_COLOR_NAMED_PRIMARIES_BT2020;
+        d.transfer_function = WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+        wlr_output_state_set_image_description(&st, &d);
+    } else {
+        wlr_output_state_set_render_format(&st, DRM_FORMAT_XRGB8888);
+        wlr_output_state_set_image_description(&st, nullptr);
+    }
+}
 
 bool Output::applyMode(const ModeInfo &want) {
     std::vector<wlr_output_mode *> list;
@@ -321,16 +360,19 @@ void Output::commitFrame() {
         wlr_log(WLR_INFO, "%s: no adaptive sync (the monitor or the graphics card cannot)", name().c_str());
         adaptiveSyncRefused = true;
     }
-    bool vrr = plan.enabled != has && !adaptiveSyncRefused;
+    // HDR switched on or off: a frame of its own, drawn for it (adaptive
+    // sync in the frame after)
+    bool hdrSwitch = m_hdrWanted != hdrOn() && !hdrRefused && wlr->enabled;
+    bool vrr = !hdrSwitch && plan.enabled != has && !adaptiveSyncRefused;
     bool wantsTearing = server.tearingClient(this) != nullptr;
     if (!wantsTearing)
         tearingRefused = false; // asked for again the next time
     // without adaptive sync the rate is fixed anyway
     bool vrrOn = has || server.testOutputVrr;
     FrameSituation fs;
-    fs.steady = plan.steady && vrrOn && wlr->enabled && !vrr && !wantsTearing;
+    fs.steady = plan.steady && vrrOn && wlr->enabled && !vrr && !hdrSwitch && !wantsTearing;
     fs.haveShown = m_shownBuffer != nullptr;
-    fs.needsFrame = vrr || wlr_scene_output_needs_frame(sceneOutput);
+    fs.needsFrame = vrr || hdrSwitch || wlr_scene_output_needs_frame(sceneOutput);
     fs.waiting = m_waiting != nullptr;
     fs.waitingReady = m_waiting && m_waiting->ready;
     switch (nextFrameStep(fs)) {
@@ -353,7 +395,21 @@ void Output::commitFrame() {
     }
     wlr_output_state st;
     wlr_output_state_init(&st);
+    if (hdrSwitch)
+        setHdrState(st, m_hdrWanted); // the scene draws the frame for it
     if (!wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
+        wlr_output_state_finish(&st);
+        return;
+    }
+    if (hdrSwitch) {
+        if (commitState(st, false, false, false)) {
+            wlr_log(WLR_INFO, "%s: HDR %s", name().c_str(), m_hdrWanted ? "on (10 bit, PQ, BT.2020)" : "off");
+        } else {
+            // its frame was drawn for it: the next one without
+            wlr_log(WLR_ERROR, "%s: HDR could not be switched %s", name().c_str(), m_hdrWanted ? "on" : "off");
+            hdrRefused = true;
+            wlr_output_schedule_frame(wlr);
+        }
         wlr_output_state_finish(&st);
         return;
     }

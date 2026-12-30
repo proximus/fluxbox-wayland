@@ -60,7 +60,7 @@ check "no failed commits" "$(grep -c 'adaptive sync could not be switched' $LOG)
 
 # the setting, Reconfigure: applied
 mode_plan() { echo "$(of vrrmode) $(plan)"; }
-said_unknown() { grep -c 'HEADLESS-1: adaptiveSync sometimes: false, true or fullscreen' $LOG; }
+said_unknown() { grep -c 'HEADLESS-1: adaptiveSync sometimes: false, true, fullscreen or auto' $LOG; }
 printf '! test\nsession.screen0.output.HEADLESS-1.adaptiveSync:\ttrue\n' > $CFG/init-wayland
 reconfigure
 check "true: on, following what is drawn" "$(wait_for "true 1 0" mode_plan)" "true 1 0"

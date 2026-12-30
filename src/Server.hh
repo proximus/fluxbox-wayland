@@ -326,6 +326,10 @@ public:
     // values count as the default), whether a visible fullscreen window is
     // on it, and so what it should do now
     AdaptiveSyncMode adaptiveSyncMode(const std::string &port) const;
+    // HDR (Hdr.hh): its setting (session.screen0.output.<name>.hdr), and
+    // the menu's: written to init-wayland, applied at once
+    bool hdrWanted(const std::string &port) const;
+    void setHdrSetting(const std::string &port, bool on);
     // a fullscreen window shown on o (gameOrVideo: only one that shows that)
     bool fullscreenShownOn(const Output *o, bool gameOrVideo = false) const;
     AdaptiveSyncPlan adaptiveSyncPlan(const Output *o) const;

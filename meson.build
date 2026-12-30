@@ -100,6 +100,7 @@ srcs = files(
 # unit tests can link against it without a running compositor.
 core_srcs = files(
   'src/Spawn.cc',
+  'src/Hdr.cc',
   'src/ResourceDB.cc',
   'src/Color.cc',
   'src/Texture.cc',

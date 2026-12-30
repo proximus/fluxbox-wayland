@@ -313,6 +313,21 @@ std::unique_ptr<Menu> adaptiveSyncMenu(Server &s, const std::string &output) {
     return m;
 }
 
+// Wayland only: a monitor's HDR, saved in init-wayland as
+// session.screen0.output.<name>.hdr; applied at once. A monitor or renderer
+// that cannot: said instead.
+static void addHdrItem(Server &s, Menu &menu, const std::string &output) {
+    Output *o = s.outputByName(output);
+    HdrPlan p = o ? o->hdrPlanFor(true) : HdrPlan{false, HdrBlocker::Monitor};
+    if (!p.on) {
+        menu.addNop(std::string("HDR: ") + hdrBlockerText(p.blocker));
+        return;
+    }
+    auto &it = menu.addAction("HDR", [output](Server &s, CmdContext &) { s.setHdrSetting(output, !s.hdrWanted(output)); });
+    it.selected = [&s, output] { return s.hdrWanted(output); };
+    it.closeOnActivate = false;
+}
+
 // Wayland only: the renderer, saved in init-wayland as session.renderer.
 // It cannot be changed in a running session: it applies at the next login
 // (or Restart, which closes the windows).
@@ -507,6 +522,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             menu.addSubmenu("Refresh rate", refreshMenu(s, name));
             menu.addSubmenu("Scale", scaleMenu(s, "Scale", name));
             menu.addSubmenu("Adaptive sync", adaptiveSyncMenu(s, name));
+            addHdrItem(s, menu, name);
         } else {
             // a submenu each, its scale too
             for (Output *o : s.outputs) {
@@ -515,6 +531,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
                 sub->addSubmenu("Refresh rate", refreshMenu(s, o->name()));
                 sub->addSubmenu("Scale", scaleMenu(s, "Scale", o->name()));
                 sub->addSubmenu("Adaptive sync", adaptiveSyncMenu(s, o->name()));
+                addHdrItem(s, *sub, o->name());
                 menu.addSubmenu(o->name(), std::move(sub));
             }
         }

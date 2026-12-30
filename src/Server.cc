@@ -26,6 +26,7 @@
 #include "Slit.hh"
 #include "Process.hh"
 #include "Spawn.hh"
+#include "Hdr.hh"
 #include "LevelOsd.hh"
 #include "VolumeSlider.hh"
 #include "Mpris.hh"
@@ -1174,7 +1175,7 @@ std::string Server::outputKeyName(const std::string &port) const {
 
 std::string Server::outputSettingsText(const std::string &name) const {
     std::string t;
-    for (const char *k : {"mode", "position", "transform", "adaptiveSync"})
+    for (const char *k : {"mode", "position", "transform", "adaptiveSync", "hdr"})
         t += std::string(k) + "=" + trim(outputSetting(name, k)) + ";";
     return t;
 }
@@ -1216,8 +1217,15 @@ void Server::applyOutputSettings(Output *o, bool changedOnly) {
     if (changed("adaptiveSync")) {
         std::string v = trim(outputSetting(name, "adaptiveSync"));
         if (!parseAdaptiveSyncMode(v))
-            wlr_log(WLR_ERROR, "%s: adaptiveSync %s: false, true or fullscreen", name.c_str(), v.c_str());
+            wlr_log(WLR_ERROR, "%s: adaptiveSync %s: false, true, fullscreen or auto", name.c_str(), v.c_str());
         o->adaptiveSyncSettingChanged();
+    }
+    // HDR: tested, then committed (the swapchain anew)
+    if (changed("hdr")) {
+        std::string v = trim(outputSetting(name, "hdr"));
+        if (!parseHdrSetting(v))
+            wlr_log(WLR_ERROR, "%s: hdr %s: true or false", name.c_str(), v.c_str());
+        o->applyHdr(hdrWanted(name));
     }
     // the transform: tested
     wlr_output_state st;
@@ -1256,6 +1264,19 @@ void Server::setOutputScaleSetting(const std::string &port, const std::string &v
     if (!config.setWayland(key, value))
         wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
     applyScales();
+}
+
+bool Server::hdrWanted(const std::string &port) const {
+    return parseHdrSetting(outputSetting(port, "hdr")).value_or(false);
+}
+
+void Server::setHdrSetting(const std::string &port, bool on) {
+    std::string key = "session.screen0.output." + outputKeyName(port) + ".hdr";
+    if (!config.setWayland(key, on ? "true" : "false"))
+        wlr_log(WLR_ERROR, "could not write %s", config.waylandPath().c_str());
+    m_appliedOutput[port] = outputSettingsText(port); // applied here: Reconfigure leaves it
+    if (Output *o = outputByName(port))
+        o->applyHdr(on);
 }
 
 AdaptiveSyncMode Server::adaptiveSyncMode(const std::string &port) const {

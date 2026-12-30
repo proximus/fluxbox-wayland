@@ -177,7 +177,10 @@ std::string Ipc::handle(const std::string &line) {
               << "\tvrrsteady=" << (s.adaptiveSyncPlan(out).steady ? 1 : 0) << "\tframes=" << out->frames << "\trepeats=" << out->repeats << "\tdeferred=" << out->deferred
               << "\ttearing=" << (out->lastTearing ? 1 : 0) << "\tpresents=" << out->refresh.presents()
               << "\tlate=" << out->refresh.lateRendered() << "/" << out->refresh.lateRepeats()
-              << "\tmaxgap=" << out->refresh.maxGapNs() / 1000 << "\n";
+              << "\tmaxgap=" << out->refresh.maxGapNs() / 1000 << "\thdr=" << (out->hdrOn() ? 1 : 0)
+              << "\thdrwant=" << (s.hdrWanted(out->name()) ? 1 : 0)
+              << "\thdrcan=" << (out->hdrMonitorCan() ? 1 : 0)
+              << "\thdrrenderer=" << (out->hdrRendererCan() ? 1 : 0) << "\n";
         }
         return o.str();
     }

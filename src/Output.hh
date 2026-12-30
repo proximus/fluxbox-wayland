@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AdaptiveSync.hh"
+#include "Hdr.hh"
 #include "RefreshStats.hh"
 #include "Listener.hh"
 #include "OutputModes.hh"
@@ -59,6 +60,19 @@ public:
     bool tearingRefused = false;
     bool lastTearing = false; // the last frame was a tearing page flip (_outputs)
 
+    // HDR (Hdr.hh): what the monitor and the renderer can, whether it is on
+    // now. applyHdr takes the setting (why it cannot be on is said once in
+    // the log); it is switched in the monitor's next frame (commitFrame):
+    // the render format and the image description in the state the scene
+    // draws, so the frame is drawn for it. When the driver refuses, not
+    // tried again until the setting changes.
+    bool hdrMonitorCan() const;
+    bool hdrRendererCan() const;
+    bool hdrOn() const;
+    HdrPlan hdrPlanFor(bool wanted) const { return hdrPlan(wanted, hdrMonitorCan(), hdrRendererCan()); }
+    void applyHdr(bool wanted);
+    bool hdrRefused = false;
+
 private:
     void commitFrame();
     // Held steady with nothing new to show, the frame on the screen is
@@ -77,6 +91,8 @@ private:
     bool commitState(wlr_output_state &st, bool vrr, bool enabled, bool wantsTearing); // a new frame's state
     wlr_buffer *m_shownBuffer = nullptr;
     int64_t m_frameEventNs = 0; // when the frame event of the frame being committed came
+    HdrBlocker m_hdrBlockerSaid = HdrBlocker::None; // said in the log already
+    bool m_hdrWanted = false; // the plan: on
     mutable uint64_t m_syncModeGeneration = 0;
     mutable AdaptiveSyncMode m_syncMode = AdaptiveSyncMode::Fullscreen;
     Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;
