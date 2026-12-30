@@ -31,6 +31,7 @@
 #include "Audio.hh"
 #include "SyncRelease.hh"
 #include "TextDialog.hh"
+#include "Trace.hh"
 #include "Toolbar.hh"
 #include "Window.hh"
 
@@ -1769,6 +1770,8 @@ void Server::focusWindow(Window *w, bool raise) {
         w->raise();
     if (focused != w) {
         Window *old = focused;
+        FBWL_TRACE(Focus, "focus: \"%s\" (before: %s%s%s)", w->title().c_str(), old ? "\"" : "",
+                   old ? old->title().c_str() : "none", old ? "\"" : "");
         focused = w;
         if (old)
             old->setFocused(false);

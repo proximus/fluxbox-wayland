@@ -11,6 +11,7 @@
 #include "Audio.hh"
 #include "ToolbarSettings.hh"
 #include "StringUtil.hh"
+#include "Trace.hh"
 #include "Window.hh"
 
 #include <algorithm>
@@ -1069,6 +1070,8 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     }
     if (tt == ToolType::Iconbar) {
         Window *w = windowAt(lx, ly);
+        FBWL_TRACE(Focus, "focus: iconbar button %d on %s%s%s", btn, w ? "\"" : "", w ? w->title().c_str() : "none",
+                   w ? "\"" : "");
         if (!w) {
             toolbarMenu();
             return true;

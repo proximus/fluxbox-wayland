@@ -62,7 +62,9 @@ Without root, `scripts/devenv.sh` builds against debs unpacked into
   resizes; `sync` each commit's explicit sync points; `frame` each late
   refresh while adaptive sync holds the desktop steady (its gap, rendered
   or a repeat, and why: the main loop busy, a slow commit or a late page
-  flip; `_outputs` counts them); `all` all of them.
+  flip; `_outputs` counts them); `focus` each window that gets the focus
+  (and which had it), each mouse button and what an iconbar click hit;
+  `all` all of them.
   (`FBWL_TRACE_X11=1`, the older name, is `x11,grab`.)
 * A buffer whose explicit sync release point was never signalled is logged
   as an error (and signalled), naming its surface: such a program (Firefox

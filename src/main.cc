@@ -187,9 +187,7 @@ int main(int argc, char **argv) {
                     traceCategoryNames().c_str());
         setTraceMask(t.mask);
         if (t.mask)
-            wlr_log(WLR_INFO, "trace: %s%s%s%s", traceOn(TraceCategory::X11) ? "x11 " : "",
-                    traceOn(TraceCategory::Xdg) ? "xdg " : "", traceOn(TraceCategory::Grab) ? "grab " : "",
-                    traceOn(TraceCategory::Sync) ? "sync" : "");
+            wlr_log(WLR_INFO, "trace: %s", traceMaskNames(t.mask).c_str());
     }
 
     if (!getenv("XDG_RUNTIME_DIR")) {

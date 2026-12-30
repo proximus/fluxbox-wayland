@@ -1209,6 +1209,7 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     bool pressed = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
     int button = xButton(ev->button);
     double cx = cursor->x, cy = cursor->y;
+    FBWL_TRACE(Focus, "focus: button %d %s at %.0f,%.0f", button, pressed ? "pressed" : "released", cx, cy);
     if (pressed && tooltip)
         tooltip->click();
     unsigned mods = currentModifiers();

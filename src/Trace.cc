@@ -21,6 +21,7 @@ constexpr Category kCategories[] = {
     {"grab", TraceCategory::Grab},
     {"sync", TraceCategory::Sync},
     {"frame", TraceCategory::Frame},
+    {"focus", TraceCategory::Focus},
 };
 
 unsigned allCategories() {
@@ -71,6 +72,14 @@ std::string traceCategoryNames() {
     std::string s;
     for (const Category &c : kCategories)
         s += (s.empty() ? "" : ", ") + std::string(c.name);
+    return s;
+}
+
+std::string traceMaskNames(unsigned mask) {
+    std::string s;
+    for (const Category &c : kCategories)
+        if (mask & static_cast<unsigned>(c.cat))
+            s += (s.empty() ? "" : " ") + std::string(c.name);
     return s;
 }
 

@@ -1646,14 +1646,15 @@ static void testSpecialKeys() {
 static void testTrace() {
     const unsigned x11 = unsigned(TraceCategory::X11), xdg = unsigned(TraceCategory::Xdg),
                    grab = unsigned(TraceCategory::Grab), sync = unsigned(TraceCategory::Sync),
-                   frame = unsigned(TraceCategory::Frame);
+                   frame = unsigned(TraceCategory::Frame), focus = unsigned(TraceCategory::Focus);
     CHECK_EQ(parseTraceSpec("").mask, 0u);
     CHECK_EQ(parseTraceSpec("x11").mask, x11);
     CHECK_EQ(parseTraceSpec("x11,xdg").mask, x11 | xdg);
     CHECK_EQ(parseTraceSpec(" XDG , Sync ").mask, xdg | sync);
     CHECK_EQ(parseTraceSpec("grab sync").mask, grab | sync);
-    CHECK_EQ(parseTraceSpec("all").mask, x11 | xdg | grab | sync | frame);
+    CHECK_EQ(parseTraceSpec("all").mask, x11 | xdg | grab | sync | frame | focus);
     CHECK_EQ(parseTraceSpec("frame").mask, frame);
+    CHECK_EQ(parseTraceSpec("focus").mask, focus);
     TraceSpec bad = parseTraceSpec("xdg,bogus,,");
     CHECK_EQ(bad.mask, xdg);
     CHECK_EQ(bad.unknown.size(), size_t(1));
@@ -1663,7 +1664,11 @@ static void testTrace() {
     CHECK_EQ(traceSpecFromEnv(nullptr, "1").mask, x11 | grab);
     CHECK_EQ(traceSpecFromEnv(nullptr, "0").mask, 0u);
     CHECK_EQ(traceSpecFromEnv("xdg", "1").mask, xdg | x11 | grab);
-    CHECK_EQ(traceCategoryNames(), std::string("x11, xdg, grab, sync, frame"));
+    CHECK_EQ(traceCategoryNames(), std::string("x11, xdg, grab, sync, frame, focus"));
+    // the ones in a mask, for the log line saying what is traced
+    CHECK_EQ(traceMaskNames(x11 | grab), std::string("x11 grab"));
+    CHECK_EQ(traceMaskNames(frame | focus | xdg), std::string("xdg frame focus"));
+    CHECK_EQ(traceMaskNames(0), std::string());
     setTraceMask(xdg);
     CHECK(traceOn(TraceCategory::Xdg));
     CHECK(!traceOn(TraceCategory::X11));

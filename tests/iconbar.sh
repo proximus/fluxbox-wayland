@@ -6,8 +6,10 @@
 # iconbar.alignment RelativeSmart (widths after the titles' lengths). The
 # buttons follow the windows also between two drawings of the toolbar.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 titles() { $H remote _iconbar | cut -f1 | tr '\n' '|'; }
@@ -28,7 +30,7 @@ clickbtn() {
 # SetResourceValue reconfigures: wait until that is done
 setting() { reloaded $H remote "SetResourceValue session.screen0.$1 $2" >/dev/null; }
 mode() { setting iconbar.mode "$1"; }
-CFG=/tmp/fbwl-iconbartest
+CFG=$FBWL_RUN/fbwl-iconbartest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.iconbar.mode: {static groups} (workspace)\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\n' $CFG > $CFG/init
@@ -36,7 +38,8 @@ printf 'session.menuFile: %s/menu\nsession.screen0.iconbar.mode: {static groups}
 # that often, the buttons are what a click and _iconbar find in between
 # (a window that was gone in them: a crash)
 printf 'session.screen0.output.HEADLESS-1.mode: 1280x720@2\n' > $CFG/init-wayland
-FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
+# the focus traced: a test that fails has in its log what the clicks hit
+FBWL_TRACE=focus FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 
 $H run "foot -T aa"; wait_for aa focused_title >/dev/null
 $H run "foot -T bb"; wait_for bb focused_title >/dev/null
@@ -100,6 +103,6 @@ total=$($H remote _iconbar | awk -F'\t' '{ for (i=2;i<=NF;i++) if (index($i,"w="
 check "and the buttons fill the iconbar like with Relative" "$total" "$((w1 + w2))"
 
 stopped
-check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
+check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' $FBWL_RUN/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all iconbar tests passed"
 exit $fail

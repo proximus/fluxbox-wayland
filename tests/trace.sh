@@ -1,11 +1,13 @@
 #!/bin/sh
 # trace.sh - FBWL_TRACE: debugging traces by category. xdg logs what a
-# Wayland window is told (configure), acknowledges and commits; categories
-# not asked for stay quiet; unknown names are reported; FBWL_TRACE_X11=1
+# Wayland window is told (configure), acknowledges and commits, focus the
+# window that gets the focus; categories not asked for stay quiet; unknown names are reported; FBWL_TRACE_X11=1
 # (the older name) traces X11 windows and grabs.
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-LOG=/tmp/fbwl-headless.log
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 has() { grep -c -- "$1" $LOG | awk '{print ($1 > 0) ? "yes" : "no"}'; }
@@ -14,10 +16,11 @@ has() { grep -c -- "$1" $LOG | awk '{print ($1 > 0) ? "yes" : "no"}'; }
 
 # xdg (and a name that is no category); what is logged at the start is
 # there when the compositor runs
-FBWL_TRACE="xdg,bogus" $H start >/dev/null 2>&1
+FBWL_TRACE="xdg,focus,bogus" $H start >/dev/null 2>&1
 check "the categories are logged" "$(has 'trace: xdg')" yes
 check "an unknown category is reported" "$(has "FBWL_TRACE: no category 'bogus'")" yes
 $H run "foot -T traced"; wait_for traced focused_title >/dev/null
+check "focus: the window that gets it" "$(has "focus: \"traced\" (before: none)")" yes
 check "the first commit (before its title)" "$(has "xdg foot#[0-9]* '[^']*': initial commit")" yes
 $H remote "Maximize" >/dev/null; drawn
 CFG=$(grep "xdg foot#[0-9]* 'traced': configure #[0-9]* [0-9]*x[0-9]* maximized" $LOG | tail -1)
