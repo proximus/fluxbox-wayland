@@ -192,8 +192,7 @@ check "a second later: it does" "$(wait_for typing2 focused)" typing2
 kill $PT1 $PT2 $P1 $P2 2>/dev/null; wait $PT1 $PT2 $P1 $P2 2>/dev/null
 
 kill $KB 2>/dev/null
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all urgency tests passed"
 exit $fail

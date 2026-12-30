@@ -6,7 +6,6 @@ I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-buil
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
 tb_visible() { $H remote _toolbar | cut -f1; }
-focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 windows() { $H remote _windows | wc -l; }
 $H start >/dev/null
 wait_for visible=1 tb_visible >/dev/null

@@ -15,6 +15,7 @@ I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 # a field of the window that has that field (title=slow, tabs=3)
 wf() { $H remote _windows | awk -F'\t' -v t="$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}' | head -1; }
 wgeom() { wf "$1" geom; }
@@ -122,8 +123,7 @@ check "dragged out again: told it no longer is" "$(wait_for "states: max=0 full=
 wait_for 0 configuring title=joins >/dev/null
 check "and it has its own size again, not the maximized one" "$(wgeom title=joins | cut -d, -f3)" "$(echo $jg | cut -d, -f3)"
 pkill -f "csd-client 90" 2>/dev/null
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab maximize tests passed"
 exit $fail

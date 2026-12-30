@@ -9,11 +9,9 @@ focused() { $H remote _windows | awk -F'\t' '/focused=1/ {print $1}'; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
-focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
-# every window has drawn at the size it was sent (fullscreen or not: the
-# frame changes then); input is done when fbwl-input returns
-configuring() { $H remote _windows | tr '\t' '\n' | sed -n 's/^configuring=//p' | awk '{ n += $1 } END { print n + 0 }'; }
-drawn() { wait_for 0 configuring >/dev/null; }
+. tests/lib/fbwl.sh
+# input is done when fbwl-input returns; a frame changes (fullscreen or
+# not) when its program has drawn the new size (drawn)
 titled() { $H remote _windows | grep -c "title=$1"; }
 
 $H start >/dev/null

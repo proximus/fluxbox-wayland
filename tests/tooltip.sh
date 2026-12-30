@@ -87,8 +87,7 @@ onbtn short; onbtn "$LONG"
 check "tooltipDelay 0: at once" "$(wait_for 1 tip shown)" 1
 
 kill $A $L 2>/dev/null
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tooltip tests passed"
 exit $fail

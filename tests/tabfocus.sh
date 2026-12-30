@@ -15,11 +15,7 @@ field() { W | awk -F'\t' -v id="$1" -v f="$2" '$1==id { for (i=1;i<=NF;i++) if (
 idof() { W | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) print $1 }'; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
-focused_title() { W | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
-# every tab has drawn at the size it was sent (input is done when fbwl-input
-# returns: a tab switched then)
-configuring() { W | tr '\t' '\n' | sed -n 's/^configuring=//p' | awk '{ n += $1 } END { print n + 0 }'; }
-drawn() { wait_for 0 configuring >/dev/null; }
+# input is done when fbwl-input returns: a tab switched then
 CFG=/tmp/fbwl-tabfocustest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
@@ -61,8 +57,7 @@ check "ClickToTabFocus: hovering does not switch" "$(field "$id" title)" "$right
 I click 1; drawn
 check "a click does" "$(field "$id" title)" "$left"
 
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab focus tests passed"
 exit $fail

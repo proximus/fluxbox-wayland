@@ -28,7 +28,6 @@ clickbtn() {
 # SetResourceValue reconfigures: wait until that is done
 setting() { reloaded $H remote "SetResourceValue session.screen0.$1 $2" >/dev/null; }
 mode() { setting iconbar.mode "$1"; }
-focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 CFG=/tmp/fbwl-iconbartest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
@@ -100,8 +99,7 @@ check "RelativeSmart: the long title gets the wider button" "$([ "${long:-0}" -g
 total=$($H remote _iconbar | awk -F'\t' '{ for (i=2;i<=NF;i++) if (index($i,"w=")==1) s+=substr($i,3) } END {print s}')
 check "and the buttons fill the iconbar like with Relative" "$total" "$((w1 + w2))"
 
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all iconbar tests passed"
 exit $fail

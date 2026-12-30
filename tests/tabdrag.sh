@@ -13,6 +13,7 @@ I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
 drag() { $H remote _tabdrag | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 gx() { wfield "$1" geom | cut -d, -f1; }
@@ -33,7 +34,6 @@ FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 wait_for visible=1 tb_visible >/dev/null
 . /tmp/fbwl-headless.env
 # a new window takes the focus: then MoveTo moves it
-focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 windows() { $H remote _windows | grep -c .; }
 kind_target() { echo "$(drag kind) $(drag target)"; }
 kind_at() { echo "$(drag kind) $(drag outline | cut -d, -f1-2)"; }
@@ -127,8 +127,7 @@ check "alone again: no titlebar" "$(wait_for "$H0" height nodeco)" "$H0"
 check "the tab out of it: decorated as it wants" "$([ "$(height term)" -gt "$H0" ] && echo decorated)" decorated
 
 pkill -f "csd-client 120" 2>/dev/null
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all tab drag tests passed"
 exit $fail

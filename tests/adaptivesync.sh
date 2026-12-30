@@ -31,7 +31,6 @@ printf '[begin] (Test)\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 printf '! test\n' > $CFG/init-wayland
 said_cannot() { grep -c 'HEADLESS-1: no adaptive sync (the monitor or the graphics card cannot)' $LOG; }
-focused_title() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 client_size() { $H remote _windows | tr '\t' '\n' | sed -n 's/^client=//p' | head -1; }
 OUT_SIZE() { $H remote _outputs | head -1 | cut -f2 | cut -d, -f3; }
 menu() { $H remote _menu; }

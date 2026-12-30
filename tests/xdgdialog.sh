@@ -18,6 +18,7 @@ near() { # two centres within 3 pixels
 }
 focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 titled() { $H remote _windows | awk -F'\t' -v t="title=$1" '{ for (i=1;i<=NF;i++) if ($i==t) c++ } END { print c+0 }'; }
 handle() { sed -n 's/^handle //p' /tmp/fbwl-dlg-parent.out; }
 has_handle() { [ -n "$(handle)" ]; }
@@ -85,8 +86,7 @@ D import "$HANDLE" 60 v1 dialog5 & D5=$!; shown dialog5
 check "xdg-foreign v1: over its parent" "$(near "$(centre dialog5)" "$(centre parent1)")" yes
 kill $D5 $P 2>/dev/null; wait $D5 $P 2>/dev/null
 
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all xdg dialog tests passed"
 exit $fail

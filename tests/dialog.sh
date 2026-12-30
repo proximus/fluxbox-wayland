@@ -15,6 +15,7 @@ Iintl() { . /tmp/fbwl-headless.env; XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=in
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 dlg() { $H remote _dialog | tr '\t' '\n' | sed -n "s/^$1=//p"; }
 state() { $H remote _dialog | cut -f1; }
 CFG=/tmp/fbwl-dialogtest
@@ -135,8 +136,7 @@ I type session key period type screen0 key period type toolbar key period type "
 check "SetResourceValueDialog applies it" "$(wait_for visible=0 tb_visible)" "visible=0"
 check "and saves it in init" "$(wait_for 1 saved_visible)" 1
 
-running() { pgrep -f 'build[^ ]*/fluxbox-wayland -d' >/dev/null && echo running || echo exited; }
-$H stop >/dev/null 2>&1; wait_for exited running >/dev/null
+stopped
 check "no crash" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer|runtime error' /tmp/fbwl-headless.log)" 0
 [ $fail -eq 0 ] && echo "all dialog tests passed"
 exit $fail

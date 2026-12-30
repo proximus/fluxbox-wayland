@@ -12,12 +12,9 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 geoms() { $H remote _windows | awk -F'\t' '{print $13, $5, $10}' | sort | tr '\n' ' '; }
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 windows() { $H remote _windows | grep -c .; }
 outputs() { $H remote _outputs | grep -c .; }
-# how many tabs have not answered every size they were sent: 0, every
-# window has drawn at its size (sizes the compositor changed included)
-configuring() { $H remote _windows | tr '\t' '\n' | sed -n 's/^configuring=//p' | awk '{ n += $1 } END { print n + 0 }'; }
-drawn() { wait_for 0 configuring >/dev/null; }
 CFG=/tmp/fbwl-hotplugtest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu

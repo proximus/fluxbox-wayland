@@ -8,11 +8,8 @@ W() { echo "--- $1"; $H remote _windows | cut -f1-9,12; }
 WS() { $H remote _workspace | head -1; }
 
 . tests/lib/wait.sh
+. tests/lib/fbwl.sh
 windows() { $H remote _windows | grep -c .; }
-# how many tabs have not answered every size they were sent (a frame
-# changes when its program has drawn the new size)
-configuring() { $H remote _windows | tr '\t' '\n' | sed -n 's/^configuring=//p' | awk '{ n += $1 } END { print n + 0 }'; }
-drawn() { wait_for 0 configuring >/dev/null; }
 # gap: longer than session.doubleClickInterval (250 ms) after a click of
 # the same button, so the next press is not taken for a double click
 gap() { sleep 0.3; }

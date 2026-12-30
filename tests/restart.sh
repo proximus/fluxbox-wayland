@@ -16,8 +16,6 @@ state() { $H remote _windows | awk -F'\t' '{print $2, $4, $5, $8, $10, $13, $14}
 . tests/lib/fbwl.sh
 nwin() { $H remote _windows | grep -c .; }
 focused() { $H remote _windows | awk -F'\t' '$3=="focused=1" { for (i=1;i<=NF;i++) if (index($i,"title=")==1) print substr($i,7) }'; }
-# how many tabs of all windows have not answered every size they were sent
-configuring() { $H remote _windows | tr '\t' '\n' | sed -n 's/^configuring=//p' | awk '{ n += $1 } END { print n + 0 }'; }
 # a new window: there, it has the focus (it takes it when it is shown)
 shown() { wait_for "$1" nwin >/dev/null; }
 # a restart is done, and the windows have drawn at the sizes they were sent
