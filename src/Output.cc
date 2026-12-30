@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include <xf86drm.h>
 
 namespace fbwl {
 
@@ -228,19 +229,35 @@ void Output::applyHdr(bool wanted) {
         wlr_output_schedule_frame(wlr);
 }
 
-// what HDR on or off is in a frame's state: 10 bit (PQ in 8 bit bands) with
-// PQ in BT.2020, or 8 bit and no image description (SDR, the default)
-static void setHdrState(wlr_output_state &st, bool on) {
+// HDR in a frame's state: a 10 bit format (PQ in 8 bit bands) with PQ in
+// BT.2020; off: the format it had before (SDR) and no image description
+static void setHdrState(wlr_output_state &st, bool on, uint32_t format) {
+    wlr_output_state_set_render_format(&st, format);
     if (on) {
-        wlr_output_state_set_render_format(&st, DRM_FORMAT_XRGB2101010);
         wlr_output_image_description d{};
         d.primaries = WLR_COLOR_NAMED_PRIMARIES_BT2020;
         d.transfer_function = WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
         wlr_output_state_set_image_description(&st, &d);
     } else {
-        wlr_output_state_set_render_format(&st, DRM_FORMAT_XRGB8888);
         wlr_output_state_set_image_description(&st, nullptr);
     }
+}
+
+// The 10 bit format for HDR that the monitor's plane, the renderer and the
+// driver take with the image description: each tried (a swapchain made and
+// the commit tested, as the switch would be); 0: none. Graphics cards
+// differ in which they have (NVIDIA: not always XRGB).
+uint32_t Output::hdrFormat() const {
+    for (uint32_t f : {uint32_t(DRM_FORMAT_XRGB2101010), uint32_t(DRM_FORMAT_XBGR2101010)}) {
+        wlr_output_state st;
+        wlr_output_state_init(&st);
+        setHdrState(st, true, f);
+        bool ok = wlr_output_test_state(wlr, &st);
+        wlr_output_state_finish(&st);
+        if (ok)
+            return f;
+    }
+    return 0;
 }
 
 bool Output::applyMode(const ModeInfo &want) {
@@ -395,15 +412,41 @@ void Output::commitFrame() {
     }
     wlr_output_state st;
     wlr_output_state_init(&st);
-    if (hdrSwitch)
-        setHdrState(st, m_hdrWanted); // the scene draws the frame for it
+    if (hdrSwitch) {
+        // on: a 10 bit format the card takes for it (tested), the SDR one
+        // kept to go back to; none: refused, the frames go on in SDR
+        uint32_t format = m_sdrFormat;
+        if (m_hdrWanted) {
+            format = hdrFormat();
+            if (!format) {
+                wlr_log(WLR_ERROR, "%s: HDR: no 10 bit format for this monitor and graphics card", name().c_str());
+                hdrRefused = true;
+                wlr_output_state_finish(&st);
+                wlr_output_schedule_frame(wlr);
+                return;
+            }
+            m_sdrFormat = wlr->render_format;
+        }
+        setHdrState(st, m_hdrWanted, format); // the scene draws the frame for it
+    }
     if (!wlr_scene_output_build_state(sceneOutput, &st, nullptr)) {
         wlr_output_state_finish(&st);
+        if (hdrSwitch) {
+            // not drawn for it (a swapchain in its format): refused, not
+            // tried at every frame again (the screen would freeze)
+            wlr_log(WLR_ERROR, "%s: HDR could not be switched %s: no frame for it", name().c_str(),
+                    m_hdrWanted ? "on" : "off");
+            hdrRefused = true;
+            wlr_output_schedule_frame(wlr);
+        }
         return;
     }
     if (hdrSwitch) {
         if (commitState(st, false, false, false)) {
-            wlr_log(WLR_INFO, "%s: HDR %s", name().c_str(), m_hdrWanted ? "on (10 bit, PQ, BT.2020)" : "off");
+            char *fmt = drmGetFormatName(wlr->render_format);
+            wlr_log(WLR_INFO, "%s: HDR %s (%s)", name().c_str(), m_hdrWanted ? "on, PQ, BT.2020" : "off",
+                    fmt ? fmt : "?");
+            free(fmt);
         } else {
             // its frame was drawn for it: the next one without
             wlr_log(WLR_ERROR, "%s: HDR could not be switched %s", name().c_str(), m_hdrWanted ? "on" : "off");

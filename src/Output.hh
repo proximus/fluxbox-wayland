@@ -93,6 +93,8 @@ private:
     int64_t m_frameEventNs = 0; // when the frame event of the frame being committed came
     HdrBlocker m_hdrBlockerSaid = HdrBlocker::None; // said in the log already
     bool m_hdrWanted = false; // the plan: on
+    uint32_t m_sdrFormat = DRM_FORMAT_XRGB8888; // the format before HDR went on, for off
+    uint32_t hdrFormat() const;
     mutable uint64_t m_syncModeGeneration = 0;
     mutable AdaptiveSyncMode m_syncMode = AdaptiveSyncMode::Fullscreen;
     Listener m_frame, m_requestState, m_destroy, m_commit, m_precommit, m_present;
