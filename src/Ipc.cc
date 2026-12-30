@@ -141,10 +141,12 @@ std::string Ipc::handle(const std::string &line) {
               << "\ttearing=" << s.tearingHint(c) << "\ttabtitles=";
             for (size_t i = 0; i < w->clients.size(); ++i)
                 o << (i ? "|" : "") << w->clients[i]->displayTitle();
-            // its tabs that have not answered every size they were sent
+            // its tabs that have not answered every size they were sent, the
+            // shown one also until it has drawn it (a hidden one cannot
+            // draw: it gets no frame callbacks)
             int configuring = 0;
             for (Client *t : w->clients)
-                configuring += t->configurePending();
+                configuring += t == c ? t->configureNotDrawn() : t->configurePending();
             o << "\tconfiguring=" << configuring << "\n";
         }
         return o.str();

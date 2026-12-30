@@ -1,14 +1,16 @@
 #!/bin/sh
 # margin.sh - the invisible resize area around windows (resizeMargin).
 cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
-I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
 geom() { $H remote _windows | awk -F'\t' '$1==0 {print $10}' | sed 's/geom=//'; }
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
 . tests/lib/fbwl.sh
-# how many of the window's tabs have not answered every size they were
+# how many of the window's tabs have not drawn every size they were
 # sent: 0, the frame has the size it drew (a resize sends them when the
 # button is released, so fbwl-input's drag has sent them when it returns)
 configuring() { $H remote _windows | awk -F'\t' '$1==0 { for (i=1;i<=NF;i++) if (index($i,"configuring=")==1) print substr($i,13) }'; }
@@ -46,7 +48,7 @@ check "30 px away is still the desktop (root menu)" "$($H remote _menu)" open
 I key Escape; wait_for closed $H remote _menu >/dev/null
 
 # resizeMargin 0 in init-wayland switches it off
-printf 'session.screen0.resizeMargin: 0\n' > /tmp/fbwl-test-config/init-wayland
+printf 'session.screen0.resizeMargin: 0\n' > $FBWL_RUN/fbwl-test-config/init-wayland
 reconfigure
 reset
 I drag $((X - 6)) $((Y + HH / 2)) $((X - 66)) $((Y + HH / 2)); drawn

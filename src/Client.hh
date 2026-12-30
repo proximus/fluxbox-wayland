@@ -87,6 +87,10 @@ public:
     // sizes it was sent (configures) that it has not answered yet: its
     // pictures until then are old ones (Wayland; X11 clients do not choose)
     virtual bool configurePending() const { return false; }
+    // also answered and not drawn yet: the picture at the size it answered
+    // has not come (a program may answer and draw in two steps, foot does);
+    // what a test waits for for a shown tab (_windows configuring=)
+    virtual bool configureNotDrawn() const { return configurePending(); }
     virtual bool isSplash() const { return false; }
     virtual bool isDock() const { return false; }
     // an X11 dock app (starts withdrawn, like gkrellm -w): for the slit

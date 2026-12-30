@@ -222,6 +222,11 @@ public:
         // one scheduled (sent at idle) or sent and not acknowledged yet
         return m_top->base->configure_idle != nullptr || !wl_list_empty(&m_top->base->configure_list);
     }
+    bool configureNotDrawn() const override {
+        // an acknowledged one is current with the commit after it
+        const wlr_xdg_surface *b = m_top->base;
+        return configurePending() || b->pending.configure_serial != b->current.configure_serial;
+    }
     bool isModal() const override {
         wlr_xdg_dialog_v1 *d = wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(m_top);
         return d && d->modal && m_top->parent;
