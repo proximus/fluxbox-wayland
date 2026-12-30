@@ -162,6 +162,7 @@ private:
     wl_event_source *m_hideTimer = nullptr;
     // dimming: a black rectangle over it, its alpha faded
     wlr_scene_rect *m_dimRect = nullptr;
+    wlr_scene_rect *m_inputRect = nullptr; // where it takes the pointer (laid out, not drawn)
     int64_t m_dimAfterMs = 0; // 0: never
     double m_dimLevel = 0.25; // brightness while dimmed
     bool m_pointerInside = false;

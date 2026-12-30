@@ -24,6 +24,13 @@ Toolbar::Toolbar(Server &s) : m_server(s) {
     tag = {NodeTag::Toolbar, this};
     tree = wlr_scene_tree_create(s.treeFor(Layer::Dock));
     tree->node.data = &tag;
+    // where the toolbar takes the pointer: laid out with it (arrange), so
+    // a click finds it also before its picture is drawn (that is at most
+    // once a frame, the first one after the monitor's first frame) and at
+    // its new size before the next picture; invisible (not drawn)
+    const float none[4] = {0, 0, 0, 0};
+    m_inputRect = wlr_scene_rect_create(tree, 1, 1, none);
+    m_inputRect->node.data = &tag;
     m_image = std::make_unique<SceneImage>(tree);
     m_image->node()->data = &tag;
     const float black[4] = {0, 0, 0, 0};
@@ -348,6 +355,7 @@ void Toolbar::arrange() {
             m_strutBottom = total_h;
     }
     setHidden(m_autoHide && m_hidden);
+    wlr_scene_rect_set_size(m_inputRect, total_w, total_h);
     layoutTools();
     render();
 }

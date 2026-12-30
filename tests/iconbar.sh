@@ -42,6 +42,22 @@ printf 'session.screen0.output.HEADLESS-1.mode: 1280x720@2\n' > $CFG/init-waylan
 FBWL_TRACE=focus FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 
 $H run "foot -T aa"; wait_for aa focused_title >/dev/null
+# before the toolbar's first picture (it comes with the monitor's first
+# frame, 0.5 s here): a click finds the toolbar all the same (where it
+# takes the pointer is laid out with it, not drawn). The focused window's
+# button: it is minimized. When the picture came meanwhile (a slow
+# machine), not this case: skipped.
+tbdraws() { $H remote _toolbar | tr '\t' '\n' | sed -n 's/^draws=//p'; }
+d0=$(tbdraws)
+x=$(field aa x); w=$(field aa w)
+y=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p' | cut -d, -f2)
+I move $((x + w / 2)) $((y + 8)) click 1
+if [ "$d0" = 0 ] && [ "$(tbdraws)" = 0 ]; then
+    check "before the toolbar's first picture: a click on a button (minimized)" "$(field "( aa )" min)" 1
+else
+    echo "skip the toolbar was drawn before the click (draws $d0, $(tbdraws))"
+fi
+$H remote "Deiconify all" >/dev/null; wait_for aa focused_title >/dev/null
 $H run "foot -T bb"; wait_for bb focused_title >/dev/null
 $H run "foot -T cc"; wait_for cc focused_title >/dev/null
 

@@ -1035,6 +1035,8 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
         double ddx = cx - m_grab.startX, ddy = cy - m_grab.startY;
         if (!m_grab.moved && ddx * ddx + ddy * ddy >= 9) {
             m_grab.moved = true;
+            FBWL_TRACE(Focus, "focus: the pointer moved %.0f,%.0f since the press (%.0f,%.0f)", ddx, ddy, m_grab.startX,
+                       m_grab.startY);
             // Move<N> bindings fire once the pointer moved with the button held
             Window *w = m_grab.win;
             if (w && std::find(windows.begin(), windows.end(), w) == windows.end())
@@ -1325,6 +1327,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
         }
         Grab g = m_grab;
         m_grab.mode = Grab::None;
+        FBWL_TRACE(Focus, "focus: button %d released: %s", button,
+                   g.moved ? "it moved since the press (no click)" : button == g.button ? "a click" : "another button");
         if (g.passToClient)
             wlr_seat_pointer_notify_button(seat, ev->time_msec, ev->button, ev->state);
         if (!g.moved && button == g.button) {
@@ -1458,6 +1462,8 @@ void Server::onCursorButton(wlr_pointer_button_event *ev) {
     // toolbar
     if (toolbarOnTop(*this, cx, cy)) {
         Window *iw = toolbar->windowAt(cx, cy);
+        FBWL_TRACE(Focus, "focus: button %d pressed on the toolbar%s%s%s", button, iw ? " (the iconbar button of \"" : "",
+                   iw ? iw->title().c_str() : "", iw ? "\")" : "");
         std::vector<unsigned> ctxs;
         if (iw)
             ctxs.push_back(CTX_ICONBUTTON);
