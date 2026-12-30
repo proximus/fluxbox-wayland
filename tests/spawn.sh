@@ -4,7 +4,8 @@
 # the init file, the apps file's [startup]), a key's command and the
 # remote Exec run with the compositor's environment and working directory,
 # in a session of their own, not as its children (left to init, as with a
-# double fork), with no signal blocked or ignored; none of them, and
+# double fork), with no signal blocked or ignored (glibc's own, 32 and 33,
+# aside: an environment may have them ignored); none of them, and
 # nothing it started them with, is left a zombie of the compositor.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
@@ -52,6 +53,9 @@ field() { sed -n "s/^$2=//p" "$OUT/$1"; }
 # its parent while it runs (not the compositor: left to init)
 parent() { awk '/^PPid:/ {print $2}' /proc/$(field "$1" pid)/status 2>/dev/null; }
 zombies() { ps --ppid $P -o stat= | grep -c '^Z'; }
+# blocked or ignored signals (a mask of /proc/PID/status) without glibc's
+# own, 32 and 33 (bits 31 and 32: its threads' signals, no program's)
+signals() { printf '%x\n' $(( 0x$(field "$1" "$2") & ~0x180000000 )); }
 
 I key Mod1+F2
 $H remote "Exec $CFG/report.sh remote" >/dev/null
@@ -59,8 +63,8 @@ for n in startup apps key remote; do
     check "$n: started" "$(wait_until reported $n && echo yes)" yes
     check "$n: not a child of the compositor" "$([ "$(parent $n)" != "$P" ] && echo yes || echo no)" yes
     check "$n: a session of its own" "$([ "$(field $n sid)" != "$(ps -o sid= -p $P | tr -d ' ')" ] && echo yes || echo no)" yes
-    check "$n: no signal blocked" "$(field $n blocked)" 0000000000000000
-    check "$n: no signal ignored" "$(field $n ignored)" 0000000000000000
+    check "$n: no signal blocked" "$(signals $n blocked)" 0
+    check "$n: no signal ignored" "$(signals $n ignored)" 0
     check "$n: the compositor's environment" "$(field $n display)" "$WAYLAND_DISPLAY"
     check "$n: its working directory" "$(field $n cwd)" "$CWD"
 done

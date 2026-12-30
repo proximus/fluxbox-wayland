@@ -1672,15 +1672,20 @@ static std::string spawnOutput(const std::vector<std::string> &argv, int *status
     return out;
 }
 
-// a line of /proc/self/status of a program started: "SigBlk", "SigIgn"
-static std::string spawnedStatusLine(const std::string &name) {
+// the signals a program started has blocked ("SigBlk") or ignored
+// ("SigIgn"), from its /proc/self/status, without glibc's own (32 up to
+// SIGRTMIN: its threads' signals, no program's; an environment may have
+// them ignored, posix_spawn leaves them)
+static unsigned long long spawnedSignals(const std::string &name) {
     int st = 0;
     std::string out = spawnOutput({"cat", "/proc/self/status"}, &st);
     size_t at = out.find(name + ":\t");
     if (at == std::string::npos)
-        return "(none)";
-    size_t end = out.find('\n', at);
-    return out.substr(at + name.size() + 2, end - at - name.size() - 2);
+        return ~0ull;
+    unsigned long long m = std::stoull(out.substr(at + name.size() + 2, 16), nullptr, 16);
+    for (int sig = 32; sig < SIGRTMIN; ++sig)
+        m &= ~(1ull << (sig - 1));
+    return m;
 }
 
 static void testSpawn() {
@@ -1710,8 +1715,8 @@ static void testSpawn() {
     sigaddset(&blocked, SIGCHLD);
     sigprocmask(SIG_BLOCK, &blocked, &before);
     void (*pipeBefore)(int) = signal(SIGPIPE, SIG_IGN);
-    CHECK_EQ(spawnedStatusLine("SigBlk"), std::string("0000000000000000"));
-    CHECK_EQ(spawnedStatusLine("SigIgn"), std::string("0000000000000000"));
+    CHECK_EQ(spawnedSignals("SigBlk"), 0ull);
+    CHECK_EQ(spawnedSignals("SigIgn"), 0ull);
     signal(SIGPIPE, pipeBefore);
     sigprocmask(SIG_SETMASK, &before, nullptr);
     // a session of its own, or the compositor's
