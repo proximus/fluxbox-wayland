@@ -10,6 +10,10 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 fps() { $H remote _toolbar | tr '\t' '\n' | sed -n 's/^fps=//p'; }
 num() { fps | grep -o '^[0-9]*'; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+# the rate is counted over a second, the tool shows the last one: 3 s each
+# for a settled rate
 CFG=/tmp/fbwl-fpstooltest
 rm -rf $CFG; mkdir -p $CFG
 printf 'session.screen0.toolbar.tools: workspacename, iconbar, fps, clock\n' > $CFG/init
@@ -24,7 +28,7 @@ $H remote Reconfigure >/dev/null; sleep 3
 check "its format" "$(fps | sed 's/^[0-9]*/N/')" "N Hz"
 check "true: an idle desktop gets about no frames" "$(n=$(num); [ "$n" -le 5 ] && echo idle || echo "$n")" idle
 printf 'session.screen0.toolbar.tools: workspacename, iconbar, clock\n' > $CFG/init
-$H remote Reconfigure >/dev/null; sleep 0.5
+reconfigure
 check "without the tool: nothing" "$(fps)" ""
 $H stop
 exit $fail

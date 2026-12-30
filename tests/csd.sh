@@ -10,11 +10,14 @@ H=scripts/headless.sh
 B=${BUILD:-build}
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
-$H start >/dev/null; sleep 0.5
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+windows() { $H remote _windows | grep -c 'app=csd'; }
+$H start >/dev/null
 . /tmp/fbwl-headless.env
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 8 20 & CP=$!
-sleep 1
-$H remote "MacroCmd {MoveTo 200 150} {ResizeTo 300 200}" >/dev/null; sleep 0.5
+wait_for 1 windows >/dev/null
+$H remote "MacroCmd {MoveTo 200 150} {ResizeTo 300 200}" >/dev/null; drawn
 L=$($H remote _windows | grep 'app=csd')
 G=$(echo "$L" | tr '\t' '\n' | sed -n 's/^geom=//p'); C=$(echo "$L" | tr '\t' '\n' | sed -n 's/^client=//p')
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-csd.ppm
@@ -46,7 +49,7 @@ check "and ends at the right border" "$(sed -n 's/^right //p' /tmp/fbwl-csd.out)
 check "it is exactly as high as the client size" "$(sed -n 's/^top //p' /tmp/fbwl-csd.out)" True
 check "none of the margin is drawn over the frame" "$(sed -n 's/^red //p' /tmp/fbwl-csd.out)" 0
 # without decorations the client's margin (its shadow) is shown again
-$H remote "SetDecor NONE" >/dev/null; sleep 0.5
+$H remote "SetDecor NONE" >/dev/null; drawn
 L=$($H remote _windows | grep 'app=csd'); G=$(echo "$L" | tr '\t' '\n' | sed -n 's/^geom=//p')
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm /tmp/fbwl-csd.ppm
 python3 - "$G" /tmp/fbwl-csd.ppm <<'PY' > /tmp/fbwl-csd.out
@@ -61,14 +64,14 @@ def at(x, y):
 print(at(fx, fy), at(fx - 5, fy - 5))
 PY
 check "undecorated: window at the frame position, its own margin around it" "$(cat /tmp/fbwl-csd.out)" "green red"
-kill $CP 2>/dev/null
+kill $CP 2>/dev/null; wait $CP 2>/dev/null; wait_for 0 windows >/dev/null
 
 # Firefox keeps a surface at -200,-200 outside its window and its drawing
 # waits for that surface's frame callbacks (it froze on NVIDIA): it must
 # get them although it is cut off by the frame and off screen.
 $H remote "SetDecor NORMAL" >/dev/null 2>&1
 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 3 20 helper > /tmp/fbwl-csd-helper.out & HP=$!
-sleep 0.8
+wait_for 1 windows >/dev/null
 $H remote "MoveTo 0 0" >/dev/null; wait $HP
 N=$(sed -n 's/^helper frames: //p' /tmp/fbwl-csd-helper.out)
 check "a hidden helper surface still gets frame callbacks (got ${N:-0} in 3 s)" \

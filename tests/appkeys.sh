@@ -28,30 +28,36 @@ printf '[Default Applications]\nx-scheme-handler/https=fbwl-mybrowser.desktop\nx
 printf '#!/bin/sh\necho "$*" >> %s/ran/flameshot\n' $CFG > $CFG/bin/flameshot
 chmod +x $CFG/bin/flameshot
 ran() { ls $CFG/ran | tr '\n' ' ' | sed 's/ $//'; }
+. tests/lib/wait.sh
+# what the keys started: a program is started when the key is done, it
+# runs a moment later
+shot() { cat $CFG/ran/flameshot 2>/dev/null; }
+logged() { grep -c "$1" $LOG; }
 printf 'Mod1 F2 :Exec true\n' > $CFG/keys
 printf 'session.keyFile: %s/keys\n' $CFG > $CFG/init
 PATH=$CFG/bin:$PATH XDG_CONFIG_HOME=$CFG/config XDG_DATA_HOME=$CFG/data XDG_DATA_DIRS=$CFG/sys \
-    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1; sleep 0.5
+    FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
 
-I key XF86WWW; sleep 0.5
-check "the browser key: the user's default (not one that only says it can)" "$(ran)" fbwl-mybrowser
+I key XF86WWW
+check "the browser key: the user's default (not one that only says it can)" "$(wait_for fbwl-mybrowser ran)" fbwl-mybrowser
 rm -f $CFG/ran/*
-I key XF86Mail; sleep 0.5
-check "the mail key: the default for mailto" "$(ran)" fbwl-mail
+I key XF86Mail
+check "the mail key: the default for mailto" "$(wait_for fbwl-mail ran)" fbwl-mail
 rm -f $CFG/ran/*
-I key XF86Explorer; sleep 0.5
-check "the file manager key: no default, the one for folders" "$(ran)" fbwl-files
+I key XF86Explorer
+check "the file manager key: no default, the one for folders" "$(wait_for fbwl-files ran)" fbwl-files
 rm -f $CFG/ran/*
-I key Super+e; sleep 0.5
-check "Super+E (a keyboard's file manager key sends it): the file manager" "$(ran)" fbwl-files
+I key Super+e
+check "Super+E (a keyboard's file manager key sends it): the file manager" "$(wait_for fbwl-files ran)" fbwl-files
 rm -f $CFG/ran/*
-I key XF86Calculator; sleep 0.5
-check "the calculator key: Categories=Calculator" "$(ran)" fbwl-calc
+I key XF86Calculator
+check "the calculator key: Categories=Calculator" "$(wait_for fbwl-calc ran)" fbwl-calc
 rm -f $CFG/ran/*
-I key Print; sleep 0.5
-check "Print: a screenshot (flameshot gui)" "$(cat $CFG/ran/flameshot 2>/dev/null)" gui
-rm $CFG/data/applications/fbwl-calc.desktop; sleep 0.2
-I key XF86Calculator; sleep 0.5
-check "no calculator installed: said" "$(grep -c 'OpenDefault calculator: no program for it is installed' $LOG)" 1
+I key Print
+check "Print: a screenshot (flameshot gui)" "$(wait_for gui shot)" gui
+# the programs are read again when their folders changed (their times)
+rm $CFG/data/applications/fbwl-calc.desktop
+I key XF86Calculator
+check "no calculator installed: said" "$(wait_for 1 logged 'OpenDefault calculator: no program for it is installed')" 1
 $H stop
 exit $fail

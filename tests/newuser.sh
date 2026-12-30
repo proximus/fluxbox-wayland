@@ -34,7 +34,14 @@ mkdir -p "$XDG_DATA_HOME/applications/wine/Programs/Old Game"
 entry "$XDG_DATA_HOME/applications/wine/Programs/Old Game/Old Game.desktop" "Old Game" "" \
     "env WINEPREFIX=\"$T/prefix\" wine C:\\\\\\\\game.exe"
 
-NORC=1 $H start >/dev/null 2>&1 || true; sleep 0.5
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+# the files are written, read and the menus made before the compositor
+# runs (start returns then); keys are done when fbwl-input returns
+menu() { $H remote _menu; }
+started() { cat $T/started 2>/dev/null; }
+
+NORC=1 $H start >/dev/null 2>&1 || true
 check "~/.fluxbox has init, keys and menu" "$(ls $HOME/.fluxbox | tr '\n' ' ')" "init keys menu "
 check "the menu file: with Applications" "$(grep -c '^ *\[applications\] (Applications)' $HOME/.fluxbox/menu)" 1
 check "the keys file: fluxbox' bindings" "$(grep -c '^Mod1 Tab :NextWindow' $HOME/.fluxbox/keys)" 1
@@ -51,13 +58,13 @@ check "Accessories: the launcher, not OnlyShowIn=GNOME, NoDisplay or a program n
 check "Other: no category" "$(echo "$apps" | sed -n '/^  Other\//,$p' | grep '^    ' | tr '\n' '|')" "    Plain|"
 
 # a program starts from it: Applications -> Accessories -> Test Launcher
-$H remote RootMenu >/dev/null; sleep 0.3
-I key a; I key Right; sleep 0.2; I key a; I key Right; sleep 0.2; I key t; I key Return; sleep 0.8
-check "chosen in the menu: it runs (field codes gone)" "$(cat $T/started 2>/dev/null)" started
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null
+I key a; I key Right; I key a; I key Right; I key t; I key Return
+check "chosen in the menu: it runs (field codes gone)" "$(wait_for started started)" started
 
 # Wine removed: its entries are gone (the program they run is missing)
 rm $T/bin/wine
-$H remote Reconfigure >/dev/null; sleep 0.5
+reconfigure
 check "wine not installed: no Wine menu" "$($H remote _menutree | grep -c '^  Wine/')" 0
 
 # installed while running (in the user's directory): there the next time
@@ -76,7 +83,7 @@ $H stop >/dev/null 2>&1
 # started again: the files are there, nothing is written over
 printf '[begin] (Mine)\n[exec] (Only) {true}\n[end]\n' > $HOME/.fluxbox/menu
 rm $HOME/.fluxbox/keys
-NORC=1 $H start >/dev/null 2>&1 || true; sleep 0.5
+NORC=1 $H start >/dev/null 2>&1 || true
 check "a missing file written again" "$(grep -c '^Mod1 Tab' $HOME/.fluxbox/keys)" 1
 check "a changed file left alone" "$(head -1 $HOME/.fluxbox/menu)" "[begin] (Mine)"
 check "and used" "$($H remote _menutree | tr '\n' '|')" "Only|"
@@ -84,23 +91,23 @@ check "and used" "$($H remote _menutree | tr '\n' '|')" "Only|"
 # [applications] {inline}: the categories in the menu itself, between the
 # entries around it; a program installed shows the next time it opens
 printf '[begin] (Mine)\n[exec] (Top) {true}\n[applications] (Applications) {inline}\n[exit] (Exit)\n[end]\n' > $HOME/.fluxbox/menu
-$H remote Reconfigure >/dev/null; sleep 0.5
+reconfigure
 check "{inline}: the categories in the root menu" "$($H remote _menutree | grep '^[^ ]' | tr '\n' '|')" \
     "Top|Development/|Accessories/|Other/|Exit|"
 mkdir -p $XDG_DATA_HOME/applications
 entry $XDG_DATA_HOME/applications/newgame.desktop "New Game" "Game;" "newgame"
 check "{inline}: a program installed, its category comes" "$($H remote _menutree | grep '^[^ ]' | tr '\n' '|')" \
     "Top|Development/|Games/|Accessories/|Other/|Exit|"
-$H remote RootMenu >/dev/null; sleep 0.3
-check "{inline}: the menu opens (built again)" "$($H remote _menu)" open
-I key Escape; sleep 0.2
+$H remote RootMenu >/dev/null
+check "{inline}: the menu opens (built again)" "$(wait_for open menu)" open
+I key Escape; wait_for closed menu >/dev/null
 rm $XDG_DATA_HOME/applications/newgame.desktop
 $H stop >/dev/null 2>&1
 
 # with -rc (another configuration): nothing written to ~/.fluxbox
 rm -rf $HOME/.fluxbox
 mkdir -p $T/other && : > $T/other/init
-FBWL_ARGS="-rc $T/other/init" $H start >/dev/null 2>&1 || true; sleep 0.5
+FBWL_ARGS="-rc $T/other/init" $H start >/dev/null 2>&1 || true
 check "with -rc: no ~/.fluxbox" "$([ -e $HOME/.fluxbox ] && echo made || echo none)" none
 $H stop >/dev/null 2>&1
 

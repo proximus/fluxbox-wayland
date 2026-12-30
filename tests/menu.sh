@@ -7,6 +7,9 @@ cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+menu() { $H remote _menu; }
 
 CFG=/tmp/fbwl-menutest
 rm -rf $CFG; mkdir -p $CFG/styles/Alpha $CFG/styles2 $CFG/wp/a $CFG/wp2
@@ -40,7 +43,6 @@ cat > $CFG/menu <<MENU
 MENU
 printf 'session.menuFile: %s/menu\n' $CFG > $CFG/init
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
-sleep 0.5
 T=$($H remote _menutree)
 want='Term
 Styles/
@@ -273,32 +275,33 @@ check "no menu errors" "$(grep -c '\] menu:' /tmp/fbwl-headless.log)" 0
 # a Configuration toggle is saved to the init file (and survives the
 # reconfigure that applies it), like in fluxbox
 I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
-$H remote RootMenu >/dev/null; sleep 0.3
-I key c; I key Right; I key w; I key w; I key Return; sleep 0.8
+# a toggle saves the setting and reconfigures (done when reloaded returns)
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null
+I key c; I key Right; I key w; I key w; reloaded I key Return
 check "Workspace Warping toggled off and saved" \
       "$(sed -n 's/^session.screen0.workspacewarping:[[:space:]]*//p' $CFG/init)" false
-I key Return; sleep 0.8
+reloaded I key Return
 check "and on again" "$(sed -n 's/^session.screen0.workspacewarping:[[:space:]]*//p' $CFG/init)" true
 check "the menu file is still in the init file" "$(grep -c '^session.menuFile:' $CFG/init)" 1
-I key Escape; sleep 0.3
+I key Escape; wait_for closed menu >/dev/null
 # menus closed: a changed menu file is read on the next reconfigure
 sed -i 's/\[exec\] (Term) {foot}/[exec] (Term) {foot}\n  [exec] (Added) {true}/' $CFG/menu
-$H remote Reconfigure >/dev/null; sleep 0.5
+reconfigure
 check "Reconfigure reads the changed menu" "$($H remote _menutree | sed -n 2p)" Added
 # like fluxbox: a changed menu file is read again when the root menu
 # opens, without Reconfigure; an [include]d file too
 printf '[begin] (Changed)\n[exec] (Edited) {true}\n[include] (%s/included)\n[end]\n' $CFG > $CFG/menu.auto
 printf '[exec] (From the include) {true}\n' > $CFG/included
-$H remote "SetResourceValue session.menuFile $CFG/menu.auto" >/dev/null; sleep 0.3
-$H remote Reconfigure >/dev/null; sleep 0.5
+reloaded $H remote "SetResourceValue session.menuFile $CFG/menu.auto" >/dev/null
+reconfigure
 check "the menu file in use" "$($H remote _menutree | tr '\n' '|')" "Edited|From the include|"
 printf '[begin] (Changed)\n[exec] (Edited again) {true}\n[include] (%s/included)\n[end]\n' $CFG > $CFG/menu.auto
 check "changed, not opened yet: as before" "$($H remote _menutree | head -1)" Edited
-$H remote RootMenu >/dev/null; sleep 0.4
-I key Escape; sleep 0.2
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null
+I key Escape; wait_for closed menu >/dev/null
 check "the new entry" "$($H remote _menutree | head -1)" "Edited again"
 printf '[exec] (The include changed) {true}\n' > $CFG/included
-$H remote RootMenu >/dev/null; sleep 0.4; I key Escape; sleep 0.2
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null; I key Escape; wait_for closed menu >/dev/null
 check "an included file changed: read again too" "$($H remote _menutree | sed -n 2p)" "The include changed"
 $H stop
 exit $fail

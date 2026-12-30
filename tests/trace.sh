@@ -9,14 +9,17 @@ LOG=/tmp/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 has() { grep -c -- "$1" $LOG | awk '{print ($1 > 0) ? "yes" : "no"}'; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
 
-# xdg (and a name that is no category)
-FBWL_TRACE="xdg,bogus" $H start >/dev/null 2>&1; sleep 0.5
+# xdg (and a name that is no category); what is logged at the start is
+# there when the compositor runs
+FBWL_TRACE="xdg,bogus" $H start >/dev/null 2>&1
 check "the categories are logged" "$(has 'trace: xdg')" yes
 check "an unknown category is reported" "$(has "FBWL_TRACE: no category 'bogus'")" yes
-$H run "foot -T traced"; sleep 1.5
+$H run "foot -T traced"; wait_for traced focused_title >/dev/null
 check "the first commit (before its title)" "$(has "xdg foot#[0-9]* '[^']*': initial commit")" yes
-$H remote "Maximize" >/dev/null; sleep 0.8
+$H remote "Maximize" >/dev/null; drawn
 CFG=$(grep "xdg foot#[0-9]* 'traced': configure #[0-9]* [0-9]*x[0-9]* maximized" $LOG | tail -1)
 check "the maximize configure" "$([ -n "$CFG" ] && echo yes || echo no)" yes
 SERIAL=$(echo "$CFG" | sed 's/.*configure #\([0-9]*\) .*/\1/')
@@ -29,14 +32,14 @@ check "no grab trace" "$(has '] grab: ')" no
 $H stop
 
 # off: no trace lines
-$H start >/dev/null 2>&1; sleep 0.5
-$H run "foot -T untraced"; sleep 1.5
-$H remote "Maximize" >/dev/null; sleep 0.8
+$H start >/dev/null 2>&1
+$H run "foot -T untraced"; wait_for untraced focused_title >/dev/null
+$H remote "Maximize" >/dev/null; drawn
 check "no trace without FBWL_TRACE" "$(has '] xdg \|trace: ')" no
 $H stop
 
 # the older name
-FBWL_TRACE_X11=1 $H start >/dev/null 2>&1; sleep 0.5
+FBWL_TRACE_X11=1 $H start >/dev/null 2>&1
 check "FBWL_TRACE_X11=1 is x11 and grab" "$(grep -o 'trace: .*' $LOG | head -1 | sed 's/ *$//')" "trace: x11 grab"
 $H stop
 exit $fail
