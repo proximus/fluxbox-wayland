@@ -91,8 +91,21 @@ without `-rc`, as a login does (`tests/newuser.sh`). `SANITIZE=1 scripts/ci.sh` 
 AddressSanitizer/UBSan build (`build-asan`), as the CI's second test job
 does. For a failing test, `scripts/ci.sh` collects the logs of all its
 compositors and its screenshots in `ci-artifacts/<test>/`; on GitHub they
-are an artifact of the run.
+are an artifact of the run. `scripts/ci.sh -j N` runs N tests side by side
+(GitHub: as many as the runner has processors), each in its own directory
+(`FBWL_RUN`, `scripts/ci-test.sh`) with its own compositor; a build that is
+there is used (`--wipe` builds from scratch, `--no-deps` installs nothing).
+Each test's time is in its line, the slowest ones at the end.
+
+Tests wait for what they check, not for a fixed time: `tests/lib/wait.sh`
+(`wait_for WANT CMD`, `wait_until CMD`) and `tests/lib/fbwl.sh` (a reload
+done, every window drawn at its size, the focused window, the compositor
+stopped), on what `fluxbox-remote-wayland` tells (`_reloads`,
+`_windows configuring=`, `_audio`, ...). A pause of a fixed time is only
+for checking that something does not happen, or for a timer of the
+compositor.
 
 `scripts/headless.sh` runs the compositor on a virtual output (on a copy of
-`~/.fluxbox`), `tests/fbwl-input` drives it with virtual pointer/keyboard and
+`~/.fluxbox`; `pid`, `running` and `stop` for its own, by its process id),
+`tests/fbwl-input` drives it with virtual pointer/keyboard and
 `tests/interactive*.sh`, `tests/lifecycle.sh` are scripted scenarios.
