@@ -3,7 +3,8 @@
 # {static} keeps the order the windows were made in, otherwise the focus
 # order; {groups} a button per tab group, otherwise one per tab (a click on
 # it shows that tab); iconbar.iconifiedPattern around minimized titles;
-# iconbar.alignment RelativeSmart (widths after the titles' lengths).
+# iconbar.alignment RelativeSmart (widths after the titles' lengths). The
+# buttons follow the windows also between two drawings of the toolbar.
 cd "$(dirname "$0")/.."
 H=scripts/headless.sh
 I() { . /tmp/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./${BUILD:-build}/tests/fbwl-input "$@"; }
@@ -32,6 +33,10 @@ CFG=/tmp/fbwl-iconbartest
 rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n[end]\n' > $CFG/menu
 printf 'session.menuFile: %s/menu\nsession.screen0.iconbar.mode: {static groups} (workspace)\nsession.screen0.toolbar.tools: workspacename, iconbar, clock\n' $CFG > $CFG/init
+# a monitor that shows 2 pictures a second: the toolbar is drawn at most
+# that often, the buttons are what a click and _iconbar find in between
+# (a window that was gone in them: a crash)
+printf 'session.screen0.output.HEADLESS-1.mode: 1280x720@2\n' > $CFG/init-wayland
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
 
 $H run "foot -T aa"; wait_for aa focused_title >/dev/null

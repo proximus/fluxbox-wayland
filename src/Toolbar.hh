@@ -92,13 +92,17 @@ private:
         Client *client;
     };
     struct Icon {
-        Window *win;
-        Client *client;
-        int x, w;
-        bool cut = false; // its label is cut off (a tooltip shows it all)
+        Window *win = nullptr;
+        Client *client = nullptr;
+        int x = 0, w = 0;
+        bool cut = false;         // its label is cut off (a tooltip shows it all)
+        bool focusedLook = false; // the focused button's look (also while it flashes)
         std::string label;
+        int textX = 0, textW = 0;               // the label's box
+        int iconX = 0, iconY = 0, iconSide = 0; // the window's icon (0: none)
     };
-    void layoutTools();
+    void layoutTools(); // the tools' places, then layoutIcons
+    void layoutIcons(); // the iconbar's buttons (m_icons) from the windows now
     // asks for a drawing: done at most once a frame (drawPending, before an
     // output's frame), so a burst of changes (the volume slider dragged, a
     // pointer event each millisecond) is one drawing

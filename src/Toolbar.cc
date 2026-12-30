@@ -438,6 +438,119 @@ void Toolbar::layoutTools() {
         if (tool.w > 0)
             x += tool.w + bev;
     }
+    layoutIcons();
+}
+
+// The iconbar's buttons: their windows, places, labels, whether a label is
+// cut off and where the window's icon goes. Laid out with the tools
+// (layoutTools: whenever the toolbar is told that something changed, a
+// window came or went among it) and again before a drawing, so what a
+// click, a tooltip or _iconbar finds between two drawings (they are at most
+// one a frame) is the windows as they are, never one that is gone.
+void Toolbar::layoutIcons() {
+    m_icons.clear();
+    const Tool *bar = nullptr;
+    for (const Tool &tl : m_tools)
+        if (tl.type == ToolType::Iconbar)
+            bar = &tl;
+    if (!bar || bar->w <= 0)
+        return;
+    auto entries = iconEntries();
+    if (entries.empty())
+        return;
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    int bev = t.bevelWidth;
+    int inner_h = m_h - 2 * bev;
+    double scale = m_server.renderScale;
+    int tx = bar->x, tw = bar->w;
+    int n = static_cast<int>(entries.size());
+    std::string align = toLower(m_server.config.scr("iconbar.alignment", "Relative"));
+    bool relative = align == "relative" || align == "relativesmart";
+    int iw = m_server.config.scrInt("iconbar.iconWidth", 128);
+    int each = relative ? tw / n : std::min(iw, tw / n);
+    int start = tx;
+    if (align == "right")
+        start = tx + tw - each * n;
+    int pad = std::max(0, m_server.config.scrInt("iconbar.iconTextPadding", 10));
+    bool use_pixmap = m_server.config.scrBool("iconbar.usePixmap", true);
+    std::vector<std::string> labels;
+    for (const IconEntry &e : entries)
+        labels.push_back(iconLabel(e));
+    // the buttons' widths: equal, or with RelativeSmart in
+    // proportion to what each needs, the greedy ones shrunk
+    // first (fluxbox' FbTk::Container::repositionItems)
+    std::vector<int> widths(n, each);
+    if (align == "relativesmart") {
+        std::vector<long> demand(n);
+        long total = 0;
+        for (int i = 0; i < n; ++i) {
+            const TextStyle &ts = entries[i].win == m_server.focused ? t.iconFocusedText : t.iconUnfocusedText;
+            demand[i] = ts.font.textWidth(labels[i]) + pad + 4 + (use_pixmap ? inner_h : 0);
+            total += demand[i];
+        }
+        long overhead = total - tw;
+        if (total > 0 && overhead > n) {
+            overhead += n;
+            long mean = total / n, thresh = 3 * mean / 2, greed = 0;
+            for (long d : demand)
+                if (d > thresh)
+                    greed += d;
+            if (greed > 0)
+                for (long &d : demand)
+                    if (d > thresh) {
+                        long cut = d * overhead / greed;
+                        long nd = d > mean + cut ? d - cut : mean;
+                        total -= d - nd;
+                        d = nd;
+                    }
+        }
+        if (total > 0) {
+            int used = 0;
+            for (int i = 0; i < n; ++i) {
+                widths[i] = static_cast<int>(demand[i] * tw / total);
+                used += widths[i];
+            }
+            // the rounding rest, a pixel each from the left like fluxbox
+            for (int i = 0; used < tw; i = (i + 1) % n, ++used)
+                ++widths[i];
+        }
+    } else if (relative) {
+        widths[n - 1] = tw - each * (n - 1);
+    }
+    int ix = start;
+    for (int i = 0; i < n; ++i) {
+        Icon ic;
+        ic.win = entries[i].win;
+        ic.client = entries[i].client;
+        ic.x = ix;
+        ic.w = widths[i];
+        ic.label = labels[i];
+        ic.focusedLook = (ic.win == m_server.focused && (m_iconGroups || ic.client == ic.win->active())) ||
+                         ic.win->flashOn();
+        ic.textX = ix;
+        ic.textW = ic.w;
+        // the window's icon on the left (iconbar.usePixmap)
+        if (use_pixmap && ic.w >= 2 * inner_h) {
+            int m = std::max(1, inner_h / 8);
+            int side = inner_h - 2 * m;
+            int left = std::max(m, t.iconBorderWidth + 1);
+            int px = static_cast<int>(std::lround(side * scale));
+            if (side >= 4 && (ic.client ? ic.client->icon(px) : ic.win->icon(px))) {
+                ic.iconX = ix + left;
+                ic.iconY = m;
+                ic.iconSide = side;
+                // the title one gap after the icon, as in the tabs
+                // (drawInBox adds its padding before the text)
+                int gap = std::max(4, side / 4);
+                ic.textX += left + side + gap - (pad / 2 + 2);
+                ic.textW -= left + side + gap - (pad / 2 + 2);
+            }
+        }
+        const TextStyle &ts = ic.focusedLook ? t.iconFocusedText : t.iconUnfocusedText;
+        ic.cut = !ts.font.fitsIn(ic.label, ic.textW, pad / 2 + 2);
+        m_icons.push_back(std::move(ic));
+        ix += widths[i];
+    }
 }
 
 void Toolbar::render() {
@@ -465,7 +578,7 @@ void Toolbar::draw() {
     double scale = m_server.renderScale;
     int bev = t.bevelWidth;
     int inner_h = m_h - 2 * bev;
-    m_icons.clear();
+    layoutIcons(); // from the windows as they are now
 
     m_image->draw(W, H, scale, [&](cairo_t *cr) {
         if (bw > 0) {
@@ -608,106 +721,36 @@ void Toolbar::draw() {
                 break;
             }
             case ToolType::Iconbar: {
-                auto entries = iconEntries();
-                if (entries.empty()) {
+                // the buttons as layoutIcons placed them
+                if (m_icons.empty()) {
                     t.iconEmpty.render(cr, tx, ty, tool.w, inner_h, scale);
                     break;
                 }
-                int n = static_cast<int>(entries.size());
                 std::string align = toLower(m_server.config.scr("iconbar.alignment", "Relative"));
                 bool relative = align == "relative" || align == "relativesmart";
-                int iw = m_server.config.scrInt("iconbar.iconWidth", 128);
-                int each = relative ? tool.w / n : std::min(iw, tool.w / n);
-                int start = tx;
-                if (align == "right")
-                    start = tx + tool.w - each * n;
                 int pad = std::max(0, m_server.config.scrInt("iconbar.iconTextPadding", 10));
-                bool use_pixmap = m_server.config.scrBool("iconbar.usePixmap", true);
-                std::vector<std::string> labels;
-                for (const IconEntry &e : entries)
-                    labels.push_back(iconLabel(e));
-                // the buttons' widths: equal, or with RelativeSmart in
-                // proportion to what each needs, the greedy ones shrunk
-                // first (fluxbox' FbTk::Container::repositionItems)
-                std::vector<int> widths(n, each);
-                if (align == "relativesmart") {
-                    std::vector<long> demand(n);
-                    long total = 0;
-                    for (int i = 0; i < n; ++i) {
-                        const TextStyle &ts = entries[i].win == m_server.focused ? t.iconFocusedText : t.iconUnfocusedText;
-                        demand[i] = ts.font.textWidth(labels[i]) + pad + 4 + (use_pixmap ? inner_h : 0);
-                        total += demand[i];
-                    }
-                    long overhead = total - tool.w;
-                    if (total > 0 && overhead > n) {
-                        overhead += n;
-                        long mean = total / n, thresh = 3 * mean / 2, greed = 0;
-                        for (long d : demand)
-                            if (d > thresh)
-                                greed += d;
-                        if (greed > 0)
-                            for (long &d : demand)
-                                if (d > thresh) {
-                                    long cut = d * overhead / greed;
-                                    long nd = d > mean + cut ? d - cut : mean;
-                                    total -= d - nd;
-                                    d = nd;
-                                }
-                    }
-                    if (total > 0) {
-                        int used = 0;
-                        for (int i = 0; i < n; ++i) {
-                            widths[i] = static_cast<int>(demand[i] * tool.w / total);
-                            used += widths[i];
-                        }
-                        // the rounding rest, a pixel each from the left like fluxbox
-                        for (int i = 0; used < tool.w; i = (i + 1) % n, ++used)
-                            ++widths[i];
-                    }
-                } else if (relative) {
-                    widths[n - 1] = tool.w - each * (n - 1);
-                }
+                int start = m_icons.front().x, end = m_icons.back().x + m_icons.back().w;
                 if (!relative && start > tx)
                     t.iconEmpty.render(cr, tx, ty, start - tx, inner_h, scale);
-                int ix = start;
-                for (int i = 0; i < n; ++i) {
-                    Window *w = entries[i].win;
-                    Client *cl = entries[i].client;
-                    int iwid = widths[i];
-                    bool foc = (w == m_server.focused && (m_iconGroups || cl == w->active())) || w->flashOn();
-                    (foc ? t.iconFocused : t.iconUnfocused).render(cr, ix, ty, iwid, inner_h, scale);
+                for (const Icon &ic : m_icons) {
+                    (ic.focusedLook ? t.iconFocused : t.iconUnfocused).render(cr, ic.x, ty, ic.w, inner_h, scale);
                     if (t.iconBorderWidth > 0) {
                         cairo_set_source_rgb(cr, t.iconBorderColor.rf(), t.iconBorderColor.gf(), t.iconBorderColor.bf());
                         cairo_set_line_width(cr, t.iconBorderWidth);
-                        cairo_rectangle(cr, ix + t.iconBorderWidth / 2.0, ty + t.iconBorderWidth / 2.0,
-                                        iwid - t.iconBorderWidth, inner_h - t.iconBorderWidth);
+                        cairo_rectangle(cr, ic.x + t.iconBorderWidth / 2.0, ty + t.iconBorderWidth / 2.0,
+                                        ic.w - t.iconBorderWidth, inner_h - t.iconBorderWidth);
                         cairo_stroke(cr);
                     }
-                    const TextStyle &ts = foc ? t.iconFocusedText : t.iconUnfocusedText;
-                    const std::string &title = labels[i];
-                    // the window's icon on the left (iconbar.usePixmap)
-                    int text_x = ix, text_w = iwid;
-                    if (use_pixmap && iwid >= 2 * inner_h) {
-                        int m = std::max(1, inner_h / 8);
-                        int side = inner_h - 2 * m;
-                        int left = std::max(m, t.iconBorderWidth + 1);
-                        if (side >= 4)
-                            if (cairo_surface_t *ic = cl ? cl->icon(static_cast<int>(std::lround(side * scale)))
-                                                         : w->icon(static_cast<int>(std::lround(side * scale)))) {
-                                paintIcon(cr, ic, ix + left, ty + m, side);
-                                // the title one gap after the icon, as in the tabs
-                                // (drawInBox adds its padding before the text)
-                                int gap = std::max(4, side / 4);
-                                text_x += left + side + gap - (pad / 2 + 2);
-                                text_w -= left + side + gap - (pad / 2 + 2);
-                            }
+                    if (ic.iconSide > 0) {
+                        int px = static_cast<int>(std::lround(ic.iconSide * scale));
+                        if (cairo_surface_t *pic = ic.client ? ic.client->icon(px) : ic.win->icon(px))
+                            paintIcon(cr, pic, ic.iconX, ty + ic.iconY, ic.iconSide);
                     }
-                    ts.font.drawInBox(cr, title, text_x, ty, text_w, inner_h, ts.justify, ts.color, pad / 2 + 2);
-                    m_icons.push_back({w, cl, ix, iwid, !ts.font.fitsIn(title, text_w, pad / 2 + 2), title});
-                    ix += iwid;
+                    const TextStyle &ts = ic.focusedLook ? t.iconFocusedText : t.iconUnfocusedText;
+                    ts.font.drawInBox(cr, ic.label, ic.textX, ty, ic.textW, inner_h, ts.justify, ts.color, pad / 2 + 2);
                 }
-                if (align == "left" && ix < tx + tool.w)
-                    t.iconEmpty.render(cr, ix, ty, tx + tool.w - ix, inner_h, scale);
+                if (align == "left" && end < tx + tool.w)
+                    t.iconEmpty.render(cr, end, ty, tx + tool.w - end, inner_h, scale);
                 break;
             }
             default:
