@@ -32,7 +32,7 @@ class LayerSurface;
 class Menu;
 class VolumeSlider;
 class Output;
-class SyncRelease;
+class SyncBuffers;
 class ProcessRunner;
 class ChildReaper;
 class Audio;
@@ -540,7 +540,7 @@ private:
     // neither the surface's current buffer nor released after 3 s is
     // logged (a program waiting for its release point waits forever), and
     // again when it is released.
-    std::unique_ptr<SyncRelease> m_sync; // explicit sync release points of every commit
+    std::unique_ptr<SyncBuffers> m_sync; // explicit sync programs' buffers: held long, traced
     bool m_bellRung = false;
     bool m_typed = false;                  // a key was pressed at all
     Client *m_activatedClient = nullptr;   // last client told it is activated

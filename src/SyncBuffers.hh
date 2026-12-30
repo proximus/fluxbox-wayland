@@ -1,11 +1,11 @@
-// SyncRelease.hh - explicit sync release points of every committed buffer
-// (see ReleaseLedger.hh): fed from all surface commits, settled when the
-// buffers are released.
+// SyncBuffers.hh - the buffers of explicit sync programs (see
+// HeldBuffers.hh): fed from all surface commits, traced (FBWL_TRACE=sync),
+// one held long and not shown reported.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
+#include "HeldBuffers.hh"
 #include "Listener.hh"
-#include "ReleaseLedger.hh"
 
 #include <map>
 #include <memory>
@@ -19,12 +19,12 @@ namespace fbwl {
 
 class Server;
 
-class SyncRelease {
+class SyncBuffers {
 public:
-    explicit SyncRelease(Server &s);
-    ~SyncRelease();
-    SyncRelease(const SyncRelease &) = delete;
-    SyncRelease &operator=(const SyncRelease &) = delete;
+    explicit SyncBuffers(Server &s);
+    ~SyncBuffers();
+    SyncBuffers(const SyncBuffers &) = delete;
+    SyncBuffers &operator=(const SyncBuffers &) = delete;
 
     void commit(wlr_surface *surf); // after every surface commit
     void surfaceGone(wlr_surface *surf);
@@ -34,12 +34,10 @@ private:
         Listener release, destroy;
     };
     void bufferDone(wlr_buffer *b);
-    void settleSoon();
-    void settle();
     void checkHeld();
 
     Server &m_server;
-    ReleaseLedger m_ledger;
+    HeldBuffers m_held;
     std::map<wlr_buffer *, std::unique_ptr<Watch>> m_watches;
     std::vector<std::unique_ptr<Watch>> m_finished; // off their buffer, deleted at idle
     wl_event_source *m_idle = nullptr;

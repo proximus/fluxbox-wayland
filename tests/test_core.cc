@@ -24,7 +24,7 @@
 #include "InputConfig.hh"
 #include "Image.hh"
 #include "OutputModes.hh"
-#include "ReleaseLedger.hh"
+#include "HeldBuffers.hh"
 #include "RefreshStats.hh"
 #include "ResizeDirection.hh"
 #include "ResourceDB.hh"
@@ -1762,112 +1762,52 @@ static void testTrace() {
     setTraceMask(0);
 }
 
-// a timeline that remembers its signalled points and references
-struct FakeTimeline {
-    std::set<uint64_t> signalled;
-    int refs = 0;
-    int signals = 0; // signal() calls (by the ledger)
-};
-
-static ReleaseLedger::Ops fakeOps() {
-    ReleaseLedger::Ops ops;
-    ops.ref = [](void *t) { ++static_cast<FakeTimeline *>(t)->refs; };
-    ops.unref = [](void *t) { --static_cast<FakeTimeline *>(t)->refs; };
-    ops.isSignalled = [](void *t, uint64_t p) { return static_cast<FakeTimeline *>(t)->signalled.count(p) != 0; };
-    ops.signal = [](void *t, uint64_t p) {
-        auto *f = static_cast<FakeTimeline *>(t);
-        f->signalled.insert(p);
-        ++f->signals;
-    };
-    return ops;
-}
-
-static void testReleaseLedger() {
+static void testHeldBuffers() {
     int buf1 = 0, buf2 = 0, surfA = 0, surfB = 0; // their addresses are the ids
-    auto notCurrent = [](ReleaseLedger::Buffer, ReleaseLedger::Surface) { return false; };
+    auto notCurrent = [](HeldBuffers::Buffer, HeldBuffers::Surface) { return false; };
     {
-        // the scene signalled it: nothing to do
-        FakeTimeline tl;
-        ReleaseLedger l(fakeOps());
-        CHECK(l.committed(&buf1, &surfA, &tl, 5, 0));
-        CHECK_EQ(tl.refs, 1);
-        l.released(&buf1);
-        CHECK(!l.tracks(&buf1));
-        CHECK(l.settlePending());
-        tl.signalled.insert(5); // by wlroots, in its release handler
-        CHECK(l.settle().empty());
-        CHECK_EQ(tl.signals, 0);
-        CHECK_EQ(tl.refs, 0);
-        CHECK(!l.settlePending());
-    }
-    {
-        // nobody signalled it (a surface the scene does not show): the
-        // ledger does, and says so
-        FakeTimeline tl;
-        ReleaseLedger l(fakeOps());
-        l.committed(&buf1, &surfA, &tl, 7, 0);
-        l.released(&buf1);
-        auto missed = l.settle();
-        CHECK_EQ(missed.size(), size_t(1));
-        if (!missed.empty()) {
-            CHECK_EQ(missed[0].point, uint64_t(7));
-            CHECK(missed[0].buffer == &buf1);
-            CHECK(missed[0].surface == &surfA);
-        }
-        CHECK(tl.signalled.count(7) == 1);
-        CHECK_EQ(tl.refs, 0);
-    }
-    {
-        // a buffer committed twice before its release: both points; a
-        // second buffer is not touched; the surface went away meanwhile
-        FakeTimeline tl;
-        ReleaseLedger l(fakeOps());
-        CHECK(l.committed(&buf1, &surfA, &tl, 1, 0));
-        CHECK(!l.committed(&buf1, &surfA, &tl, 2, 10));
-        CHECK(l.committed(&buf2, &surfB, &tl, 3, 10));
-        l.surfaceGone(&surfA);
-        l.released(&buf1);
-        tl.signalled.insert(1);
-        auto missed = l.settle();
-        CHECK_EQ(missed.size(), size_t(1));
-        if (!missed.empty()) {
-            CHECK_EQ(missed[0].point, uint64_t(2));
-            CHECK(missed[0].surface == nullptr);
-        }
-        CHECK(l.tracks(&buf2));
-        CHECK(tl.signalled.count(3) == 0);
-        CHECK_EQ(tl.refs, 1); // buf2's point
+        // committed, then released: no longer held
+        HeldBuffers h;
+        CHECK(h.committed(&buf1, &surfA, 0));
+        CHECK(!h.committed(&buf1, &surfA, 10)); // again: not new
+        CHECK(h.tracks(&buf1));
+        h.released(&buf1);
+        CHECK(!h.tracks(&buf1));
+        CHECK(!h.tracksAny());
+        CHECK(h.heldLongerThan(0, 10000, notCurrent).empty());
     }
     {
         // held too long: reported once, not when shown, again after a new commit
-        FakeTimeline tl;
-        ReleaseLedger l(fakeOps());
-        l.committed(&buf1, &surfA, &tl, 1, 1000);
-        l.committed(&buf2, &surfA, &tl, 2, 1000);
-        auto isBuf2 = [&](ReleaseLedger::Buffer b, ReleaseLedger::Surface) { return b == &buf2; };
-        CHECK(l.heldLongerThan(3000, 3000, notCurrent).empty());
-        auto held = l.heldLongerThan(3000, 4500, isBuf2);
+        HeldBuffers h;
+        h.committed(&buf1, &surfA, 1000);
+        h.committed(&buf2, &surfA, 1000);
+        auto isBuf2 = [&](HeldBuffers::Buffer b, HeldBuffers::Surface) { return b == &buf2; };
+        CHECK(h.heldLongerThan(3000, 3000, notCurrent).empty());
+        auto held = h.heldLongerThan(3000, 4500, isBuf2);
         CHECK_EQ(held.size(), size_t(1));
         if (!held.empty()) {
             CHECK(held[0].buffer == &buf1);
+            CHECK(held[0].surface == &surfA);
             CHECK_EQ(held[0].ms, 3500u);
         }
-        CHECK(l.heldLongerThan(3000, 9000, isBuf2).empty());
-        l.committed(&buf1, &surfA, &tl, 3, 9000);
-        CHECK(l.heldLongerThan(3000, 11000, isBuf2).empty());
-        CHECK_EQ(l.heldLongerThan(3000, 12500, isBuf2).size(), size_t(1));
+        CHECK(h.heldLongerThan(3000, 9000, isBuf2).empty());
+        h.committed(&buf1, &surfA, 9000);
+        CHECK(h.heldLongerThan(3000, 11000, isBuf2).empty());
+        CHECK_EQ(h.heldLongerThan(3000, 12500, isBuf2).size(), size_t(1));
     }
     {
-        // the ledger's references end with it
-        FakeTimeline tl;
-        {
-            ReleaseLedger l(fakeOps());
-            l.committed(&buf1, &surfA, &tl, 1, 0);
-            l.committed(&buf2, &surfA, &tl, 2, 0);
-            l.released(&buf2);
-            CHECK_EQ(tl.refs, 2);
+        // its surface gone: reported without it; another surface's buffer stays
+        HeldBuffers h;
+        h.committed(&buf1, &surfA, 0);
+        h.committed(&buf2, &surfB, 0);
+        h.surfaceGone(&surfA);
+        auto held = h.heldLongerThan(3000, 5000, [&](HeldBuffers::Buffer b, HeldBuffers::Surface) { return b == &buf2; });
+        CHECK_EQ(held.size(), size_t(1));
+        if (!held.empty()) {
+            CHECK(held[0].buffer == &buf1);
+            CHECK(held[0].surface == nullptr);
         }
-        CHECK_EQ(tl.refs, 0);
+        CHECK(h.tracks(&buf2));
     }
 }
 
@@ -1898,7 +1838,7 @@ int main() {
     testDdc();
     testMimeDefaults();
     testAdaptiveSync();
-    testReleaseLedger();
+    testHeldBuffers();
     testToolbarDim();
     testSlitLayout();
     testInputConfig();

@@ -41,12 +41,12 @@ ninja -C build test
 sudo meson install -C build --skip-subprojects
 ```
 
-wlroots is bundled (`subprojects/wlroots`: 0.19.3 with two XWayland fixes
-from wlroots' master; Ubuntu 26.04's 0.19.2 lacks them, see
+wlroots is bundled (`subprojects/wlroots`: 0.20.3 with an XWayland fix
+from wlroots' master; Ubuntu 26.04 ships 0.19, see
 `subprojects/README.md`) and linked into the binary; `--skip-subprojects`
 keeps its headers and library out of the installation.
 `meson setup build -Dwlroots=system` builds against the system's
-`wlroots-0.19` (`libwlroots-0.19-dev`) instead.
+`wlroots-0.20` instead.
 
 Without root, `scripts/devenv.sh` builds against debs unpacked into
 `~/.local/fbwl-root` (see the script).
@@ -66,9 +66,10 @@ Without root, `scripts/devenv.sh` builds against debs unpacked into
   (and which had it), each mouse button and what an iconbar click hit;
   `all` all of them.
   (`FBWL_TRACE_X11=1`, the older name, is `x11,grab`.)
-* A buffer whose explicit sync release point was never signalled is logged
-  as an error (and signalled), naming its surface: such a program (Firefox
-  on NVIDIA) would wait for it forever.
+* A buffer of an explicit sync program (Firefox on NVIDIA) that the
+  compositor holds for 3 s without showing it is logged as an error, naming
+  its surface: the program may wait for its release point (wlroots signals
+  it once nothing holds the buffer).
 * `fluxbox-remote-wayland _menutree` prints the root menu as it was built
   from the menu file (and its includes), one item per line.
 

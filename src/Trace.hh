@@ -13,7 +13,7 @@ enum class TraceCategory : unsigned {
     X11 = 1u << 0,  // X11 windows: their requests and our configures
     Xdg = 1u << 1,  // xdg-shell windows: configures, acks, commits, requests
     Grab = 1u << 2, // interactive moves and resizes
-    Sync = 1u << 3, // explicit sync: each commit's acquire and release point
+    Sync = 1u << 3, // explicit sync: each commit's acquire point, its buffer's release
     Frame = 1u << 4, // a monitor's late refreshes (adaptive sync held steady) and why
     Focus = 1u << 5, // which window gets the focus, and the clicks that may give it
 };

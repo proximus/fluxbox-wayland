@@ -9,6 +9,8 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "pointer-constraints-unstable-v1-protocol.h"
+
 static const struct zwp_locked_pointer_v1_interface locked_pointer_impl;
 static const struct zwp_confined_pointer_v1_interface confined_pointer_impl;
 static const struct zwp_pointer_constraints_v1_interface pointer_constraints_impl;
@@ -268,8 +270,8 @@ static void pointer_constraint_create(struct wl_client *client,
 	if (region_resource) {
 		pixman_region32_copy(&constraint->current.region,
 			wlr_region_from_resource(region_resource));
-		update_region(constraint);
 	}
+	update_region(constraint);
 
 	constraint->surface_destroy.notify = handle_surface_destroy;
 	wl_signal_add(&surface->events.destroy, &constraint->surface_destroy);

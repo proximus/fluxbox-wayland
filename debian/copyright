@@ -17,6 +17,14 @@ Copyright: 2017-2020 Drew DeVault, Simon Ser and the wlroots contributors
            2008-2013 Kristian Høgsberg and others
 License: Expat
 
+Files: subprojects/wlroots/*
+Copyright: 2017, 2018 Drew DeVault
+           2014 Jari Vetoniemi
+           2023 The wlroots contributors
+License: Expat
+Comment: wlroots 0.20.3 with a fix from its master (subprojects/README.md),
+ linked into fluxbox-wayland
+
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a
  copy of this software and associated documentation files (the "Software"),

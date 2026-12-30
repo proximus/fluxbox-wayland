@@ -3,8 +3,8 @@
 Not available (yet): KDE dock apps
 in the slit (`slit.acceptKdeDockapps`), WindowMaker style dock apps that
 draw in an icon window (`wmclock`, most `wm*` programs),
-vertical toolbars, rounded corners. HDR is the next milestone (wlroots 0.19 provides
-color-management-v1).
+vertical toolbars, rounded corners. HDR is the next milestone (wlroots 0.20 has the
+color management and HDR work it builds on).
 
 A Wayland program may only take the focus with a token from input in a
 focused program (xdg-activation: a link clicked in a terminal opens Firefox

@@ -20,12 +20,11 @@ add_project_arguments([
 # The wlroots C headers are included through src/wlr.hh which needs these.
 add_project_arguments(['-Wno-pedantic'], language: 'cpp')
 
-# wlroots: by default the bundled one (subprojects/wlroots: 0.19.3 and two
-# XWayland fixes; Ubuntu 26.04's 0.19.2 lacks them, see
-# subprojects/README.md), static, in the binary; -Dwlroots=system for the
-# distribution's (#64)
+# wlroots: by default the bundled one (subprojects/wlroots: 0.20.3 and an
+# XWayland fix from master, see subprojects/README.md), static, in the
+# binary; -Dwlroots=system for the distribution's (#64)
 if get_option('wlroots') == 'system'
-  wlroots = dependency('wlroots-0.19')
+  wlroots = dependency('wlroots-0.20')
 else
   wlroots_proj = subproject('wlroots', default_options: [
     'default_library=static', 'examples=false', 'werror=false',
@@ -46,7 +45,7 @@ gdkpixbuf = dependency('gdk-pixbuf-2.0')
 xcb       = dependency('xcb')
 xcb_icccm = dependency('xcb-icccm')
 libinput  = dependency('libinput')
-libdrm    = dependency('libdrm') # also drmSyncobjTimelineSignal (SyncRelease.cc)
+libdrm    = dependency('libdrm') # drm_fourcc.h (src/wlr.hh)
 threads   = dependency('threads')
 libsystemd = dependency('libsystemd') # sd-bus: the system tray (StatusNotifierItem)
 libpulse = dependency('libpulse') # the sound server (PipeWire's pipewire-pulse or PulseAudio)
@@ -86,7 +85,7 @@ srcs = files(
   'src/Clipboard.cc',
   'src/Tooltip.cc',
   'src/TextDialog.cc',
-  'src/SyncRelease.cc',
+  'src/SyncBuffers.cc',
   'src/Process.cc',
   'src/Audio.cc',
   'src/LevelOsd.cc',
@@ -135,7 +134,7 @@ core_srcs = files(
   'src/MediaPlayers.cc',
   'src/DdcCommands.cc',
   'src/MimeDefaults.cc',
-  'src/ReleaseLedger.cc',
+  'src/HeldBuffers.cc',
 )
 
 core_deps = [cairo, pango, gdkpixbuf, xkbcommon]

@@ -30,7 +30,7 @@
 #include "VolumeSlider.hh"
 #include "Mpris.hh"
 #include "Audio.hh"
-#include "SyncRelease.hh"
+#include "SyncBuffers.hh"
 #include "TextDialog.hh"
 #include "Trace.hh"
 #include "Toolbar.hh"
@@ -268,7 +268,7 @@ Server::~Server() {
     if (display)
         wl_display_destroy_clients(display);
     // after the clients: their surfaces and buffers tell it as they go
-    m_sync.reset(); // its listeners on buffers, its timeline references
+    m_sync.reset(); // its listeners on buffers
     m_lock.reset();
 
     // 2. our objects that own event sources (timers) or listeners on wlroots
@@ -450,7 +450,7 @@ bool Server::init(const Options &o) {
     // surface outside its window) gets no output frames, so a frame
     // callback it asks for would never come: schedule a frame, the output
     // frame handler then calls back such surfaces of visible windows.
-    m_sync = std::make_unique<SyncRelease>(*this);
+    m_sync = std::make_unique<SyncBuffers>(*this);
     if (const char *t = getenv("FBWL_TEST_OUTPUT_VRR"); t && *t == '1')
         testOutputVrr = true;
     m_newSurface.connect(&compositor->events.new_surface, [this](void *d) {
@@ -846,8 +846,8 @@ void Server::initXwayland() {
         loadXresources();
         if (wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(xcursorMgr, "default", static_cast<float>(xScale))) {
             wlr_xcursor_image *img = xc->images[0];
-            wlr_xwayland_set_cursor(xwayland, img->buffer, img->width * 4, img->width, img->height,
-                                    static_cast<int32_t>(img->hotspot_x), static_cast<int32_t>(img->hotspot_y));
+            wlr_xwayland_set_cursor(xwayland, wlr_xcursor_image_get_buffer(img), static_cast<int32_t>(img->hotspot_x),
+                                    static_cast<int32_t>(img->hotspot_y));
         }
     });
     m_xwlNewSurface.connect(&xwayland->events.new_surface, [this](void *d) {

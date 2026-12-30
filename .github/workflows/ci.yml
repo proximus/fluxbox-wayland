@@ -1,4 +1,4 @@
-# Build fluxbox-wayland and run all tests on Ubuntu 26.04 (wlroots 0.19),
+# Build fluxbox-wayland (with its bundled wlroots 0.20) and run all tests on Ubuntu 26.04,
 # and build the .deb. The hosted runners are older, so both run in an
 # ubuntu:26.04 container; scripts/ci.sh does the same in any fresh 26.04.
 # When everything passes on main, the .deb becomes the pre-release
