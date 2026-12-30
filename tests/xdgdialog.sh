@@ -73,9 +73,11 @@ D import "$HANDLE" 60 dialog3 & D3=$!; shown dialog3
 check "its dialog goes to workspace 2" "$(wfield dialog3 ws)" 2
 kill $D3; wait $D3 2>/dev/null; gone dialog3
 
-# the parent named only after it is shown (0.3 s): moved to it then
+# the parent named only after it is shown (when told, SIGUSR1): moved to
+# it then
 D import "$HANDLE" 60 late dialog4 & D4=$!; shown dialog4
 check "late: first on the current workspace" "$(wfield dialog4 ws)" 1
+kill -USR1 $D4
 check "late: then on its parent's workspace" "$(wait_for 2 wfield dialog4 ws)" 2
 check "and over it" "$(near "$(centre dialog4)" "$PC")" yes
 kill $D4 $P; wait $D4 $P 2>/dev/null; gone dialog4; gone parent

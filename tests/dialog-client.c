@@ -5,12 +5,14 @@
 //       a 400x300 window; exports it (xdg-foreign v2), prints "handle H"
 //   dialog-client import HANDLE SECONDS [modal] [late] [v1] [TITLE]
 //       a 160x100 window whose parent is the exported one (set_parent_of);
-//       modal: says so (xdg-dialog-v1); late: names the parent only 0.3 s
-//       after it is shown; v1: xdg-foreign v1 (the handle from "export v1")
+//       modal: says so (xdg-dialog-v1); late: names the parent only when
+//       it gets SIGUSR1 (the test sends it once it has seen the dialog
+//       shown without one); v1: xdg-foreign v1 (the handle from "export v1")
 //   dialog-client export1 SECONDS [TITLE]   the same with xdg-foreign v1
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #define _GNU_SOURCE
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,12 @@ static struct zxdg_importer_v1 *importer1;
 static struct xdg_wm_dialog_v1 *wm_dialog;
 static struct wl_surface *surface;
 static int W = 400, H = 300, configured;
+// late: SIGUSR1 came, the parent is to be named now
+static volatile sig_atomic_t name_parent;
+static void on_usr1(int sig) {
+    (void)sig;
+    name_parent = 1;
+}
 
 static void global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     if (!strcmp(iface, wl_compositor_interface.name))
@@ -143,6 +151,13 @@ int main(int argc, char **argv) {
         W = 160;
         H = 100;
     }
+    if (late) {
+        // before the window exists, so the test's SIGUSR1 never finds the
+        // default action (which would end the program)
+        struct sigaction sa = {.sa_handler = on_usr1};
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGUSR1, &sa, NULL);
+    }
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy)
         return 1;
@@ -199,7 +214,8 @@ int main(int argc, char **argv) {
     double t0 = now();
     int parented = !late;
     while (wl_display_dispatch_timeout(dpy, &(struct timespec){0, 50000000}) >= 0) {
-        if (!parented && now() - t0 > 0.3) {
+        // the 50 ms timeout (or the signal's EINTR) brings it here soon
+        if (!parented && name_parent) {
             if (v1)
                 zxdg_imported_v1_set_parent_of(imp1, surface);
             else
