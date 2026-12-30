@@ -220,7 +220,7 @@ bool Output::hdrOn() const {
 void Output::applyHdr(bool wanted) {
     HdrPlan p = hdrPlanFor(wanted);
     if (p.blocker != HdrBlocker::None && p.blocker != m_hdrBlockerSaid)
-        wlr_log(WLR_INFO, "%s: no HDR: %s", wlr->name, hdrBlockerText(p.blocker));
+        wlr_log(WLR_INFO, "%s: HDR: %s", wlr->name, hdrBlockerText(p.blocker));
     m_hdrBlockerSaid = p.blocker;
     m_hdrWanted = p.on;
     hdrRefused = false; // the setting changed: tried again

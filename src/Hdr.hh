@@ -29,7 +29,8 @@ struct HdrPlan {
 // the renderer converts to it (an output color transform)
 HdrPlan hdrPlan(bool wanted, bool monitorCan, bool rendererCan);
 
-// for the log and the menu: "the monitor cannot", "it needs the Vulkan renderer"
+// for the log and the menu: "not supported by this monitor", "needs the
+// Vulkan renderer"
 const char *hdrBlockerText(HdrBlocker b);
 
 } // namespace fbwl

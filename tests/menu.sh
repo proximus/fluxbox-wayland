@@ -112,7 +112,7 @@ Configuration/
       On
       Fullscreen only
       Fullscreen games and video
-    HDR: the monitor cannot
+    HDR: not supported by this monitor
     Screen off/
       After 5 minutes
       After 10 minutes

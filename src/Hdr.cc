@@ -27,8 +27,8 @@ HdrPlan hdrPlan(bool wanted, bool monitorCan, bool rendererCan) {
 
 const char *hdrBlockerText(HdrBlocker b) {
     switch (b) {
-    case HdrBlocker::Monitor: return "the monitor cannot";
-    case HdrBlocker::Renderer: return "it needs the Vulkan renderer";
+    case HdrBlocker::Monitor: return "not supported by this monitor";
+    case HdrBlocker::Renderer: return "needs the Vulkan renderer";
     case HdrBlocker::None: break;
     }
     return "";

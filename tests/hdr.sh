@@ -4,7 +4,7 @@
 # hdrcan: the monitor takes PQ and BT.2020, hdrrenderer: the renderer
 # converts to it); a monitor or renderer that cannot is said once in the
 # log, and Configuration > Display says so instead of the HDR item. The
-# headless monitor cannot: HDR on itself is tested at the desk.
+# headless monitor does not support HDR: HDR on itself is tested at the desk.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -25,15 +25,15 @@ printf '! test\n' > $CFG/init-wayland
 FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1
 
 check "off by default; the headless monitor cannot, the software renderer neither" "$(hdr)" "0 0 0 0"
-check "nothing said while it is not wanted" "$(logged 'no HDR')" 0
-check "the menu says it cannot" "$($H remote _menutree | grep -c '^    HDR: the monitor cannot$')" 1
+check "nothing said while it is not wanted" "$(logged 'HDR: not supported')" 0
+check "the menu says the monitor does not support it" "$($H remote _menutree | grep -c '^    HDR: not supported by this monitor$')" 1
 
 printf '! test\nsession.screen0.output.HEADLESS-1.hdr:\ttrue\n' > $CFG/init-wayland
 reconfigure
-check "wanted: not on, the monitor cannot" "$(hdr)" "0 1 0 0"
-check "said in the log" "$(logged 'HEADLESS-1: no HDR: the monitor cannot')" 1
+check "wanted: not on, not supported by this monitor" "$(hdr)" "0 1 0 0"
+check "said in the log" "$(logged 'HEADLESS-1: HDR: not supported by this monitor')" 1
 reconfigure
-check "said once" "$(logged 'HEADLESS-1: no HDR: the monitor cannot')" 1
+check "said once" "$(logged 'HEADLESS-1: HDR: not supported by this monitor')" 1
 f=$(of frames)
 drew() { [ "$(of frames)" -gt "$f" ]; }
 $H remote "ToggleToolbarVisible" >/dev/null

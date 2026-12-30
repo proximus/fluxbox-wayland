@@ -1473,8 +1473,8 @@ static void testHdr() {
     CHECK(hdrPlan(true, false, true) == (P{false, HdrBlocker::Monitor}));
     CHECK(hdrPlan(true, true, false) == (P{false, HdrBlocker::Renderer}));
     CHECK(hdrPlan(true, false, false) == (P{false, HdrBlocker::Monitor})); // the monitor first
-    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Monitor)), std::string("the monitor cannot"));
-    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Renderer)), std::string("it needs the Vulkan renderer"));
+    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Monitor)), std::string("not supported by this monitor"));
+    CHECK_EQ(std::string(hdrBlockerText(HdrBlocker::Renderer)), std::string("needs the Vulkan renderer"));
 }
 
 static void testMimeDefaults() {
