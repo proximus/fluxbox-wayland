@@ -51,6 +51,7 @@ Keep this file in step with the code: a new setting gets a row here.
 | `screen0.focusModel` | init | `ClickFocus`, `MouseFocus` (or `SloppyFocus`), `StrictMouseFocus` | `ClickFocus` | Focus Model | click to focus, or the window under the pointer |
 | `screen0.tabFocusModel` | init | `ClickToTabFocus`, `MouseTabFocus` (or `SloppyTabFocus`) | `ClickToTabFocus` | Focus Model | a tab is shown on a click, or when the pointer is on it |
 | `screen0.focusNewWindows` | init | `true`, `false` | `true` | Focus Model | new windows get the focus |
+| `screen0.focusSameHead` | init | `true`, `false` | `false` | Focus Model → Keep Head | when the focused window goes (closed, minimized, another workspace), the focus goes only to a window on the monitor with the pointer, as in fluxbox (not while a window is moved) |
 | `screen0.autoRaise` | init | `true`, `false` | `true` | Focus Model | with mouse focus, the focused window is raised |
 | `session.autoRaiseDelay` | init | milliseconds | `250` | | how long the pointer stays before it is raised |
 | `screen0.clickRaises` | init | `true`, `false` | `true` | Focus Model | a click raises the window |
@@ -96,7 +97,7 @@ A right click on the toolbar where a tool has no menu of its own (an empty part 
 | `screen0.toolbar.widthPercent` | init | 1 … 100 | `100` | Toolbar → Width Percent | its width in percent of the monitor |
 | `screen0.toolbar.height` | init | pixels, 0: from the style | `0` | Toolbar → Height | its height |
 | `screen0.toolbar.layer` | init | `AboveDock`, `Dock`, `Top`, `Normal`, `Bottom`, `Desktop` (or a fluxbox layer number) | `Dock` | Toolbar → Layer | its layer |
-| `screen0.toolbar.onhead` | init | monitor number, from 1 | `1` | | on which monitor |
+| `screen0.toolbar.onhead` | init | monitor number, from 1 | `1` | toolbar menu → On Head (with several monitors) | on which monitor, numbered from the left; 0 (fluxbox: across all monitors) is the first |
 | `screen0.toolbar.autoHide` | init | `true`, `false` | `false` | Toolbar | hidden until the pointer touches its edge |
 | `screen0.toolbar.autoRaise` | init | `true`, `false` | `false` | Toolbar | above the dock layer while the pointer is on it |
 | `screen0.toolbar.maxOver` | init | `true`, `false` | `false` | Toolbar | maximized windows cover it |
@@ -113,7 +114,7 @@ A right click on the toolbar where a tool has no menu of its own (an empty part 
 |---|---|---|---|---|---|
 | `screen0.slit.placement` | init | `TopLeft`, `TopCenter`, `TopRight`, `LeftTop`, `LeftCenter`, `LeftBottom`, `RightTop`, `RightCenter`, `RightBottom`, `BottomLeft`, `BottomCenter`, `BottomRight` | `RightBottom` | Slit menu | where the dock apps are |
 | `screen0.slit.layer` | init | as `toolbar.layer` | `Dock` | Slit menu | its layer |
-| `screen0.slit.onhead` | init | monitor number, 0: the first | `0` | | on which monitor |
+| `screen0.slit.onhead` | init | monitor number, 0: the first | `0` | slit menu → On Head (with several monitors) | on which monitor, numbered from the left |
 | `screen0.slit.autoHide` | init | `true`, `false` | `false` | Slit menu | hidden until the pointer touches it |
 | `screen0.slit.autoRaise` | init | `true`, `false` | `false` | Slit menu | above the dock layer while the pointer is on it |
 | `screen0.slit.maxOver` | init | `true`, `false` | `false` | Slit menu | maximized windows cover it |
@@ -337,6 +338,5 @@ not use them (yet):
 | `screen0.slit.acceptKdeDockapps` | KDE dock apps, #29 |
 | `screen0.toolbar.button.<name>.label`, `.commands` | custom toolbar buttons, #10 |
 | `screen0.windowPlacement: AutoTabPlacement` | #36 |
-| `screen0.focusSameHead` | focus on one monitor (multi-monitor, #3) |
 | `screen0.opaqueMove` | Wayland windows always move live |
 | `session.cacheLife`, `session.cacheMax`, `session.colorsPerChannel`, `session.forcePseudoTransparency`, `session.ignoreBorder`, `session.configVersion` | X11 only (pixmap cache, colour depth, pseudo transparency) |

@@ -65,6 +65,7 @@ Configuration/
     Mouse Tab Focus
     --
     Focus New Windows
+    Keep Head
     Auto Raise
     Click Raises
   Maximize Options/

@@ -105,6 +105,23 @@ void addChoice(Menu &m, const std::string &label, const std::string &res, const 
     it.closeOnActivate = false;
 }
 
+// On Head: the monitor the toolbar or slit is on (toolbar.onhead,
+// slit.onhead), Head 1 the left one, like fluxbox' heads; fluxbox' All Heads
+// (one toolbar across all monitors) is not there: monitors on Wayland can
+// have each their own scale
+std::unique_ptr<Menu> onHeadMenu(Server &s, const std::string &title, const std::string &res, int def) {
+    auto m = std::make_unique<Menu>(s, title);
+    for (int i = 1; i <= static_cast<int>(s.outputs.size()); ++i) {
+        auto &it = m->addAction("Head " + std::to_string(i), [res, i](Server &s, CmdContext &) {
+            setAndApply(s, res, std::to_string(i));
+        });
+        // 0 (fluxbox: all heads) is the first one here
+        it.selected = [&s, res, def, i] { return std::max(1, s.config.scrInt(res, def)) == i; };
+        it.closeOnActivate = false;
+    }
+    return m;
+}
+
 std::unique_ptr<Menu> alphaMenu(Server &s, const std::string &title, const std::string &res) {
     auto m = std::make_unique<Menu>(s, title);
     for (int pct : {100, 90, 80, 70, 60, 50}) {
@@ -571,6 +588,8 @@ std::unique_ptr<Menu> slitMenu(Server &s) {
         for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})
             addChoice(*layer, layerName(l), "slit.layer", layerName(l), "Dock");
         menu.addSubmenu("Layer", std::move(layer));
+        if (s.outputs.size() > 1)
+            menu.addSubmenu("On Head", onHeadMenu(s, "Slit on Head", "slit.onhead", 0));
         addToggle(menu, "Auto hide", "slit.autoHide", false);
         addToggle(menu, "Auto raise", "slit.autoRaise", false);
         addToggle(menu, "Maximize Over", "slit.maxOver", false);
@@ -755,6 +774,8 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
         for (Layer l : {Layer::AboveDock, Layer::Dock, Layer::Top, Layer::Normal, Layer::Bottom, Layer::Desktop})
             addChoice(*layer, layerName(l), "toolbar.layer", layerName(l), "Dock");
         menu.addSubmenu("Layer", std::move(layer));
+        if (s.outputs.size() > 1)
+            menu.addSubmenu("On Head", onHeadMenu(s, "Toolbar on Head", "toolbar.onhead", 1));
         // vertical placements: not yet (#10)
         auto place = std::make_unique<Menu>(s, "Placement");
         for (auto [label, value] : {std::pair{"Top Left", "TopLeft"}, std::pair{"Top Center", "TopCenter"},
@@ -786,6 +807,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         addChoice(*focus, "Mouse Tab Focus", "tabFocusModel", "SloppyTabFocus", "ClickToTabFocus");
         focus->addSeparator();
         addToggle(*focus, "Focus New Windows", "focusNewWindows", true);
+        addToggle(*focus, "Keep Head", "focusSameHead", false);
         addToggle(*focus, "Auto Raise", "autoRaise", true);
         addToggle(*focus, "Click Raises", "clickRaises", true);
         menu.addSubmenu("Focus Model", std::move(focus));

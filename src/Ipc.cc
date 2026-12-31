@@ -470,11 +470,11 @@ std::string Ipc::handle(const std::string &line) {
         return "none";
     }
     if (cmd == "_menus") {
-        // _menus: the open menus, the top one first, each "x,y WxH"
+        // _menus: the open menus, the top one first, each "x,y WxH TITLE"
         std::string out;
         for (Menu *m = s.openMenu(); m; m = m->openSubmenu)
             out += std::to_string(m->x) + "," + std::to_string(m->y) + " " + std::to_string(m->width) + "x" +
-                   std::to_string(m->height) + "\n";
+                   std::to_string(m->height) + " " + m->title + "\n";
         return out.empty() ? "closed" : out;
     }
     if (cmd == "_menuwidth") {

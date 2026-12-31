@@ -1950,15 +1950,22 @@ void Server::revertFocus() {
         return;
     }
     focusedLayer = nullptr;
+    // fluxbox' focusSameHead (Focus Model > Keep Head): only a window on the
+    // monitor with the pointer, else none; not while the focused window is
+    // moved (to another monitor perhaps)
+    Output *head = config.scrBool("focusSameHead", false) && !(m_grab.mode == Grab::Move && m_grab.win == focused)
+                       ? cursorOutput()
+                       : nullptr;
+    auto onHead = [&](const Window *w) { return !head || outputForWindow(w) == head; };
     for (Window *w : focusOrder) {
         if (w == focused)
             continue;
-        if (w->isVisible() && !w->focusHidden) {
+        if (w->isVisible() && !w->focusHidden && onHead(w)) {
             focusWindow(w, false);
             return;
         }
     }
-    if (focused && focused->isVisible()) {
+    if (focused && focused->isVisible() && onHead(focused)) {
         focusWindow(focused, false);
         return;
     }

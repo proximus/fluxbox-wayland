@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <random>
+#include <set>
 
 namespace fbwl {
 
@@ -56,7 +57,9 @@ bool isImageFile(const std::string &f) {
     return false;
 }
 
-std::string randomImage(const std::string &dir) {
+// a random picture in dir; not one of `taken` (another monitor shows it)
+// while there are others
+std::string randomImage(const std::string &dir, const std::set<std::string> &taken = {}) {
     std::vector<std::string> files;
     for (const auto &f : listDirectory(dir))
         if (isImageFile(f) && !isDirectory(dir + "/" + f))
@@ -75,6 +78,12 @@ std::string randomImage(const std::string &dir) {
     }
     if (files.empty())
         return {};
+    std::vector<std::string> free;
+    for (const auto &f : files)
+        if (!taken.count(f))
+            free.push_back(f);
+    if (!free.empty())
+        files.swap(free);
     static std::mt19937 rng{std::random_device{}()};
     return files[std::uniform_int_distribution<size_t>(0, files.size() - 1)(rng)];
 }
@@ -281,7 +290,14 @@ void Background::render(Output *o) {
     if (m_randomPerOutput) {
         std::string &pick = m_randomPick[o->name()];
         if (pick.empty() || !fileExists(pick)) { // new monitor, or the file is gone
-            pick = randomImage(m_randomDir);
+            // like fbsetbg -r for each head: a picture of its own while the
+            // folder has enough
+            std::set<std::string> taken;
+            for (Output *other : m_server.outputs)
+                if (other != o)
+                    if (auto it = m_randomPick.find(other->name()); it != m_randomPick.end() && !it->second.empty())
+                        taken.insert(it->second);
+            pick = randomImage(m_randomDir, taken);
             wlr_log(WLR_INFO, "background: %s shows %s", o->name().c_str(), pick.c_str());
         }
         path = pick;
