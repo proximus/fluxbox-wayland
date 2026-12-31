@@ -39,10 +39,10 @@ session.screen0.toolbar.placement: $1
 session.screen0.toolbar.widthPercent: 80
 session.screen0.toolbar.tools: workspacename, button.one, button.none, spacer_30, spacer_0, spacer_x, iconbar, spacer, button.right, clock
 session.screen0.toolbar.button.one.label: One
-session.screen0.toolbar.button.one.commands: Exec touch $FBWL_RUN/tbv-b1 : Exec touch $FBWL_RUN/tbv-b2 : Exec touch $FBWL_RUN/tbv-b3
+session.screen0.toolbar.button.one.commands: Exec touch $FBWL_RUN/tbv-b1 : : Exec touch $FBWL_RUN/tbv-b3
 session.screen0.toolbar.button.none.commands: Exec true
 session.screen0.toolbar.button.right.label: Right
-session.screen0.toolbar.button.right.commands: Exec touch $FBWL_RUN/tbv-r1
+session.screen0.toolbar.button.right.commands: Exec touch $FBWL_RUN/tbv-r1::Exec touch $FBWL_RUN/tbv-r2
 EOT
 }
 init LeftCenter
@@ -73,7 +73,8 @@ check "the buttons one above the other, the first one lower (it reads upwards)" 
 I move $(button_mid first) click 1
 check "a click on the first one's button focuses it" "$(wait_for first focused_title)" first
 
-# button.one: a command for each mouse button
+# button.one: a command for each mouse button ("a : : b": left a, middle
+# none, right b, like fluxbox)
 mid() { tool "$1" | awk -F+ -v x="$(gx)" -v y="$(gy)" -v w="$(gw)" -v len="$(gh)" -v edge="$2" \
     '{ a = $1 + $2 / 2; if (edge == "left") printf "%d %d", x + w / 2, y + len - 1 - a; else printf "%d %d", x + w / 2, y + 1 + a }'; }
 rm -f $FBWL_RUN/tbv-b1 $FBWL_RUN/tbv-b2 $FBWL_RUN/tbv-b3
@@ -81,9 +82,11 @@ I move $(mid button.one left) click 1
 check "button.one, the left button: its first command" "$(wait_until test -e $FBWL_RUN/tbv-b1; ls $FBWL_RUN/tbv-b1 2>/dev/null | wc -l)" 1
 I move $(mid button.one left) click 3
 check "the right button: its third" "$(wait_until test -e $FBWL_RUN/tbv-b3; ls $FBWL_RUN/tbv-b3 2>/dev/null | wc -l)" 1
-check "the middle one not" "$(ls $FBWL_RUN/tbv-b2 2>/dev/null | wc -l)" 0
+rm -f $FBWL_RUN/tbv-b1 $FBWL_RUN/tbv-b3
+I move $(mid button.one left) click 2
+check "the middle one (blank): nothing, no menu" "$(ls $FBWL_RUN/tbv-b1 $FBWL_RUN/tbv-b3 2>/dev/null | wc -l) $($H remote _menu)" "0 closed"
 I move $(mid button.right left) click 3
-check "a mouse button without a command: the toolbar menu" "$(wait_for open $H remote _menu)" open
+check "the right button without a command: the toolbar menu" "$(wait_for open $H remote _menu)" open
 $H remote HideMenus >/dev/null
 check "Placement: twelve in the toolbar menu, as in the slit menu" "$($H remote _menutree | awk '/^    Placement\/$/ {p=1; next} p && /^      / {n++; next} p {p=0} END {print n+0}')" 24
 $H stop >/dev/null 2>&1
@@ -107,6 +110,9 @@ check "a click on its button focuses it" "$(wait_for first focused_title)" first
 rm -f $FBWL_RUN/tbv-r1
 I move $(mid button.right right) click 1
 check "button.right clicked where it is" "$(wait_until test -e $FBWL_RUN/tbv-r1; ls $FBWL_RUN/tbv-r1 2>/dev/null | wc -l)" 1
+rm -f $FBWL_RUN/tbv-r2
+I move $(mid button.right right) click 2
+check "\"a::b\": b is the middle button's" "$(wait_until test -e $FBWL_RUN/tbv-r2; ls $FBWL_RUN/tbv-r2 2>/dev/null | wc -l)" 1
 $H stop >/dev/null 2>&1
 kill $C1 $C2 2>/dev/null
 

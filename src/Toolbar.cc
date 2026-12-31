@@ -158,17 +158,21 @@ void Toolbar::reconfigure() {
             }
         } else if (n.rfind("button.", 0) == 0) {
             // like fluxbox: its label (none: no button) and a command for
-            // each mouse button, separated by ':' (empty ones left out)
+            // each mouse button: each run of text between the ':' is one
+            // (fluxbox' stringtok), so "a : : b" is a for the left button
+            // and b for the right one, the blank middle one none; "a::b"
+            // is a and b
             tool.type = ToolType::Button;
             std::string res = "toolbar." + trim(t);
             tool.label = trim(c.scr(res + ".label", ""));
             if (tool.label.empty())
                 continue;
-            for (const std::string &part : split(c.scr(res + ".commands", ""), ':')) {
-                if (part.empty())
-                    continue;
-                std::string text = trim(part);
+            std::string cmds = c.scr(res + ".commands", "");
+            for (size_t p = cmds.find_first_not_of(':'); p != std::string::npos; p = cmds.find_first_not_of(':', p)) {
+                size_t e = cmds.find(':', p);
+                std::string text = trim(cmds.substr(p, e == std::string::npos ? std::string::npos : e - p));
                 tool.commands.push_back(text.empty() ? nullptr : std::shared_ptr<Command>(buildCommand(m_server, text)));
+                p = e;
             }
         } else
             continue;
@@ -1200,7 +1204,7 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     ToolType tt = m_tools[ti].type;
     if (tt == ToolType::Button) {
         // like fluxbox' button tools: the command of that mouse button;
-        // without one the toolbar menu (the right button)
+        // the right one without one: the toolbar menu
         std::shared_ptr<Command> cmd =
             btn >= 1 && btn <= static_cast<int>(m_tools[ti].commands.size()) ? m_tools[ti].commands[btn - 1] : nullptr;
         if (clicked && cmd) {
