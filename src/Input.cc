@@ -276,7 +276,9 @@ void Server::initInput() {
 
     m_requestCursor.connect(&seat->events.request_set_cursor, [this](void *d) {
         auto *ev = static_cast<wlr_seat_pointer_request_set_cursor_event *>(d);
-        if (grabActive())
+        // locked: the cursor is ours (Server::showLockedCursor), not the lock
+        // screen's (swaylock hides it, the screen would look dead)
+        if (grabActive() || locked)
             return;
         if (seat->pointer_state.focused_client != ev->seat_client)
             return;
@@ -921,9 +923,14 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
     if (dragTree)
         wlr_scene_node_set_position(&dragTree->node, static_cast<int>(cx), static_cast<int>(cy));
     if (locked) {
-        // only a lock surface gets the pointer, and its program says what
-        // the cursor shows (swaylock: none); over the black of a monitor
-        // without one there is no cursor, an OLED is not to keep one lit
+        // only a lock surface gets the pointer. The cursor shows while the
+        // mouse moves, so the screen is seen to be alive, and goes a moment
+        // after (an OLED is not to keep it lit); not on its own (locking, a
+        // lock surface shown), and not as the lock screen asks
+        if (from_device)
+            showLockedCursor();
+        else if (!m_lockCursorShown)
+            hideCursor();
         double sx = 0, sy = 0;
         wlr_surface *surface = nullptr;
         wlr_scene_node *node = inputNodeAt(cx, cy, &sx, &sy);
@@ -937,7 +944,6 @@ void Server::processCursorMotion(uint32_t time, bool from_device) {
             wlr_seat_pointer_notify_motion(seat, time, sx, sy);
         } else {
             wlr_seat_pointer_notify_clear_focus(seat);
-            hideCursor();
         }
         m_pointerFocusSurface = surface;
         return;

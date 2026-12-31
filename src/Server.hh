@@ -394,6 +394,11 @@ public:
     std::string describeSurface(wlr_surface *surf) const;
     void setCursorImage(const char *name);
     void hideCursor(); // no cursor image: over the black of a locked screen
+    // locked: the cursor is ours, shown while the mouse moves (the screen
+    // is alive) and gone kLockCursorMs after it stopped (an OLED)
+    static constexpr int kLockCursorMs = 3000;
+    void showLockedCursor();
+    void endLockedCursor();
     // what the cursor shows: an xcursor name, "client" (a program's image)
     // or "none" (_cursor)
     std::string cursorShows = "default";
@@ -591,6 +596,8 @@ private:
     Listener m_grabBufferDestroy;
     void setGrabBuffer(wlr_scene_buffer *b);
     wl_event_source *m_autoRaiseTimer = nullptr;
+    wl_event_source *m_lockCursorTimer = nullptr; // hides the cursor while locked
+    bool m_lockCursorShown = false;
     Window *m_autoRaiseTarget = nullptr;
     int m_exitCode = 0;
     bool m_restart = false;

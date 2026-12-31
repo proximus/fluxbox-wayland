@@ -127,8 +127,8 @@ struct Server::SessionLock {
             sf->tree = wlr_scene_subsurface_tree_create(s.lockTree, ls->surface);
             wlr_scene_node_set_position(&sf->tree->node, o->box.x, o->box.y);
             wlr_session_lock_surface_v1_configure(ls, o->box.width, o->box.height);
-            // the pointer to it when it is under it (swaylock hides the cursor
-            // then), without waiting for the mouse to move: at the first commit
+            // the pointer to it when it is under it, without waiting for the
+            // mouse to move (keys and clicks go to it): at the first commit
             // it is mapped in, not at its map, which comes before the scene has
             // its picture (this listener comes after the scene's)
             sf->commit.connect(&ls->surface->events.commit, [this, ls, sf](void *) {
@@ -177,6 +177,7 @@ struct Server::SessionLock {
             s.revertFocus();
             // the cursor back: the arrow, and to what is under it (a
             // program sets its own when the pointer enters it)
+            s.endLockedCursor();
             s.setCursorImage("default");
             s.processCursorMotion(s.nowMsec(), false);
         });
@@ -205,8 +206,9 @@ struct Server::SessionLock {
             wlr_scene_node_lower_to_bottom(&o->lockBlank->node);
         }
         wlr_seat_keyboard_notify_clear_focus(s.seat);
-        // the pointer leaves the session's programs, the cursor goes until a
-        // lock surface is under it
+        // the pointer leaves the session's programs; the cursor goes until
+        // the mouse moves
+        s.endLockedCursor();
         s.processCursorMotion(s.nowMsec(), false);
         wlr_session_lock_v1_send_locked(l);
     }
@@ -280,6 +282,8 @@ Server::~Server() {
         wl_event_source_remove(m_trial.timer);
     if (m_autoRaiseTimer)
         wl_event_source_remove(m_autoRaiseTimer);
+    if (m_lockCursorTimer)
+        wl_event_source_remove(m_lockCursorTimer);
     for (auto *src : m_signalSources)
         wl_event_source_remove(src);
     m_signalSources.clear();
@@ -764,7 +768,8 @@ void Server::initProtocols() {
     cursorShape = wlr_cursor_shape_manager_v1_create(display, 1);
     m_cursorShapeRequest.connect(&cursorShape->events.request_set_shape, [this](void *d) {
         auto *ev = static_cast<wlr_cursor_shape_manager_v1_request_set_shape_event *>(d);
-        if (grabActive() || ev->seat_client != seat->pointer_state.focused_client)
+        // locked: the cursor is ours (Server::showLockedCursor)
+        if (grabActive() || locked || ev->seat_client != seat->pointer_state.focused_client)
             return;
         dropX11Cursor();
         wlr_cursor_set_xcursor(cursor, xcursorMgr, wlr_cursor_shape_v1_name(ev->shape));
@@ -2711,6 +2716,27 @@ void Server::hideCursor() {
     dropX11Cursor();
     wlr_cursor_unset_image(cursor);
     cursorShows = "none";
+}
+
+void Server::showLockedCursor() {
+    if (!m_lockCursorTimer)
+        m_lockCursorTimer = wl_event_loop_add_timer(loop, [](void *d) -> int {
+            auto *s = static_cast<Server *>(d);
+            s->m_lockCursorShown = false;
+            if (s->locked)
+                s->hideCursor();
+            return 0;
+        }, this);
+    if (!m_lockCursorShown || cursorShows != "default")
+        setCursorImage("default");
+    m_lockCursorShown = true;
+    wl_event_source_timer_update(m_lockCursorTimer, kLockCursorMs);
+}
+
+void Server::endLockedCursor() {
+    m_lockCursorShown = false;
+    if (m_lockCursorTimer)
+        wl_event_source_timer_update(m_lockCursorTimer, 0);
 }
 
 // X11 applications give cursors in X11 pixels (a game's cursor image, or
