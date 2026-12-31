@@ -262,8 +262,13 @@ Keys fluxbox-wayland reads beyond fluxbox 1.3, or that changed:
 | `window.menuicon.pixmap` (also `.focus`/`.unfocus`) | image | the MenuIcon button; without it the menu symbol |
 | `menu.frame.justify`, `menu.title.justify` | `left`, `center`, `right` | fluxbox' own: menu entries and titles (e.g. in the overlay: all menus left aligned whatever the style) |
 | `window.roundCorners` | `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight` (any of them, e.g. `TopLeft TopRight`) | fluxbox' own: round window corners, the top ones where there is a titlebar, the bottom ones where there is a handle (a shaded window's too); a maximized window keeps them, a fullscreen one is square. Smooth (antialiased) instead of fluxbox' 8x8 pixel mask, about as big; a click in a cut out corner goes to what is under it |
-| `menu.roundCorners` | the same | fluxbox' own: round menu corners |
+| `window.roundCorners.radius` | pixels, 0: square (default 8, fluxbox' size) | how round the window corners are |
+| `menu.roundCorners` | the same as `window.roundCorners` | fluxbox' own: round menu corners |
+| `menu.roundCorners.radius` | pixels, 0: square (default 8) | how round the menu corners are |
 | `toolbar.shaped` | `true`, `false` | fluxbox' own: round toolbar corners where it stands off the screen's edges (BottomCenter: its top two; LeftTop: its bottom right) |
+| `toolbar.shaped.radius` | pixels, 0: square (default 8) | how round they are |
+| `slit.shaped` | `true`, `false` | round slit corners where it stands off the screen's edges, like the toolbar's (RightCenter: its left two). A dock app that fills the slit to its edge is not cut (it is the program's own picture): the corners show where the slit's border or bevel is around the dock apps |
+| `slit.shaped.radius` | pixels, 0: square (default 8) | how round they are |
 
 ## Environment
 

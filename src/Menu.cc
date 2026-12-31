@@ -202,7 +202,7 @@ void Menu::render() {
             it->label = it->intLabel + ": " + std::to_string(std::clamp(it->intGet(), it->intMin, it->intMax));
     const MenuTheme &t = server.theme.menu;
     double scale = server.renderScale;
-    m_image->setCorners(t.corners); // menu.roundCorners
+    m_image->setCorners(t.corners, cornerRadius(width, height, t.cornerRadius)); // menu.roundCorners
     m_image->draw(width, height, scale, [&](cairo_t *cr) {
         int bw = t.borderWidth;
         cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());

@@ -121,8 +121,18 @@ static void testCorners() {
     }
     CHECK(row0 >= 5 && row0 <= 6 && row5 <= 1);
     // a box smaller than two radii: a smaller radius, the middle kept
-    CHECK(cornerRadius(10, 10) == 5 && cornerRadius(200, 100) == r);
-    CHECK(!inCutCorner(5, 5, 10, 10, all, cornerRadius(10, 10)) && inCutCorner(0.2, 0.2, 10, 10, all, cornerRadius(10, 10)));
+    CHECK(cornerRadius(10, 10, r) == 5 && cornerRadius(200, 100, r) == r && cornerRadius(200, 100, 16) == 16);
+    CHECK(!inCutCorner(5, 5, 10, 10, all, cornerRadius(10, 10, r)) &&
+          inCutCorner(0.2, 0.2, 10, 10, all, cornerRadius(10, 10, r)));
+    // fluxbox' toolbar.shaped table (and the slit's)
+    CHECK(cornersOffEdges("BottomCenter") == (CornerTopLeft | CornerTopRight));
+    CHECK(cornersOffEdges("TopLeft") == CornerBottomRight && cornersOffEdges("TopRight") == CornerBottomLeft);
+    CHECK(cornersOffEdges("LeftTop") == CornerBottomRight && cornersOffEdges("leftbottom") == CornerTopRight);
+    CHECK(cornersOffEdges("RightCenter") == (CornerTopLeft | CornerBottomLeft));
+    CHECK(cornersOffEdges("RightBottom") == CornerTopLeft && cornersOffEdges("middle") == 0);
+    // the style's radius: 16 cuts deeper than 8, 0 nothing
+    CHECK(inCutCorner(3.5, 3.5, 200, 100, all, 16) && !inCutCorner(3.5, 3.5, 200, 100, all, r));
+    CHECK(!inCutCorner(0.5, 0.5, 200, 100, all, cornerRadius(200, 100, 0)));
 }
 
 static void testColor() {

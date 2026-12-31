@@ -1,6 +1,7 @@
 // Slit.cc - fluxbox' slit for X11 dock apps.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Slit.hh"
+#include "Corners.hh"
 #include "Client.hh"
 #include "Output.hh"
 #include "StringUtil.hh"
@@ -188,6 +189,10 @@ void Slit::render() {
     if (W <= 0 || H <= 0)
         return;
     double scale = m_server.renderScale;
+    // slit.shaped: the corners away from the screen's edges (dock apps on
+    // them are not cut: they are the programs' own pictures)
+    m_frame->setCorners(t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0,
+                        cornerRadius(W, H, t.shapeRadius));
     m_frame->draw(W, H, scale, [&](cairo_t *cr) {
         if (bw > 0) {
             cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());

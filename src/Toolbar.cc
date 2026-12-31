@@ -380,21 +380,9 @@ void Toolbar::arrange() {
     bool vert = vertical();
     // toolbar.shaped (the style): round corners where it stands off the
     // screen's edges, as in fluxbox' table (BottomCenter: its top two)
-    {
-        bool lo = end == "left" || end == "top", hi = end == "right" || end == "bottom";
-        // its two corners away from the edge: a towards the edge's start
-        // (left, top), b towards its end (right, bottom)
-        unsigned a = 0, b = 0;
-        switch (m_edge) {
-        case Edge::Top: a = CornerBottomLeft, b = CornerBottomRight; break;
-        case Edge::Bottom: a = CornerTopLeft, b = CornerTopRight; break;
-        case Edge::Left: a = CornerTopRight, b = CornerBottomRight; break;
-        case Edge::Right: a = CornerTopLeft, b = CornerBottomLeft; break;
-        }
-        // at the edge's start (TopLeft, LeftTop) the one towards the middle
-        // is round, at its end the other, in the middle both
-        m_shapeCorners = lo ? b : hi ? a : a | b;
-    }
+    m_shapeCorners = cornersOffEdges(place);
+    if (!m_shapeCorners)
+        m_shapeCorners = cornersOffEdges("BottomCenter"); // a placement it does not know: there
     int pct = std::clamp(m_server.config.scrInt("toolbar.widthPercent", 100), 1, 100);
     m_w = (vert ? ob.height : ob.width) * pct / 100 - 2 * bw;
     int W = physW(), H = physH();
@@ -720,7 +708,7 @@ void Toolbar::draw() {
     // speaker) stay upright, turned back around their middle
     double turn = m_edge == Edge::Right ? M_PI / 2 : m_edge == Edge::Left ? -M_PI / 2 : 0;
 
-    m_image->setCorners(t.shaped ? m_shapeCorners : 0);
+    m_image->setCorners(t.shaped ? m_shapeCorners : 0, cornerRadius(physW(), physH(), t.shapeRadius));
     m_image->draw(physW(), physH(), scale, [&](cairo_t *cr) {
         if (m_edge == Edge::Right) {
             cairo_translate(cr, H, 0);

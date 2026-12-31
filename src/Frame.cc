@@ -127,7 +127,7 @@ void Frame::layout() {
     if (shaded_title && (m_win.deco & DECO_HANDLE))
         title_corners |= round & (CornerBottomLeft | CornerBottomRight);
     // the frame's radius for both, the handle lower than it
-    double radius = cornerRadius(fw, fh);
+    double radius = cornerRadius(fw, fh, th.cornerRadius);
     m_title->setCorners(title_corners, radius);
     m_handle->setCorners(round & (CornerBottomLeft | CornerBottomRight), radius);
 

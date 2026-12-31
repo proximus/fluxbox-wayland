@@ -14,12 +14,20 @@ enum Corner : unsigned { CornerTopLeft = 1, CornerTopRight = 2, CornerBottomLeft
 // case and order, anything between ("TopLeft TopRight")
 unsigned parseCorners(const std::string &s);
 
-// The radius in logical pixels. fluxbox cuts its corners with an 8x8 pixel
-// mask; a quarter circle of 8 cuts as many pixels, and is smooth at any
-// scale.
-inline constexpr double kCornerRadius = 8.0;
-// the radius for a box w x h: smaller in one less than twice as wide or high
-double cornerRadius(double w, double h);
+// The default radius in logical pixels. fluxbox cuts its corners with an
+// 8x8 pixel mask; a quarter circle of 8 cuts as many pixels, and is smooth
+// at any scale. The style can say another (window.roundCorners.radius,
+// menu.roundCorners.radius, toolbar.shaped.radius).
+inline constexpr int kCornerRadius = 8;
+// The corners a bar at a fluxbox placement (TopLeft ... RightBottom, any
+// case) has away from the screen's edges, as fluxbox' toolbar.shaped
+// table: at the start of an edge (TopLeft, LeftTop) the one towards the
+// middle, at its end the other, in the middle (BottomCenter) both.
+unsigned cornersOffEdges(const std::string &placement);
+
+// the radius `want` (0: square) for a box w x h, smaller in one less than
+// twice as wide or high
+double cornerRadius(double w, double h, double want);
 
 // Cuts out (transparent, antialiased) what is outside the round corners
 // (radius r) of the box 0,0,w,h, in the context's coordinates. The box may

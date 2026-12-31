@@ -79,10 +79,8 @@ bool SceneImage::acceptsInput(wlr_scene_buffer *b, double *sx, double *sy) {
     if (!a)
         return true;
     const SceneImage *img = reinterpret_cast<Addon *>(a)->image;
-    return !inCutCorner(*sx, *sy, img->m_w, img->m_h, img->m_corners, img->radius());
+    return !inCutCorner(*sx, *sy, img->m_w, img->m_h, img->m_corners, img->m_radius);
 }
-
-double SceneImage::radius() const { return m_radius > 0 ? m_radius : cornerRadius(m_w, m_h); }
 
 wlr_scene_node *SceneImage::node() { return &m_buffer->node; }
 
@@ -106,7 +104,7 @@ void SceneImage::draw(int w, int h, double scale, const std::function<void(cairo
     cairo_save(cr);
     paint(cr);
     cairo_restore(cr);
-    cutCorners(cr, w, h, m_corners, radius());
+    cutCorners(cr, w, h, m_corners, m_radius);
     cairo_destroy(cr);
     wlr_buffer *buf = bufferFromCairo(s);
     cairo_surface_destroy(s);

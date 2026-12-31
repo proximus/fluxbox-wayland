@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace fbwl {
@@ -19,7 +20,32 @@ unsigned parseCorners(const std::string &s) {
     return c;
 }
 
-double cornerRadius(double w, double h) { return std::max(0.0, std::min({kCornerRadius, w / 2, h / 2})); }
+unsigned cornersOffEdges(const std::string &placement) {
+    std::string p = toLower(placement);
+    // the edge first, then where along it
+    struct Edge {
+        const char *name;
+        unsigned start, end; // the corners away from it, towards the edge's start (left, top) and end
+    };
+    static const Edge edges[] = {{"top", CornerBottomLeft, CornerBottomRight},
+                                 {"bottom", CornerTopLeft, CornerTopRight},
+                                 {"left", CornerTopRight, CornerBottomRight},
+                                 {"right", CornerTopLeft, CornerBottomLeft}};
+    for (const Edge &e : edges) {
+        size_t n = strlen(e.name);
+        if (p.compare(0, n, e.name) != 0)
+            continue;
+        std::string along = p.substr(n);
+        if (along == "left" || along == "top")
+            return e.end;
+        if (along == "right" || along == "bottom")
+            return e.start;
+        return e.start | e.end;
+    }
+    return 0;
+}
+
+double cornerRadius(double w, double h, double want) { return std::max(0.0, std::min({want, w / 2, h / 2})); }
 
 void cutCorners(cairo_t *cr, double w, double h, unsigned corners, double r) {
     if (!corners || r <= 0)

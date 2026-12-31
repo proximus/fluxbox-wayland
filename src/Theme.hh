@@ -44,6 +44,7 @@ struct WindowTheme {
     bool tabBorderColorSet = false;
     Color tabBorderColor = Color::rgb(0, 0, 0);
     unsigned corners = 0; // window.roundCorners (Corner bits)
+    int cornerRadius = 8;  // window.roundCorners.radius
     int effectiveTitleHeight() const;
     int buttonSize() const { return effectiveTitleHeight() - 2 * bevelWidth; }
 };
@@ -56,6 +57,7 @@ struct MenuTheme {
     int borderWidth = 1;
     int bevelWidth = 1;
     unsigned corners = 0; // menu.roundCorners (Corner bits)
+    int cornerRadius = 8;  // menu.roundCorners.radius
     int itemHeight = 0;  // 0 = from font
     int titleHeight = 0; // 0 = from font
     enum class Bullet { Empty, Square, Triangle, Diamond } bullet = Bullet::Empty;
@@ -71,6 +73,7 @@ struct ToolbarTheme {
     int borderWidth = 0;
     int bevelWidth = 1;
     int height = 0;
+    int shapeRadius = 8; // toolbar.shaped.radius
     bool shaped = false;
 
     Texture workspace, clock, button, buttonPressed;
@@ -91,6 +94,10 @@ struct SlitTheme {
     Color borderColor = Color::rgb(0, 0, 0);
     int borderWidth = 0;
     int bevelWidth = 0;
+    // slit.shaped (fluxbox-wayland): round corners away from the screen's
+    // edges, like the toolbar's; slit.shaped.radius
+    bool shaped = false;
+    int shapeRadius = 8;
 };
 
 struct BackgroundTheme {

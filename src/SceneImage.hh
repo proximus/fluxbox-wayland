@@ -34,9 +34,8 @@ public:
     void setPosition(int x, int y);
     void setEnabled(bool on);
     void setOpacity(float a);
-    // its round corners (Corner bits), from the next draw; their radius
-    // (0: the one for its own size, cornerRadius)
-    void setCorners(unsigned corners, double radius = 0) {
+    // its round corners (Corner bits) and their radius, from the next draw
+    void setCorners(unsigned corners, double radius) {
         m_corners = corners;
         m_radius = radius;
     }
@@ -61,7 +60,6 @@ private:
     int m_w = 0, m_h = 0;
     unsigned m_corners = 0;
     double m_radius = 0;
-    double radius() const;
 };
 
 } // namespace fbwl

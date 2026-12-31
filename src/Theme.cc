@@ -294,6 +294,7 @@ void Theme::apply() {
     if (w.tabBorderColorSet)
         w.tabBorderColor = L.color({"window.tab.border.color"}, black);
     w.corners = parseCorners(L.get({"window.roundCorners"}).value_or(""));
+    w.cornerRadius = L.integer({"window.roundCorners.radius"}, kCornerRadius, 0, 100);
 
     // --- menu ----------------------------------------------------------------
     MenuTheme &m = menu;
@@ -301,6 +302,7 @@ void Theme::apply() {
     L.texture(m.frame, {"menu.frame"}, "flat solid", grey, grey);
     L.texture(m.hilite, {"menu.hilite"}, "flat solid", white, white);
     m.corners = parseCorners(L.get({"menu.roundCorners"}).value_or(""));
+    m.cornerRadius = L.integer({"menu.roundCorners.radius"}, kCornerRadius, 0, 100);
     m.titleText.font = L.font({"menu.title.font"}, "sans-9:bold");
     m.titleText.color = L.color({"menu.title.textColor"}, white);
     m.titleText.justify = L.justify({"menu.title.justify"}, Justify::Left);
@@ -336,6 +338,7 @@ void Theme::apply() {
     t.bevelWidth = L.integer({"toolbar.bevelWidth", "bevelWidth"}, 1, 0, 20);
     t.height = L.integer({"toolbar.height"}, 0, 0, 200);
     t.shaped = toBool(L.get({"toolbar.shaped"}).value_or("false"));
+    t.shapeRadius = L.integer({"toolbar.shaped.radius"}, kCornerRadius, 0, 100);
     L.texture(t.workspace, {"toolbar.workspace", "toolbar.label"}, "parentrelative", grey, grey);
     L.texture(t.clock, {"toolbar.clock"}, "parentrelative", grey, grey);
     L.texture(t.button, {"toolbar.button"}, "parentrelative", grey, grey);
@@ -376,6 +379,8 @@ void Theme::apply() {
     sl.borderWidth = L.integer({"slit.borderWidth", "borderWidth"}, 0, 0, 50);
     sl.borderColor = L.color({"slit.borderColor", "borderColor"}, black);
     sl.bevelWidth = L.integer({"slit.bevelWidth", "bevelWidth"}, 0, 0, 20);
+    sl.shaped = toBool(L.get({"slit.shaped"}).value_or("false"));
+    sl.shapeRadius = L.integer({"slit.shaped.radius"}, kCornerRadius, 0, 100);
 
     // --- background ----------------------------------------------------------
     BackgroundTheme &bg = background;

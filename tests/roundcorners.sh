@@ -3,8 +3,10 @@
 # out of the frame where it has a titlebar (top) or a handle (bottom; a
 # shaded window's too), as fluxbox does: a maximized window keeps them, a
 # fullscreen one (no decorations) is square; menu.roundCorners; the
-# style's toolbar.shaped (the corners off the screen's edge). The desktop
-# shows where they are cut, and a click there goes to what is under them.
+# style's toolbar.shaped (the corners off the screen's edge) and slit.shaped
+# (fluxbox-wayland); the radius from the style (window.roundCorners.radius,
+# 0: square). The desktop shows where they are cut, and a click there goes
+# to what is under them.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -113,10 +115,37 @@ $H remote HideMenus >/dev/null
 TG=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p')
 check "toolbar.shaped at BottomCenter: its top corners, not the ones at the screen's edge" "$(corners "$TG")" "desk desk frame frame"
 
+# the radius: 16 cuts deeper than 8 (3,3 in from the corner goes too), 0 none
+$H remote "MacroCmd {Maximize} {MoveTo 100 100}" >/dev/null
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 16\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+GA=$(wfield A geom)
+deeper() { echo "$GA" | awk -F, '{print $1 + 3, $2 + 3}' | { read x y; [ "$(px $x $y)" = "$DESK" ] && echo desk || echo frame; }; }
+check "window.roundCorners.radius 16: cut deeper" "$(deeper)" desk
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 0\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+check "radius 0: square" "$(corners "$(wfield A geom)")" "frame frame frame frame"
+
 # without roundCorners in the style: square
 : > $CFG/overlay
 reconfigure; drawn; sleep 0.3; shot
 check "a style without them: square" "$(corners "$(wfield A geom)")" "frame frame frame frame"
+
+# slit.shaped: at RightCenter its two left corners (a dock app inside its
+# bevel, so the slit's own picture is at the corners)
+X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
+if DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
+    printf 'slit.shaped: true\nslit.bevelWidth: 6\nslit: flat solid\nslit.color: #ff0000\n' > $CFG/overlay
+    $H remote "SetResourceValue session.screen0.slit.placement RightCenter" >/dev/null
+    reconfigure
+    DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-rcdock dock 64x64 > $CFG/dock.out 2>&1 & DK=$!
+    slitgeom() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n 's/^geom=//p'; }
+    wait_until test -n "$(slitgeom)"; sleep 0.5; shot
+    check "slit.shaped at RightCenter: its left corners, not the ones at the screen's edge" "$(corners "$(slitgeom)")" "desk frame desk frame"
+    kill $DK 2>/dev/null; wait $DK 2>/dev/null
+else
+    echo "skip slit.shaped: XWayland not usable here"
+fi
 
 kill $CA $CB 2>/dev/null; wait $CA $CB 2>/dev/null
 stopped
