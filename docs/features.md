@@ -11,7 +11,8 @@ and look:
   tabs in the titlebar, handle and grips, all fluxbox texture types (the
   gradient/bevel code is taken from fluxbox' TextureRender).
 * Toolbar (workspace name/arrows, iconbar, window arrows, clock with
-  `strftimeFormat`; `iconbar.mode` with `{static}` and `{groups}`,
+  `strftimeFormat`, `button.<name>` buttons with commands, spacers; at any
+  of fluxbox' twelve placements, vertical at the left and right edge; `iconbar.mode` with `{static}` and `{groups}`,
   `iconifiedPattern`, alignment Left/Right/Relative/RelativeSmart,
   `systray.pinLeft`/`pinRight` by the tray item's id or title),
   root/window/workspace/client menus, workspaces,

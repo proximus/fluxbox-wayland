@@ -26,8 +26,10 @@ public:
     VolumeSlider &operator=(const VolumeSlider &) = delete;
 
     // next to `tool` (the tool's box, layout coordinates): above it when
-    // it is in the lower half of its monitor, else under it; centred on x
-    void show(const wlr_box &tool, int x);
+    // it is in the lower half of its monitor, else under it, centred on x;
+    // beside (a vertical toolbar): right of it in the left half, else left
+    // of it, centred on y
+    void show(const wlr_box &tool, int x, int y, bool beside);
     void hide();
     bool visible() const { return m_visible; }
     bool contains(double lx, double ly) const;

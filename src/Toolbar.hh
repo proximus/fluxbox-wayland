@@ -15,6 +15,7 @@
 
 namespace fbwl {
 
+class Command;
 class Output;
 class Window;
 
@@ -46,6 +47,12 @@ public:
     Output *output() const { return m_output; }
     int strutTop() const { return m_strutTop; }
     int strutBottom() const { return m_strutBottom; }
+    int strutLeft() const { return m_strutLeft; }
+    int strutRight() const { return m_strutRight; }
+    // at the left or right edge (toolbar.placement LeftTop ... RightBottom)
+    bool vertical() const { return m_edge == Edge::Left || m_edge == Edge::Right; }
+    // _toolbar: the tools, each "name@x+w" (x along the toolbar)
+    std::string describeTools() const;
 
     bool contains(double lx, double ly) const;
     // Mouse handling; returns true if consumed.
@@ -79,12 +86,27 @@ public:
 
 private:
     enum class ToolType { PrevWorkspace, WorkspaceName, NextWorkspace, Iconbar, SystemTray,
-                          PrevWindow, NextWindow, Clock, KeyboardLayout, Fps, Volume, Button };
+                          PrevWindow, NextWindow, Clock, KeyboardLayout, Fps, Volume, Button, Spacer };
     struct Tool {
         ToolType type;
-        std::string name; // for custom buttons
-        int x = 0, w = 0;
+        std::string name; // as in toolbar.tools, lower case
+        int x = 0, w = 0; // along the toolbar, inside its border
+        // button.<name>: its label and a command for each mouse button
+        // (toolbar.button.<name>.label, .commands), like fluxbox'
+        std::string label;
+        std::vector<std::shared_ptr<Command>> commands;
+        int size = 0; // spacer_N: N pixels; 0 (spacer): a share of the room, like the iconbar
     };
+    // the edge it is at (toolbar.placement); at the left and right it is
+    // laid out along its length as a horizontal one and turned, like
+    // fluxbox': the left one reads upwards, the right one downwards
+    enum class Edge { Top, Bottom, Left, Right };
+    int physW() const; // its size on the screen, borders included
+    int physH() const;
+    double along(double lx, double ly) const; // where a layout point is along it, inside the border
+    // the layout box of a part of it: x, w along it; across, the tools'
+    // height (inside the bevel) or, full, all of it
+    wlr_box toolRect(int x, int w, bool full = false) const;
     // an iconbar button: a window (iconbar.mode with {groups}) or one of
     // its clients (tabs) each
     struct IconEntry {
@@ -114,7 +136,7 @@ private:
     std::string attentionText() const;          // the workspace name's tooltip
     std::string iconLabel(const IconEntry &e) const;
     std::vector<Tray::Item *> trayItems() const; // visible, in systray.pinLeft/pinRight order
-    int toolAt(double lx) const;
+    int toolAt(double lx, double ly) const;
     std::string clockText() const;
     std::string layoutLabel(uint32_t index) const; // the keyboard layout tool's text: SE, US
     static int keyboardSymbolWidth(int h);
@@ -131,11 +153,11 @@ private:
     std::vector<Icon> m_icons;
     Output *m_output = nullptr;
     int m_x = 0, m_y = 0, m_w = 0, m_h = 0;
-    int m_strutTop = 0, m_strutBottom = 0;
+    int m_strutTop = 0, m_strutBottom = 0, m_strutLeft = 0, m_strutRight = 0;
     bool m_visible = true;
     bool m_autoHide = false;
     bool m_hidden = false; // auto hidden
-    bool m_top = false;    // placement at the top of the screen
+    Edge m_edge = Edge::Bottom;
     int m_pressedTool = -1;
     // the tool and button of the last press: a release there is a click
     int m_downTool = -1, m_downBtn = 0;

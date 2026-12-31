@@ -175,7 +175,9 @@ public:
     std::unique_ptr<VolumeSlider> volumeSlider; // a left click on the volume tool
     // the slider at the volume tool `tool` (its box), centred on x; closed
     // with the menus (hideMenus)
-    void showVolumeSlider(const wlr_box &tool, int x);
+    // the volume slider at the toolbar's volume tool (layout box), at the
+    // pointer's x (or y beside a vertical toolbar)
+    void showVolumeSlider(const wlr_box &tool, int x, int y, bool beside);
     // before an output's frame: the toolbar and the slider drawn if asked
     // for (at most once a frame however often they changed)
     void drawPendingUi();

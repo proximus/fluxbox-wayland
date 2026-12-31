@@ -60,7 +60,7 @@ bool VolumeSlider::muted() const {
     return o && o->muted;
 }
 
-void VolumeSlider::show(const wlr_box &tool, int x) {
+void VolumeSlider::show(const wlr_box &tool, int x, int y, bool beside) {
     if (!m_server.audio)
         return;
     m_server.audio->follow();
@@ -74,9 +74,17 @@ void VolumeSlider::show(const wlr_box &tool, int x) {
     if (!o)
         return;
     const wlr_box &b = o->box;
-    bool above = tool.y + tool.height / 2 >= b.y + b.height / 2;
-    m_x = std::clamp(x - l.W / 2, b.x, std::max(b.x, b.x + b.width - l.W));
-    m_y = above ? tool.y - l.H : tool.y + tool.height;
+    if (beside) {
+        // a vertical toolbar: next to it, towards the middle of the monitor
+        bool right = tool.x + tool.width / 2 < b.x + b.width / 2;
+        m_x = right ? tool.x + tool.width : tool.x - l.W;
+        m_y = y - l.H / 2;
+    } else {
+        bool above = tool.y + tool.height / 2 >= b.y + b.height / 2;
+        m_x = x - l.W / 2;
+        m_y = above ? tool.y - l.H : tool.y + tool.height;
+    }
+    m_x = std::clamp(m_x, b.x, std::max(b.x, b.x + b.width - l.W));
     m_y = std::clamp(m_y, b.y, std::max(b.y, b.y + b.height - l.H));
     m_visible = true;
     m_drawPending = false;

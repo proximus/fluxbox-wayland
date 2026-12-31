@@ -179,6 +179,12 @@ Configuration/
       Top Left
       Top Center
       Top Right
+      Left Top
+      Left Center
+      Left Bottom
+      Right Top
+      Right Center
+      Right Bottom
       Bottom Left
       Bottom Center
       Bottom Right

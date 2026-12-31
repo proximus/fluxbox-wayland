@@ -2383,6 +2383,18 @@ wlr_box Server::usableArea(const Output *o) const {
             if (b.y + b.height > bottom)
                 b.height = bottom - b.y;
         }
+        if (int l = toolbar->strutLeft(); l > 0) {
+            int left = o->box.x + l;
+            if (b.x < left) {
+                b.width -= left - b.x;
+                b.x = left;
+            }
+        }
+        if (int r = toolbar->strutRight(); r > 0) {
+            int right = o->box.x + o->box.width - r;
+            if (b.x + b.width > right)
+                b.width = right - b.x;
+        }
     }
     return b;
 }
@@ -2537,11 +2549,11 @@ void Server::drawPendingUi() {
         volumeSlider->drawPending();
 }
 
-void Server::showVolumeSlider(const wlr_box &tool, int x) {
+void Server::showVolumeSlider(const wlr_box &tool, int x, int y, bool beside) {
     if (locked || !volumeSlider)
         return;
     hideMenus();
-    volumeSlider->show(tool, x);
+    volumeSlider->show(tool, x, y, beside);
     if (!volumeSlider->visible())
         return;
     keyboardGrab = [this](uint32_t sym, unsigned, bool pressed) {

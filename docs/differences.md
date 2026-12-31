@@ -3,7 +3,7 @@
 Not available (yet): KDE dock apps
 in the slit (`slit.acceptKdeDockapps`), WindowMaker style dock apps that
 draw in an icon window (`wmclock`, most `wm*` programs),
-vertical toolbars, rounded corners.
+rounded corners.
 
 New on Wayland: [HDR](configuration.md#hdr) for each monitor, and color
 management, which X11 fluxbox does not have.

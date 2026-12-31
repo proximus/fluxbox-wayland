@@ -13,9 +13,11 @@
 #include "StringUtil.hh"
 #include "Trace.hh"
 #include "Window.hh"
+#include "Commands.hh"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 
 namespace fbwl {
@@ -145,9 +147,33 @@ void Toolbar::reconfigure() {
             tool.type = ToolType::Fps; // fluxbox-wayland
         else if (n == "volume")
             tool.type = ToolType::Volume; // fluxbox-wayland
-        else
-            continue; // button.* tools and spacers are not supported yet
-        m_tools.push_back(tool);
+        else if (n == "spacer" || n.rfind("spacer_", 0) == 0) {
+            // like fluxbox: spacer shares the room with the iconbar,
+            // spacer_N is N pixels (spacer_0, spacer_x: none)
+            tool.type = ToolType::Spacer;
+            if (n != "spacer") {
+                tool.size = atoi(n.c_str() + 7);
+                if (tool.size < 1)
+                    continue;
+            }
+        } else if (n.rfind("button.", 0) == 0) {
+            // like fluxbox: its label (none: no button) and a command for
+            // each mouse button, separated by ':' (empty ones left out)
+            tool.type = ToolType::Button;
+            std::string res = "toolbar." + trim(t);
+            tool.label = trim(c.scr(res + ".label", ""));
+            if (tool.label.empty())
+                continue;
+            for (const std::string &part : split(c.scr(res + ".commands", ""), ':')) {
+                if (part.empty())
+                    continue;
+                std::string text = trim(part);
+                tool.commands.push_back(text.empty() ? nullptr : std::shared_ptr<Command>(buildCommand(m_server, text)));
+            }
+        } else
+            continue;
+        tool.name = n;
+        m_tools.push_back(std::move(tool));
     }
     // the volume tool keeps up with the volume (changes made elsewhere too)
     if (hasTool(ToolType::Volume) && m_server.audio)
@@ -313,7 +339,7 @@ std::vector<Tray::Item *> Toolbar::trayItems() const {
 }
 
 void Toolbar::arrange() {
-    m_strutTop = m_strutBottom = 0;
+    m_strutTop = m_strutBottom = m_strutLeft = m_strutRight = 0;
     int head = m_server.config.scrInt("toolbar.onhead", 1);
     m_output = m_server.outputByIndex(std::max(0, head - 1));
     if (!m_output)
@@ -330,47 +356,112 @@ void Toolbar::arrange() {
     m_h = rc_h > 0 && rc_h < 100 ? rc_h + 2 * t.bevelWidth : t.effectiveHeight();
     int bw = t.borderWidth;
     wlr_box ob = m_output->box;
-    int pct = std::clamp(m_server.config.scrInt("toolbar.widthPercent", 100), 1, 100);
-    m_w = ob.width * pct / 100 - 2 * bw;
+    // fluxbox' placements: the edge, then where along it (TopLeft: the top
+    // edge, at its left; LeftTop: the left edge, at its top; Center: the
+    // middle); widthPercent is of that edge's length
     std::string place = toLower(m_server.config.scr("toolbar.placement", "BottomCenter"));
-    m_top = place.rfind("top", 0) == 0;
-    int total_w = m_w + 2 * bw, total_h = m_h + 2 * bw;
-    if (place.find("left") != std::string::npos && place.find("center") == std::string::npos)
-        m_x = ob.x;
-    else if (place.find("right") != std::string::npos && place.find("center") == std::string::npos)
-        m_x = ob.x + ob.width - total_w;
-    else
-        m_x = ob.x + (ob.width - total_w) / 2;
-    m_y = m_top ? ob.y : ob.y + ob.height - total_h;
-    if (place.rfind("left", 0) == 0 || place.rfind("right", 0) == 0) {
-        // vertical toolbars are not supported yet: use the bottom edge
-        m_top = false;
-        m_y = ob.y + ob.height - total_h;
+    std::string end;
+    for (auto [name, edge] : {std::pair{"top", Edge::Top}, std::pair{"bottom", Edge::Bottom},
+                              std::pair{"left", Edge::Left}, std::pair{"right", Edge::Right}})
+        if (place.rfind(name, 0) == 0) {
+            m_edge = edge;
+            end = place.substr(strlen(name));
+            break;
+        }
+    if (end.empty()) {
+        m_edge = Edge::Bottom;
+        end = "center";
+    }
+    bool vert = vertical();
+    int pct = std::clamp(m_server.config.scrInt("toolbar.widthPercent", 100), 1, 100);
+    m_w = (vert ? ob.height : ob.width) * pct / 100 - 2 * bw;
+    int W = physW(), H = physH();
+    if (!vert) {
+        m_x = end == "left" ? ob.x : end == "right" ? ob.x + ob.width - W : ob.x + (ob.width - W) / 2;
+        m_y = m_edge == Edge::Top ? ob.y : ob.y + ob.height - H;
+    } else {
+        m_y = end == "top" ? ob.y : end == "bottom" ? ob.y + ob.height - H : ob.y + (ob.height - H) / 2;
+        m_x = m_edge == Edge::Left ? ob.x : ob.x + ob.width - W;
     }
 
     if (!m_server.config.scrBool("toolbar.maxOver", false) && !m_autoHide) {
-        if (m_top)
-            m_strutTop = total_h;
-        else
-            m_strutBottom = total_h;
+        switch (m_edge) {
+        case Edge::Top: m_strutTop = H; break;
+        case Edge::Bottom: m_strutBottom = H; break;
+        case Edge::Left: m_strutLeft = W; break;
+        case Edge::Right: m_strutRight = W; break;
+        }
     }
     setHidden(m_autoHide && m_hidden);
-    wlr_scene_rect_set_size(m_inputRect, total_w, total_h);
+    wlr_scene_rect_set_size(m_inputRect, W, H);
     layoutTools();
     render();
 }
 
 void Toolbar::setHidden(bool hidden) {
     m_hidden = hidden;
-    int bw = m_server.theme.toolbar.borderWidth;
-    int total_h = m_h + 2 * bw;
-    int y = m_y;
+    // auto hidden: off its edge but for a few pixels
+    int keep = std::max(2, m_server.theme.toolbar.borderWidth);
+    int x = m_x, y = m_y;
     if (hidden)
-        y = m_top ? m_y - total_h + std::max(2, bw) : m_y + total_h - std::max(2, bw);
-    wlr_scene_node_set_position(&tree->node, m_x, y);
+        switch (m_edge) {
+        case Edge::Top: y = m_y - physH() + keep; break;
+        case Edge::Bottom: y = m_y + physH() - keep; break;
+        case Edge::Left: x = m_x - physW() + keep; break;
+        case Edge::Right: x = m_x + physW() - keep; break;
+        }
+    wlr_scene_node_set_position(&tree->node, x, y);
+}
+
+int Toolbar::physW() const {
+    int bw = m_server.theme.toolbar.borderWidth;
+    return (vertical() ? m_h : m_w) + 2 * bw;
+}
+
+int Toolbar::physH() const {
+    int bw = m_server.theme.toolbar.borderWidth;
+    return (vertical() ? m_w : m_h) + 2 * bw;
+}
+
+double Toolbar::along(double lx, double ly) const {
+    int bw = m_server.theme.toolbar.borderWidth;
+    switch (m_edge) {
+    case Edge::Right: // turned 90: its start at the top
+        return ly - m_y - bw;
+    case Edge::Left: // turned 270: its start at the bottom
+        return m_w + bw - (ly - m_y);
+    default:
+        return lx - m_x - bw;
+    }
+}
+
+wlr_box Toolbar::toolRect(int x, int w, bool full) const {
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    int bw = t.borderWidth, bev = t.bevelWidth;
+    int a = bw + x;                                                 // along, from its outer start
+    int c = full ? 0 : bw + bev, d = full ? m_h + 2 * bw : std::max(1, m_h - 2 * bev); // across
+    switch (m_edge) {
+    case Edge::Right: // a point x,y of the horizontal one is at H - y, x
+        return {m_x + (m_h + 2 * bw) - (c + d), m_y + a, d, w};
+    case Edge::Left: // at y, W - x
+        return {m_x + c, m_y + (m_w + 2 * bw) - (a + w), d, w};
+    default:
+        return {m_x + a, m_y + c, w, d};
+    }
+}
+
+std::string Toolbar::describeTools() const {
+    std::string out;
+    for (const Tool &tl : m_tools)
+        out += (out.empty() ? "" : " ") + tl.name + "@" + std::to_string(tl.x) + "+" + std::to_string(tl.w);
+    return out;
 }
 
 void Toolbar::layoutTools() {
+    // the iconbar and a spacer without a size take a share of the room left
+    auto relative = [](const Tool &tl) {
+        return tl.type == ToolType::Iconbar || (tl.type == ToolType::Spacer && tl.size == 0);
+    };
     const ToolbarTheme &t = m_server.theme.toolbar;
     int bev = t.bevelWidth;
     int inner_h = m_h - 2 * bev;
@@ -433,16 +524,30 @@ void Toolbar::layoutTools() {
             // a square per visible item
             tool.w = m_server.tray ? static_cast<int>(m_server.tray->visibleItems().size()) * inner_h : 0;
             break;
+        case ToolType::Button:
+            tool.w = t.buttonText.font.textWidth(tool.label) + 2 * (bev + 4);
+            break;
+        case ToolType::Spacer:
+            tool.w = tool.size;
+            break;
         default:
             tool.w = 0;
         }
-        if (tool.type != ToolType::Iconbar)
+        if (!relative(tool))
             fixed += tool.w + (tool.w > 0 ? bev : 0);
     }
-    int icon_w = std::max(0, m_w - fixed - 2 * bev);
+    // the room left: shared by the iconbar and the spacers without a size
+    // (fluxbox' RELATIVE items), the first one gets what does not divide
+    int rel = 0;
+    for (const Tool &tool : m_tools)
+        rel += relative(tool);
+    int rest = rel ? std::max(0, m_w - fixed - 2 * bev - (rel - 1) * bev) : 0;
+    bool first = true;
     for (Tool &tool : m_tools) {
-        if (tool.type == ToolType::Iconbar)
-            tool.w = icon_w;
+        if (relative(tool)) {
+            tool.w = rest / rel + (first ? rest % rel : 0);
+            first = false;
+        }
         tool.x = x;
         if (tool.w > 0)
             x += tool.w + bev;
@@ -583,13 +688,31 @@ void Toolbar::draw() {
     ++m_draws;
     const ToolbarTheme &t = m_server.theme.toolbar;
     int bw = t.borderWidth;
-    int W = m_w + 2 * bw, H = m_h + 2 * bw;
+    int W = m_w + 2 * bw, H = m_h + 2 * bw; // laid out as a horizontal one
     double scale = m_server.renderScale;
     int bev = t.bevelWidth;
     int inner_h = m_h - 2 * bev;
     layoutIcons(); // from the windows as they are now
+    // at the left and right edge drawn as a horizontal one and turned
+    // (toolbar.placement); the pictures (window and tray icons, the
+    // speaker) stay upright, turned back around their middle
+    double turn = m_edge == Edge::Right ? M_PI / 2 : m_edge == Edge::Left ? -M_PI / 2 : 0;
 
-    m_image->draw(W, H, scale, [&](cairo_t *cr) {
+    m_image->draw(physW(), physH(), scale, [&](cairo_t *cr) {
+        if (m_edge == Edge::Right) {
+            cairo_translate(cr, H, 0);
+            cairo_rotate(cr, M_PI / 2);
+        } else if (m_edge == Edge::Left) {
+            cairo_translate(cr, 0, W);
+            cairo_rotate(cr, -M_PI / 2);
+        }
+        auto upright = [&](double cx, double cy) {
+            if (turn == 0)
+                return;
+            cairo_translate(cr, cx, cy);
+            cairo_rotate(cr, -turn);
+            cairo_translate(cr, -cx, -cy);
+        };
         if (bw > 0) {
             cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
             cairo_paint(cr);
@@ -651,6 +774,7 @@ void Toolbar::draw() {
                         double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
                         double f = std::min(side / iw, side / ih);
                         cairo_save(cr);
+                        upright(tx + i * inner_h + pad + side / 2, ty + pad + side / 2);
                         cairo_translate(cr, tx + i * inner_h + pad + (side - iw * f) / 2,
                                         ty + pad + (side - ih * f) / 2);
                         cairo_scale(cr, f, f);
@@ -705,6 +829,7 @@ void Toolbar::draw() {
                     double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
                     double f = std::min(side / iw, side / ih);
                     cairo_save(cr);
+                    upright(ix + side / 2, ty + pad + side / 2);
                     cairo_translate(cr, ix + (side - iw * f) / 2, ty + pad + (side - ih * f) / 2);
                     cairo_scale(cr, f, f);
                     cairo_set_source_surface(cr, ic, 0, 0);
@@ -720,6 +845,15 @@ void Toolbar::draw() {
                                                t.clockText.color, 2);
                 break;
             }
+            case ToolType::Button: {
+                // like fluxbox' button tools: the label on a toolbar button
+                (pressed ? t.buttonPressed : t.button).render(cr, tx, ty, tool.w, inner_h, scale);
+                t.buttonText.font.drawInBox(cr, tool.label, tx, ty, tool.w, inner_h, t.buttonText.justify,
+                                            t.buttonText.color, bev + 2);
+                break;
+            }
+            case ToolType::Spacer:
+                break; // room only: the toolbar shows through
             case ToolType::Fps: {
                 // drawn like the clock (styles have no fps tool)
                 std::string text = fpsText();
@@ -752,8 +886,12 @@ void Toolbar::draw() {
                     }
                     if (ic.iconSide > 0) {
                         int px = static_cast<int>(std::lround(ic.iconSide * scale));
-                        if (cairo_surface_t *pic = ic.client ? ic.client->icon(px) : ic.win->icon(px))
+                        if (cairo_surface_t *pic = ic.client ? ic.client->icon(px) : ic.win->icon(px)) {
+                            cairo_save(cr);
+                            upright(ic.iconX + ic.iconSide / 2.0, ty + ic.iconY + ic.iconSide / 2.0);
                             paintIcon(cr, pic, ic.iconX, ty + ic.iconY, ic.iconSide);
+                            cairo_restore(cr);
+                        }
                     }
                     const TextStyle &ts = ic.focusedLook ? t.iconFocusedText : t.iconUnfocusedText;
                     ts.font.drawInBox(cr, ic.label, ic.textX, ty, ic.textW, inner_h, ts.justify, ts.color, pad / 2 + 2);
@@ -769,14 +907,11 @@ void Toolbar::draw() {
     });
     int alpha = m_server.config.scrInt("toolbar.alpha", 255);
     m_image->setOpacity(std::clamp(alpha, 0, 255) / 255.0f);
-    wlr_scene_rect_set_size(m_dimRect, W, H);
+    wlr_scene_rect_set_size(m_dimRect, physW(), physH());
     wlr_scene_node_raise_to_top(&m_dimRect->node);
 }
 
-wlr_box Toolbar::box() const {
-    int bw = m_server.theme.toolbar.borderWidth;
-    return {tree->node.x, tree->node.y, m_w + 2 * bw, m_h + 2 * bw};
-}
+wlr_box Toolbar::box() const { return {tree->node.x, tree->node.y, physW(), physH()}; }
 
 static int64_t nowMs() {
     timespec ts;
@@ -868,7 +1003,7 @@ void Toolbar::volumeChanged() {
 bool Toolbar::scrollAt(double lx, double ly, int steps) {
     if (steps == 0 || !contains(lx, ly))
         return false;
-    int ti = toolAt(lx);
+    int ti = toolAt(lx, ly);
     if (ti < 0 || m_tools[ti].type != ToolType::Volume || !m_server.audio)
         return false;
     m_server.audio->changeVolume({true, -steps * 5}); // up: louder
@@ -906,15 +1041,13 @@ void Toolbar::updateEachSecond() {
 bool Toolbar::contains(double lx, double ly) const {
     if (!m_visible || !m_output || !tree->node.enabled)
         return false;
-    int bw = m_server.theme.toolbar.borderWidth;
     int nx, ny;
     wlr_scene_node_coords(&tree->node, &nx, &ny);
-    return lx >= nx && lx < nx + m_w + 2 * bw && ly >= ny && ly < ny + m_h + 2 * bw;
+    return lx >= nx && lx < nx + physW() && ly >= ny && ly < ny + physH();
 }
 
-int Toolbar::toolAt(double lx) const {
-    int bw = m_server.theme.toolbar.borderWidth;
-    double x = lx - m_x - bw;
+int Toolbar::toolAt(double lx, double ly) const {
+    double x = along(lx, ly);
     for (size_t i = 0; i < m_tools.size(); ++i)
         if (m_tools[i].w > 0 && x >= m_tools[i].x && x < m_tools[i].x + m_tools[i].w)
             return static_cast<int>(i);
@@ -924,12 +1057,12 @@ int Toolbar::toolAt(double lx) const {
 Tray::Item *Toolbar::trayItemAt(double lx, double ly) const {
     if (!m_server.tray || !contains(lx, ly))
         return nullptr;
-    int ti = toolAt(lx);
+    int ti = toolAt(lx, ly);
     if (ti < 0 || m_tools[ti].type != ToolType::SystemTray)
         return nullptr;
-    int bw = m_server.theme.toolbar.borderWidth, bev = m_server.theme.toolbar.bevelWidth;
+    int bev = m_server.theme.toolbar.bevelWidth;
     int inner_h = std::max(1, m_h - 2 * bev);
-    int i = static_cast<int>((lx - m_x - bw - m_tools[ti].x) / inner_h);
+    int i = static_cast<int>(std::floor((along(lx, ly) - m_tools[ti].x) / inner_h));
     auto items = trayItems();
     return i >= 0 && i < static_cast<int>(items.size()) ? items[i] : nullptr;
 }
@@ -938,16 +1071,16 @@ std::string Toolbar::describeTrayIcons() const {
     std::string out;
     if (!m_server.tray || !m_visible)
         return out;
-    int bw = m_server.theme.toolbar.borderWidth, bev = m_server.theme.toolbar.bevelWidth;
+    int bev = m_server.theme.toolbar.bevelWidth;
     int inner_h = std::max(1, m_h - 2 * bev);
     for (const Tool &tool : m_tools) {
         if (tool.type != ToolType::SystemTray || tool.w <= 0)
             continue;
         int i = 0;
         for (Tray::Item *item : trayItems()) {
-            int x = m_x + bw + tool.x + i * inner_h, y = m_y + bw + bev;
-            out += item->key + "\t" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(inner_h) +
-                   "x" + std::to_string(inner_h) + "\t" + item->id + "\n";
+            wlr_box r = toolRect(tool.x + i * inner_h, inner_h);
+            out += item->key + "\t" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.width) +
+                   "x" + std::to_string(r.height) + "\t" + item->id + "\n";
             ++i;
         }
     }
@@ -957,8 +1090,7 @@ std::string Toolbar::describeTrayIcons() const {
 Window *Toolbar::windowAt(double lx, double ly) const {
     if (!contains(lx, ly))
         return nullptr;
-    int bw = m_server.theme.toolbar.borderWidth;
-    double x = lx - m_x - bw;
+    double x = along(lx, ly);
     for (const Icon &ic : m_icons)
         if (x >= ic.x && x < ic.x + ic.w)
             return ic.win;
@@ -968,8 +1100,7 @@ Window *Toolbar::windowAt(double lx, double ly) const {
 Client *Toolbar::clientAt(double lx, double ly) const {
     if (!contains(lx, ly))
         return nullptr;
-    int bw = m_server.theme.toolbar.borderWidth;
-    double x = lx - m_x - bw;
+    double x = along(lx, ly);
     for (const Icon &ic : m_icons)
         if (x >= ic.x && x < ic.x + ic.w)
             return ic.client;
@@ -979,10 +1110,9 @@ Client *Toolbar::clientAt(double lx, double ly) const {
 bool Toolbar::tooltipAt(double lx, double ly, const void *&key, std::string &text) const {
     if (!m_visible || m_hidden || !contains(lx, ly))
         return false;
-    int bw = m_server.theme.toolbar.borderWidth;
-    double x = lx - m_x - bw;
+    double x = along(lx, ly);
     // the workspace name while windows elsewhere want attention: which
-    int ti = toolAt(lx);
+    int ti = toolAt(lx, ly);
     if (ti >= 0 && m_tools[ti].type == ToolType::WorkspaceName) {
         text = attentionText();
         if (text.empty())
@@ -1002,16 +1132,18 @@ bool Toolbar::tooltipAt(double lx, double ly, const void *&key, std::string &tex
 }
 
 // _iconbar: the buttons in order: title, focused, minimized, x and width
+// (along the toolbar: its length), the box on the screen
 std::string Toolbar::describeIconbar() const {
     std::string out;
     if (!m_visible)
         return out;
-    int bw = m_server.theme.toolbar.borderWidth;
     for (const Icon &ic : m_icons) {
         bool foc = ic.win == m_server.focused && (m_iconGroups || ic.client == ic.win->active());
+        wlr_box r = toolRect(ic.x, ic.w);
         out += iconLabel({ic.win, ic.client}) + "\tfocused=" + (foc ? "1" : "0") +
-               "\tmin=" + (ic.win->minimized ? "1" : "0") + "\tx=" + std::to_string(m_x + bw + ic.x) +
-               "\tw=" + std::to_string(ic.w) + "\n";
+               "\tmin=" + (ic.win->minimized ? "1" : "0") + "\tx=" + std::to_string(r.x) +
+               "\tw=" + std::to_string(ic.w) + "\tbox=" + std::to_string(r.x) + "," + std::to_string(r.y) + "," +
+               std::to_string(r.width) + "x" + std::to_string(r.height) + "\n";
     }
     return out;
 }
@@ -1024,14 +1156,15 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         }
         return false;
     }
-    int ti = toolAt(lx);
+    int ti = toolAt(lx, ly);
     if (pressed) {
         m_downTool = ti;
         m_downBtn = btn;
-        if (ti >= 0 && btn == 1) {
+        if (ti >= 0) {
             ToolType tt = m_tools[ti].type;
-            if (tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
-                tt == ToolType::PrevWindow || tt == ToolType::NextWindow || tt == ToolType::KeyboardLayout) {
+            bool arrow = tt == ToolType::PrevWorkspace || tt == ToolType::NextWorkspace ||
+                         tt == ToolType::PrevWindow || tt == ToolType::NextWindow || tt == ToolType::KeyboardLayout;
+            if ((arrow && btn == 1) || tt == ToolType::Button) {
                 m_pressedTool = ti;
                 render();
             }
@@ -1065,6 +1198,23 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
         return true;
     }
     ToolType tt = m_tools[ti].type;
+    if (tt == ToolType::Button) {
+        // like fluxbox' button tools: the command of that mouse button;
+        // without one the toolbar menu (the right button)
+        std::shared_ptr<Command> cmd =
+            btn >= 1 && btn <= static_cast<int>(m_tools[ti].commands.size()) ? m_tools[ti].commands[btn - 1] : nullptr;
+        if (clicked && cmd) {
+            CmdContext ctx;
+            ctx.fromMouse = true;
+            ctx.button = btn;
+            ctx.x = lx;
+            ctx.y = ly;
+            cmd->execute(m_server, ctx); // it may reconfigure the toolbar: nothing of it after this
+        } else if (!cmd) {
+            toolbarMenu();
+        }
+        return true;
+    }
     if (btn == 1 && was_pressed && tt != ToolType::KeyboardLayout) {
         if (tt == ToolType::PrevWorkspace)
             m_server.nextWorkspace(-1, true);
@@ -1111,10 +1261,9 @@ bool Toolbar::button(double lx, double ly, int btn, bool pressed) {
     } else if (tt == ToolType::Volume) {
         // left: the slider; right: the volume menu; middle: mute
         if (clicked && btn == 1) {
-            wlr_box b = box();
-            int bw = m_server.theme.toolbar.borderWidth;
             const Tool &t = m_tools[ti];
-            m_server.showVolumeSlider({b.x + bw + t.x, b.y, t.w, b.height}, static_cast<int>(lx));
+            m_server.showVolumeSlider(toolRect(t.x, t.w, true), static_cast<int>(lx), static_cast<int>(ly),
+                                      vertical());
         } else if (clicked && btn == 3) {
             m_server.showTrayMenu(buildVolumeMenu(m_server), static_cast<int>(lx), static_cast<int>(ly));
         } else if (clicked && btn == 2 && m_server.audio) {

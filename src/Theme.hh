@@ -74,6 +74,7 @@ struct ToolbarTheme {
 
     Texture workspace, clock, button, buttonPressed;
     TextStyle workspaceText, clockText;
+    TextStyle buttonText; // the button.<name> tools' labels
     Color buttonPic = Color::rgb(255, 255, 255);
 
     Texture iconFocused, iconUnfocused, iconEmpty;

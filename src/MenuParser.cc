@@ -776,11 +776,15 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
         menu.addSubmenu("Layer", std::move(layer));
         if (s.outputs.size() > 1)
             menu.addSubmenu("On Head", onHeadMenu(s, "Toolbar on Head", "toolbar.onhead", 1));
-        // vertical placements: not yet (#10)
+        // fluxbox' twelve, as in the slit's menu
         auto place = std::make_unique<Menu>(s, "Placement");
         for (auto [label, value] : {std::pair{"Top Left", "TopLeft"}, std::pair{"Top Center", "TopCenter"},
-                                    std::pair{"Top Right", "TopRight"}, std::pair{"Bottom Left", "BottomLeft"},
-                                    std::pair{"Bottom Center", "BottomCenter"}, std::pair{"Bottom Right", "BottomRight"}})
+                                    std::pair{"Top Right", "TopRight"}, std::pair{"Left Top", "LeftTop"},
+                                    std::pair{"Left Center", "LeftCenter"}, std::pair{"Left Bottom", "LeftBottom"},
+                                    std::pair{"Right Top", "RightTop"}, std::pair{"Right Center", "RightCenter"},
+                                    std::pair{"Right Bottom", "RightBottom"}, std::pair{"Bottom Left", "BottomLeft"},
+                                    std::pair{"Bottom Center", "BottomCenter"},
+                                    std::pair{"Bottom Right", "BottomRight"}})
             addChoice(*place, label, "toolbar.placement", value, "BottomCenter");
         menu.addSubmenu("Placement", std::move(place));
         menu.addInt("Alpha", 0, 255, 5, [&s] { return s.config.scrInt("toolbar.alpha", 255); },

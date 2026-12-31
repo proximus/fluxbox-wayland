@@ -353,6 +353,10 @@ void Theme::apply() {
     t.clockText.font = L.font({"toolbar.clock.font", "toolbar.font"}, tbfont.spec());
     t.clockText.color = L.color({"toolbar.clock.textColor"}, white);
     t.clockText.justify = L.justify({"toolbar.clock.justify", "toolbar.justify"}, tbjust);
+    // like fluxbox' ButtonTheme for toolbar.button, which falls back to the clock's
+    t.buttonText.font = L.font({"toolbar.button.font", "toolbar.clock.font", "toolbar.font"}, tbfont.spec());
+    t.buttonText.color = L.color({"toolbar.button.textColor", "toolbar.button.picColor", "toolbar.clock.textColor"}, white);
+    t.buttonText.justify = L.justify({"toolbar.button.justify", "toolbar.justify"}, tbjust);
 
     L.texture(t.iconFocused, {"toolbar.iconbar.focused", "toolbar.windowLabel"}, "parentrelative", grey, grey);
     L.texture(t.iconUnfocused, {"toolbar.iconbar.unfocused", "toolbar.windowLabel"}, "parentrelative", grey, grey);

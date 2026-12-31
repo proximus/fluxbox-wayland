@@ -105,8 +105,8 @@ you may have:
   [GPU support](docs/gpu.md).
 - **XWayland**: yes, built in. Games and Steam work.
 - **HDR**: yes, for each monitor, with the Vulkan renderer: [HDR](docs/configuration.md#hdr).
-- **Not there yet**: vertical toolbars, rounded corners, KDE and
-  WindowMaker dock apps; see [Differences from fluxbox](docs/differences.md).
+- **Not there yet**: rounded corners, KDE and WindowMaker dock apps; see
+  [Differences from fluxbox](docs/differences.md).
 
 ## Documentation
 
