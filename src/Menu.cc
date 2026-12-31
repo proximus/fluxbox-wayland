@@ -317,6 +317,16 @@ void Menu::show(int sx, int sy, Menu *p) {
         m_image = std::make_unique<SceneImage>(m_tree);
         m_image->node()->data = &tag;
     }
+    place(sx, sy, p);
+    if (!p)
+        selected = -1;
+    wlr_scene_node_set_enabled(&m_tree->node, true);
+    wlr_scene_node_raise_to_top(&m_tree->node);
+    m_visible = true;
+    render();
+}
+
+void Menu::place(int sx, int sy, Menu *p) {
     x = sx;
     y = sy;
     layout();
@@ -333,13 +343,33 @@ void Menu::show(int sx, int sy, Menu *p) {
         x = std::max(x, b.x);
         y = std::max(y, b.y);
     }
-    if (!p)
-        selected = -1;
     wlr_scene_node_set_position(&m_tree->node, x, y);
-    wlr_scene_node_set_enabled(&m_tree->node, true);
-    wlr_scene_node_raise_to_top(&m_tree->node);
-    m_visible = true;
+}
+
+void Menu::restyle() {
+    if (m_visible)
+        restyleAt(x, y, nullptr);
+}
+
+void Menu::restyleAt(int sx, int sy, Menu *p) {
+    place(sx, sy, p);
     render();
+    if (!openSubmenu)
+        return;
+    for (int i = 0; i < static_cast<int>(items.size()); ++i)
+        if (items[i]->submenu.get() == openSubmenu) {
+            int qx, qy;
+            submenuPosition(i, *openSubmenu, qx, qy);
+            openSubmenu->restyleAt(qx, qy, this);
+            return;
+        }
+}
+
+void Menu::submenuPosition(int index, const Menu &sub, int &sx, int &sy) const {
+    int ix, iy;
+    itemRect(index, ix, iy);
+    sx = x + width;
+    sy = y + iy - (sub.showTitle ? server.theme.menu.effectiveTitleHeight() + server.theme.menu.borderWidth : 0);
 }
 
 void Menu::hide() {
@@ -438,12 +468,9 @@ void Menu::openSelectedSubmenu(bool select_first) {
         openSubmenu->hide();
     openSubmenu = it.submenu.get();
     openSubmenu->targetWindow = targetWindow;
-    int ix, iy;
-    itemRect(selected, ix, iy);
-    int sub_y = y + iy - (openSubmenu->showTitle ? server.theme.menu.effectiveTitleHeight() +
-                                                       server.theme.menu.borderWidth
-                                                 : 0);
-    openSubmenu->show(x + width, sub_y, this);
+    int sub_x, sub_y;
+    submenuPosition(selected, *openSubmenu, sub_x, sub_y);
+    openSubmenu->show(sub_x, sub_y, this);
     if (select_first) {
         openSubmenu->selected = -1;
         openSubmenu->moveSelection(1);

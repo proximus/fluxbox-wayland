@@ -3,6 +3,7 @@
 # [stylesdir], [stylesmenu] and [wallpapers] list the files right in the
 # menu they are in, a directory that does not exist adds nothing (Ubuntu's
 # stock menu has [stylesdir] (~/.fluxbox/styles) which usually is missing).
+# A style chosen from the menu leaves it open, laid out in the new style.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -307,5 +308,30 @@ check "the new entry" "$($H remote _menutree | head -1)" "Edited again"
 printf '[exec] (The include changed) {true}\n' > $CFG/included
 $H remote RootMenu >/dev/null; wait_for open menu >/dev/null; I key Escape; wait_for closed menu >/dev/null
 check "an included file changed: read again too" "$($H remote _menutree | sed -n 2p)" "The include changed"
+$H stop
+
+# a style chosen from the menu: the menu stays open to try the next one,
+# laid out in the new style as if it was opened in it (BlueNight's menu
+# and Flux' differ in size)
+mkdir -p $CFG/real
+ln -s "$PWD/data/styles/BlueNight" "$PWD/data/styles/Flux" $CFG/real/
+printf '[begin] (Real)\n  [submenu] (Styles) {}\n    [stylesdir] (%s/real)\n  [end]\n[end]\n' $CFG > $CFG/menu.real
+printf 'session.menuFile: %s/menu.real\nsession.styleFile: %s/real/BlueNight\n' $CFG $CFG > $CFG/init
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
+I move 200 200
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null
+I key s; I key Right; I key f
+before=$($H remote _menus | tr '\n' '|')
+reloaded I key Return
+check "a style chosen: the menu stays open" "$(menu)" open
+check "the style is in use" "$(sed -n 's/^session.styleFile:[[:space:]]*//p' $CFG/init)" "$CFG/real/Flux"
+after=$($H remote _menus | tr '\n' '|')
+check "the menus laid out again in the new style" "$([ "$before" != "$after" ] && echo changed)" changed
+check "the submenu next to its menu" "$($H remote _menus | awk -F'[, x]' 'NR==1 {r=$1+$3} NR==2 {print ($1==r) ? "yes" : "no " $1 " " r}')" yes
+$H remote HideMenus >/dev/null; wait_for closed menu >/dev/null
+$H remote RootMenu >/dev/null; wait_for open menu >/dev/null
+I key s; I key Right
+check "the same as opened in the new style" "$($H remote _menus | tr '\n' '|')" "$after"
+$H remote HideMenus >/dev/null; wait_for closed menu >/dev/null
 $H stop
 exit $fail

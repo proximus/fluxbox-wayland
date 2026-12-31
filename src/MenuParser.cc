@@ -60,6 +60,7 @@ void addStyles(Menu &m, const std::string &dir) {
             continue;
         auto &it = m.addAction(f, [path](Server &s, CmdContext &) { s.setStyle(path); });
         it.selected = [&s = m.server, path] { return s.theme.stylePath() == path; };
+        it.closeOnActivate = false; // the menu stays open to try the next one
     }
 }
 
@@ -948,7 +949,7 @@ void addEntries(Server &s, Menu &m, const std::vector<MenuEntry> &entries, bool 
         } else if (t == "reconfig") {
             m.addCommand(label.empty() ? "Reload config" : label, "Reconfigure", e.icon);
         } else if (t == "style") {
-            m.addCommand(label, "SetStyle " + e.command, e.icon);
+            m.addCommand(label, "SetStyle " + e.command, e.icon).closeOnActivate = false;
         } else if (t == "stylesdir" || t == "stylesmenu" || t == "themesdir" || t == "themesmenu") {
             // [stylesdir] (dir)  or  [stylesmenu] {dir}, like fluxbox
             bool menu_form = t == "stylesmenu" || t == "themesmenu";

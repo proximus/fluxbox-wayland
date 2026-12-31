@@ -80,6 +80,9 @@ public:
     void clear() { items.clear(); }
 
     void show(int x, int y, Menu *parent = nullptr);
+    // laid out and drawn again in the current style (a new style chosen
+    // while it is open), where it is; its open submenus with it
+    void restyle();
     void hide(); // hides this menu and its open submenus
     bool visible() const { return m_visible; }
     void render();
@@ -97,6 +100,12 @@ public:
 
 private:
     void layout();
+    // laid out at sx,sy and kept on the monitor (p: the menu it opens from)
+    void place(int sx, int sy, Menu *p);
+    void restyleAt(int sx, int sy, Menu *p);
+    // where the submenu of item `index` opens: right of this menu, its first
+    // item at the item's height
+    void submenuPosition(int index, const Menu &sub, int &sx, int &sy) const;
     int rowsPerColumn() const;
     void itemRect(int index, int &ix, int &iy) const;
     int textGap() const;

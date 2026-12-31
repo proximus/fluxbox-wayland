@@ -1641,6 +1641,9 @@ void Server::reloadStyle() {
         s->theme.load(s->config.styleFile(), s->config.styleOverlay());
         clearImageCache();
         s->scheduleRedraw();
+        // a style chosen from the menu leaves it open: in the new style now
+        if (Menu *m = s->openMenu())
+            m->restyle();
         ++s->reloads;
     }, this);
 }
