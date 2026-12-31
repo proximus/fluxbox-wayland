@@ -1,0 +1,74 @@
+// Corners.cc - fluxbox' round corners, cut out of a picture.
+// Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Corners.hh"
+#include "StringUtil.hh"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace fbwl {
+
+unsigned parseCorners(const std::string &s) {
+    std::string l = toLower(s);
+    unsigned c = 0;
+    for (auto [name, bit] : {std::pair{"topleft", CornerTopLeft}, std::pair{"topright", CornerTopRight},
+                             std::pair{"bottomleft", CornerBottomLeft}, std::pair{"bottomright", CornerBottomRight}})
+        if (l.find(name) != std::string::npos)
+            c |= bit;
+    return c;
+}
+
+double cornerRadius(double w, double h) { return std::max(0.0, std::min({kCornerRadius, w / 2, h / 2})); }
+
+void cutCorners(cairo_t *cr, double w, double h, unsigned corners, double r) {
+    if (!corners || r <= 0)
+        return;
+    cairo_save(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+    // each corner: from the corner point along the edge to the arc, the arc
+    // back to the other edge (the part outside the quarter circle)
+    if (corners & CornerTopLeft) {
+        cairo_move_to(cr, 0, 0);
+        cairo_line_to(cr, r, 0);
+        cairo_arc_negative(cr, r, r, r, -M_PI / 2, -M_PI);
+        cairo_close_path(cr);
+    }
+    if (corners & CornerTopRight) {
+        cairo_move_to(cr, w, 0);
+        cairo_line_to(cr, w, r);
+        cairo_arc_negative(cr, w - r, r, r, 0, -M_PI / 2);
+        cairo_close_path(cr);
+    }
+    if (corners & CornerBottomRight) {
+        cairo_move_to(cr, w, h);
+        cairo_line_to(cr, w - r, h);
+        cairo_arc_negative(cr, w - r, h - r, r, M_PI / 2, 0);
+        cairo_close_path(cr);
+    }
+    if (corners & CornerBottomLeft) {
+        cairo_move_to(cr, 0, h);
+        cairo_line_to(cr, 0, h - r);
+        cairo_arc_negative(cr, r, h - r, r, M_PI, M_PI / 2);
+        cairo_close_path(cr);
+    }
+    cairo_fill(cr);
+    cairo_restore(cr);
+}
+
+bool inCutCorner(double x, double y, double w, double h, unsigned corners, double r) {
+    if (!corners || r <= 0)
+        return false;
+    auto outside = [r](double dx, double dy) { return dx * dx + dy * dy > r * r; };
+    if ((corners & CornerTopLeft) && x < r && y < r)
+        return outside(r - x, r - y);
+    if ((corners & CornerTopRight) && x > w - r && y < r)
+        return outside(x - (w - r), r - y);
+    if ((corners & CornerBottomLeft) && x < r && y > h - r)
+        return outside(r - x, y - (h - r));
+    if ((corners & CornerBottomRight) && x > w - r && y > h - r)
+        return outside(x - (w - r), y - (h - r));
+    return false;
+}
+
+} // namespace fbwl

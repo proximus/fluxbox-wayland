@@ -261,6 +261,9 @@ Keys fluxbox-wayland reads beyond fluxbox 1.3, or that changed:
 | `toolbar.iconbar.focused.justify`, `toolbar.iconbar.unfocused.justify` | `left`, `center`, `right` | iconbar titles (without them `toolbar.justify`) |
 | `window.menuicon.pixmap` (also `.focus`/`.unfocus`) | image | the MenuIcon button; without it the menu symbol |
 | `menu.frame.justify`, `menu.title.justify` | `left`, `center`, `right` | fluxbox' own: menu entries and titles (e.g. in the overlay: all menus left aligned whatever the style) |
+| `window.roundCorners` | `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight` (any of them, e.g. `TopLeft TopRight`) | fluxbox' own: round window corners, the top ones where there is a titlebar, the bottom ones where there is a handle (a shaded window's too); a maximized window keeps them, a fullscreen one is square. Smooth (antialiased) instead of fluxbox' 8x8 pixel mask, about as big; a click in a cut out corner goes to what is under it |
+| `menu.roundCorners` | the same | fluxbox' own: round menu corners |
+| `toolbar.shaped` | `true`, `false` | fluxbox' own: round toolbar corners where it stands off the screen's edges (BottomCenter: its top two; LeftTop: its bottom right) |
 
 ## Environment
 

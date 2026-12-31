@@ -9,7 +9,8 @@ and look:
   fluxbox styles (all 30 stock styles are bundled in `data/styles`).
 * Decorations like FbWinFrame: titlebar buttons from `titlebar.left/right`,
   tabs in the titlebar, handle and grips, all fluxbox texture types (the
-  gradient/bevel code is taken from fluxbox' TextureRender).
+  gradient/bevel code is taken from fluxbox' TextureRender); round corners
+  (`window.roundCorners`, `menu.roundCorners`, `toolbar.shaped`).
 * Toolbar (workspace name/arrows, iconbar, window arrows, clock with
   `strftimeFormat`, `button.<name>` buttons with commands, spacers; at any
   of fluxbox' twelve placements, vertical at the left and right edge; `iconbar.mode` with `{static}` and `{groups}`,

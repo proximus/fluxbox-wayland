@@ -43,7 +43,7 @@ struct WindowTheme {
     int tabBorderWidth = 1;
     bool tabBorderColorSet = false;
     Color tabBorderColor = Color::rgb(0, 0, 0);
-    bool roundTopLeft = false, roundTopRight = false, roundBottomLeft = false, roundBottomRight = false;
+    unsigned corners = 0; // window.roundCorners (Corner bits)
     int effectiveTitleHeight() const;
     int buttonSize() const { return effectiveTitleHeight() - 2 * bevelWidth; }
 };
@@ -55,6 +55,7 @@ struct MenuTheme {
     Color borderColor = Color::rgb(0, 0, 0);
     int borderWidth = 1;
     int bevelWidth = 1;
+    unsigned corners = 0; // menu.roundCorners (Corner bits)
     int itemHeight = 0;  // 0 = from font
     int titleHeight = 0; // 0 = from font
     enum class Bullet { Empty, Square, Triangle, Diamond } bullet = Bullet::Empty;

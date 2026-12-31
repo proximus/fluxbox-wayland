@@ -7,6 +7,7 @@
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Theme.hh"
+#include "Corners.hh"
 #include "StringUtil.hh"
 
 #include <algorithm>
@@ -292,19 +293,14 @@ void Theme::apply() {
     w.tabBorderColorSet = L.get({"window.tab.border.color"}).has_value();
     if (w.tabBorderColorSet)
         w.tabBorderColor = L.color({"window.tab.border.color"}, black);
-    if (auto rc = L.get({"window.roundCorners"})) {
-        std::string l = toLower(*rc);
-        w.roundTopLeft = l.find("topleft") != std::string::npos;
-        w.roundTopRight = l.find("topright") != std::string::npos;
-        w.roundBottomLeft = l.find("bottomleft") != std::string::npos;
-        w.roundBottomRight = l.find("bottomright") != std::string::npos;
-    }
+    w.corners = parseCorners(L.get({"window.roundCorners"}).value_or(""));
 
     // --- menu ----------------------------------------------------------------
     MenuTheme &m = menu;
     L.texture(m.title, {"menu.title"}, "flat solid", grey, grey);
     L.texture(m.frame, {"menu.frame"}, "flat solid", grey, grey);
     L.texture(m.hilite, {"menu.hilite"}, "flat solid", white, white);
+    m.corners = parseCorners(L.get({"menu.roundCorners"}).value_or(""));
     m.titleText.font = L.font({"menu.title.font"}, "sans-9:bold");
     m.titleText.color = L.color({"menu.title.textColor"}, white);
     m.titleText.justify = L.justify({"menu.title.justify"}, Justify::Left);

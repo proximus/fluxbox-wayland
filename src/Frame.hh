@@ -69,7 +69,11 @@ private:
     bool buttonAllowed(ButtonType t) const;
 
     Window &m_win;
-    wlr_scene_rect *m_border = nullptr;
+    // the border's left and right side, its top without a titlebar and its
+    // bottom without a handle; the titlebar and handle pictures have the
+    // border at their ends, with the round corners (window.roundCorners)
+    // cut out of them
+    wlr_scene_rect *m_sides[4] = {};
     wlr_scene_rect *m_clientBg = nullptr;
     std::unique_ptr<SceneImage> m_title, m_handle;
     std::vector<ButtonType> m_left, m_right;

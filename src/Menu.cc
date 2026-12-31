@@ -1,6 +1,7 @@
 // Menu.cc - fluxbox menus: rendering and interaction.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Menu.hh"
+#include "Corners.hh"
 #include "Image.hh"
 #include "Output.hh"
 #include "Window.hh"
@@ -201,6 +202,7 @@ void Menu::render() {
             it->label = it->intLabel + ": " + std::to_string(std::clamp(it->intGet(), it->intMin, it->intMax));
     const MenuTheme &t = server.theme.menu;
     double scale = server.renderScale;
+    m_image->setCorners(t.corners); // menu.roundCorners
     m_image->draw(width, height, scale, [&](cairo_t *cr) {
         int bw = t.borderWidth;
         cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());

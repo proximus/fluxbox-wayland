@@ -1,6 +1,7 @@
 // SceneImage.cc - a scene graph node showing a cairo drawn image.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "SceneImage.hh"
+#include "Corners.hh"
 
 #include <cmath>
 
@@ -50,14 +51,38 @@ wlr_buffer *bufferFromCairo(cairo_surface_t *surface) {
     return &cb->base;
 }
 
+const wlr_addon_interface SceneImage::s_addonImpl = {"fbwl_scene_image", SceneImage::addonDestroy};
+
 SceneImage::SceneImage(wlr_scene_tree *parent) {
     m_buffer = wlr_scene_buffer_create(parent, nullptr);
+    m_addon.image = this;
+    wlr_addon_init(&m_addon.addon, &m_buffer->node.addons, m_buffer, &s_addonImpl);
+    m_buffer->point_accepts_input = acceptsInput;
 }
 
 SceneImage::~SceneImage() {
-    if (m_buffer)
+    if (m_buffer) {
+        wlr_addon_finish(&m_addon.addon);
         wlr_scene_node_destroy(&m_buffer->node);
+    }
 }
+
+void SceneImage::addonDestroy(wlr_addon *a) {
+    auto *ad = reinterpret_cast<Addon *>(a);
+    wlr_addon_finish(a);
+    ad->image->m_buffer = nullptr;
+}
+
+// not in a cut out corner: a click there goes through
+bool SceneImage::acceptsInput(wlr_scene_buffer *b, double *sx, double *sy) {
+    wlr_addon *a = wlr_addon_find(&b->node.addons, b, &s_addonImpl);
+    if (!a)
+        return true;
+    const SceneImage *img = reinterpret_cast<Addon *>(a)->image;
+    return !inCutCorner(*sx, *sy, img->m_w, img->m_h, img->m_corners, img->radius());
+}
+
+double SceneImage::radius() const { return m_radius > 0 ? m_radius : cornerRadius(m_w, m_h); }
 
 wlr_scene_node *SceneImage::node() { return &m_buffer->node; }
 
@@ -78,7 +103,10 @@ void SceneImage::draw(int w, int h, double scale, const std::function<void(cairo
     }
     cairo_t *cr = cairo_create(s);
     cairo_scale(cr, double(pw) / w, double(ph) / h);
+    cairo_save(cr);
     paint(cr);
+    cairo_restore(cr);
+    cutCorners(cr, w, h, m_corners, radius());
     cairo_destroy(cr);
     wlr_buffer *buf = bufferFromCairo(s);
     cairo_surface_destroy(s);

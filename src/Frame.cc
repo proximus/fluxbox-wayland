@@ -1,6 +1,7 @@
 // Frame.cc - window decorations.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Frame.hh"
+#include "Corners.hh"
 #include "Client.hh"
 #include "Image.hh"
 #include "Server.hh"
@@ -47,11 +48,13 @@ std::vector<ButtonType> parseButtons(const std::string &s) {
 
 Frame::Frame(Window &w) : m_win(w) {
     float black[4] = {0, 0, 0, 1};
-    m_border = wlr_scene_rect_create(w.tree, 1, 1, black);
+    for (wlr_scene_rect *&r : m_sides) {
+        r = wlr_scene_rect_create(w.tree, 1, 1, black);
+        r->node.data = &w.tag;
+    }
     m_clientBg = wlr_scene_rect_create(w.tree, 1, 1, black);
     m_title = std::make_unique<SceneImage>(w.tree);
     m_handle = std::make_unique<SceneImage>(w.tree);
-    m_border->node.data = &w.tag;
     m_clientBg->node.data = &w.tag;
     m_title->node()->data = &w.tag;
     m_handle->node()->data = &w.tag;
@@ -62,7 +65,7 @@ Frame::Frame(Window &w) : m_win(w) {
 Frame::~Frame() {
     m_title.reset();
     m_handle.reset();
-    // m_border / m_clientBg are destroyed together with the window tree
+    // m_sides / m_clientBg are destroyed together with the window tree
 }
 
 void Frame::setButtonLayout(std::vector<ButtonType> l, std::vector<ButtonType> r) {
@@ -101,11 +104,32 @@ void Frame::layout() {
     const int fw = m_win.frameWidth();
     const int fh = m_win.frameHeight();
 
-    // outer border fills everything, the parts are drawn on top of it
-    wlr_scene_node_set_position(&m_border->node, 0, 0);
-    wlr_scene_rect_set_size(m_border, fw, fh);
-    setRectColor(m_border, ft.borderColor);
-    wlr_scene_node_set_enabled(&m_border->node, bw > 0 || titleHeight > 0);
+    // the border: at the titlebar and the handle in their pictures (round
+    // corners are cut out of those), the rest of it here. Like fluxbox, the
+    // top corners are round with a titlebar, the bottom ones with a handle
+    // (a shaded window's too: its titlebar picture is all of it)
+    bool shaded_title = m_win.shaded && titleHeight > 0;
+    int side_top = titleHeight > 0 ? top : 0;
+    int side_bottom = handleHeight > 0 ? top + m_win.h : fh;
+    auto side = [&](int i, int x, int y, int w, int h) {
+        wlr_scene_node_set_position(&m_sides[i]->node, x, y);
+        wlr_scene_rect_set_size(m_sides[i], std::max(1, w), std::max(1, h));
+        setRectColor(m_sides[i], ft.borderColor);
+        wlr_scene_node_set_enabled(&m_sides[i]->node, w > 0 && h > 0);
+    };
+    int side_h = shaded_title ? 0 : side_bottom - side_top;
+    side(0, 0, side_top, bw, side_h);
+    side(1, fw - bw, side_top, bw, side_h);
+    side(2, 0, 0, fw, titleHeight > 0 ? 0 : bw);
+    side(3, 0, fh - bw, fw, handleHeight > 0 || shaded_title ? 0 : bw);
+    unsigned round = th.corners;
+    unsigned title_corners = round & (CornerTopLeft | CornerTopRight);
+    if (shaded_title && (m_win.deco & DECO_HANDLE))
+        title_corners |= round & (CornerBottomLeft | CornerBottomRight);
+    // the frame's radius for both, the handle lower than it
+    double radius = cornerRadius(fw, fh);
+    m_title->setCorners(title_corners, radius);
+    m_handle->setCorners(round & (CornerBottomLeft | CornerBottomRight), radius);
 
     bool show_client = !m_win.shaded || titleHeight == 0;
     wlr_scene_node_set_position(&m_clientBg->node, left, top);
@@ -150,14 +174,14 @@ void Frame::layout() {
             int ww = i + 1 == n ? labelW - static_cast<int>(i) * tw : tw;
             tabs.push_back({tx, ww});
         }
-        m_title->setPosition(bw, bw);
+        m_title->setPosition(0, 0);
         m_title->setEnabled(true);
     } else {
         m_title->setEnabled(false);
     }
 
     if (handleHeight > 0) {
-        m_handle->setPosition(bw, top + m_win.h + bw);
+        m_handle->setPosition(0, top + m_win.h);
         m_handle->setEnabled(true);
     } else {
         m_handle->setEnabled(false);
@@ -167,12 +191,27 @@ void Frame::layout() {
 
 void Frame::render() {
     double scale = m_win.server.renderScale;
+    const WindowTheme &th = m_win.server.theme.window;
+    const Color &border = (m_win.focusedState ? th.focus : th.unfocus).borderColor;
+    int bw = borderWidth, fw = m_win.frameWidth();
+    // a picture of the frame's width: the border around the part (and the
+    // line between it and the client), the part inside
+    auto withBorder = [&](cairo_t *cr, int partH, auto &&part) {
+        cairo_set_source_rgb(cr, border.rf(), border.gf(), border.bf());
+        cairo_paint(cr);
+        cairo_translate(cr, bw, bw);
+        cairo_rectangle(cr, 0, 0, m_win.w, partH);
+        cairo_clip(cr);
+        part(cr);
+    };
     if (titleHeight > 0)
-        m_title->draw(m_win.w, titleHeight, scale,
-                      [&](cairo_t *cr) { drawTitlebar(cr, m_win.w, titleHeight, scale); });
+        m_title->draw(fw, top, scale, [&](cairo_t *cr) {
+            withBorder(cr, titleHeight, [&](cairo_t *c) { drawTitlebar(c, m_win.w, titleHeight, scale); });
+        });
     if (handleHeight > 0)
-        m_handle->draw(m_win.w, handleHeight, scale,
-                       [&](cairo_t *cr) { drawHandle(cr, m_win.w, handleHeight, scale); });
+        m_handle->draw(fw, bottom, scale, [&](cairo_t *cr) {
+            withBorder(cr, handleHeight, [&](cairo_t *c) { drawHandle(c, m_win.w, handleHeight, scale); });
+        });
     m_lastW = m_win.w;
     m_lastTitleH = titleHeight;
     m_lastHandleH = handleHeight;

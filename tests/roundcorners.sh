@@ -1,0 +1,124 @@
+#!/bin/sh
+# roundcorners.sh - fluxbox' round corners (#11): window.roundCorners cut
+# out of the frame where it has a titlebar (top) or a handle (bottom; a
+# shaded window's too), as fluxbox does: a maximized window keeps them, a
+# fullscreen one (no decorations) is square; menu.roundCorners; the
+# style's toolbar.shaped (the corners off the screen's edge). The desktop
+# shows where they are cut, and a click there goes to what is under them.
+cd "$(dirname "$0")/.."
+# its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
+export FBWL_RUN=${FBWL_RUN:-/tmp}
+H=scripts/headless.sh
+B=${BUILD:-build}
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+. tests/lib/wait.sh
+. tests/lib/fbwl.sh
+I() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/fbwl-input "$@"; }
+wfield() { $H remote _windows | awk -F'\t' -v t="title=$1" -v f="$2" '{ok=0; v=""; for (i=1;i<=NF;i++) { if ($i==t) ok=1; if (index($i,f"=")==1) v=substr($i,length(f)+2) } if (ok) print v}'; }
+shot() { . $FBWL_RUN/fbwl-headless.env; WAYLAND_DISPLAY=$WAYLAND_DISPLAY grim -t ppm $FBWL_RUN/fbwl-rc${1:-}.ppm; }
+# the colour of pixel x,y in the last shot (SHOT=-under: the one taken
+# without what is checked): r,g,b
+px() {
+    python3 - $FBWL_RUN/fbwl-rc${SHOT:-}.ppm "$1" "$2" <<'PY'
+import sys
+data = open(sys.argv[1], 'rb').read(); parts = data.split(maxsplit=4)
+W = int(parts[1]); px = parts[4]; x, y = int(sys.argv[2]), int(sys.argv[3])
+i = (y * W + x) * 3
+print("%d,%d,%d" % (px[i], px[i + 1], px[i + 2]))
+PY
+}
+# the four corner pixels of a box x,y,WxH: "desk" where the desktop shows
+corners() {
+    echo "$1" | awk -F'[,x]' '{print $1, $2, $1 + $3 - 1, $2 + $4 - 1}' | {
+        read x0 y0 x1 y1
+        out=
+        for p in "$x0 $y0" "$x1 $y0" "$x0 $y1" "$x1 $y1"; do
+            [ "$(px $p)" = "$DESK" ] && out="$out desk" || out="$out frame"
+        done
+        echo $out
+    }
+}
+# a pixel well inside each corner's curve: the frame
+inside() {
+    echo "$1" | awk -F'[,x]' '{print $1 + 5, $2 + 5, $1 + $3 - 6, $2 + $4 - 6}' | {
+        read x0 y0 x1 y1
+        n=0
+        for p in "$x0 $y0" "$x1 $y0" "$x0 $y1" "$x1 $y1"; do
+            [ "$(px $p)" = "$DESK" ] || n=$((n + 1))
+        done
+        echo $n
+    }
+}
+
+CFG=$FBWL_RUN/fbwl-roundcornerstest
+rm -rf $CFG; mkdir -p $CFG
+printf '[begin] (Test)\n  [exec] (One) {true}\n  [exec] (Two) {true}\n[end]\n' > $CFG/menu
+: > $CFG/keys
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\n' > $CFG/overlay
+cat > $CFG/init <<EOT
+session.menuFile: $CFG/menu
+session.keyFile: $CFG/keys
+session.styleOverlay: $CFG/overlay
+session.screen0.toolbar.widthPercent: 60
+EOT
+# no resize area around the windows: a click beside one is on the desktop
+printf 'session.screen0.resizeMargin: 0\n' > $CFG/init-wayland
+FBWL_ARGS="-rc $CFG/init" $H start >/dev/null 2>&1 || true
+. $FBWL_RUN/fbwl-headless.env
+
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=A ./$B/tests/csd-client 120 0 & CA=$!
+wait_for A focused_title >/dev/null; $H remote "MoveTo 100 100" >/dev/null
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=B ./$B/tests/csd-client 120 0 & CB=$!
+wait_for B focused_title >/dev/null; $H remote "MacroCmd {MoveTo 700 100} {Shade}" >/dev/null
+drawn; sleep 0.3
+shot
+DESK=$(px 640 650)
+GA=$(wfield A geom); GB=$(wfield B geom)
+check "window.roundCorners: the desktop shows in all four corners" "$(corners "$GA")" "desk desk desk desk"
+check "and the frame inside their curves" "$(inside "$GA")" 4
+check "shaded: its titlebar's four corners round" "$(corners "$GB")" "desk desk desk desk"
+
+# a click in a cut out corner goes to the desktop: A keeps no focus
+I move $(echo "$GA" | awk -F, '{print $1, $2}') click 1
+check "a click in a cut out corner: not on the window" "$(focused_title)" B
+I move $(echo "$GA" | awk -F, '{print $1 + 6, $2 + 6}') click 1
+check "inside the curve: on it" "$(wait_for A focused_title)" A
+
+# maximized: still round (fluxbox); fullscreen: no decorations, square
+$H remote Maximize >/dev/null; drawn; sleep 0.3; shot
+check "maximized: still round, as in fluxbox" "$(corners "$(wfield A geom)" | cut -d' ' -f1-2)" "desk desk"
+$H remote "MacroCmd {Maximize} {Fullscreen}" >/dev/null; drawn; sleep 0.3; shot
+check "fullscreen: square" "$(corners "$(wfield A geom)")" "frame frame frame frame"
+$H remote Fullscreen >/dev/null; drawn
+
+# the menu: where its corners are cut, what is under it shows (compared
+# with a shot without it, it may be over a window)
+I move 500 450; sleep 0.3; shot -under
+$H remote RootMenu >/dev/null; wait_for open $H remote _menu >/dev/null; sleep 0.3; shot
+MG=$($H remote _menus | head -1 | cut -d' ' -f1,2 | tr ' ' ',')
+under() {
+    echo "$1" | awk -F'[,x]' '{print $1, $2, $1 + $3 - 1, $2 + $4 - 1}' | {
+        read x0 y0 x1 y1
+        out=
+        for p in "$x0 $y0" "$x1 $y0" "$x0 $y1" "$x1 $y1"; do
+            [ "$(px $p)" = "$(SHOT=-under px $p)" ] && out="$out under" || out="$out menu"
+        done
+        echo $out
+    }
+}
+check "menu.roundCorners: what is under it shows in its four corners" "$(under "$MG")" "under under under under"
+$H remote HideMenus >/dev/null
+# the toolbar (BottomCenter: its top corners)
+TG=$($H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p')
+check "toolbar.shaped at BottomCenter: its top corners, not the ones at the screen's edge" "$(corners "$TG")" "desk desk frame frame"
+
+# without roundCorners in the style: square
+: > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+check "a style without them: square" "$(corners "$(wfield A geom)")" "frame frame frame frame"
+
+kill $CA $CB 2>/dev/null; wait $CA $CB 2>/dev/null
+stopped
+check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0
+exit $fail

@@ -1,5 +1,6 @@
 // test_core.cc - unit tests for the parsers and the theme code.
 // Part of fluxbox-wayland. MIT license, see COPYING.
+#include "Corners.hh"
 #include "AdaptiveSync.hh"
 #include "AppsEdit.hh"
 #include "AudioCommands.hh"
@@ -91,6 +92,37 @@ static void testResourceDB() {
     // later entries override
     db.merge("*textColor: black\n");
     CHECK_EQ(*db.get("window.label.focus.textColor"), std::string("black"));
+}
+
+// fluxbox' round corners: the names, what is cut out
+static void testCorners() {
+    CHECK(parseCorners("TopLeft TopRight") == (CornerTopLeft | CornerTopRight));
+    CHECK(parseCorners("bottomright BottomLeft") == (CornerBottomLeft | CornerBottomRight));
+    CHECK(parseCorners("") == 0 && parseCorners("Left") == 0);
+    unsigned all = CornerTopLeft | CornerTopRight | CornerBottomLeft | CornerBottomRight;
+    // the corner pixel goes, one well inside the quarter circle stays
+    double r = kCornerRadius;
+    CHECK(inCutCorner(0.5, 0.5, 200, 100, all, r));
+    CHECK(!inCutCorner(4.5, 4.5, 200, 100, all, r));
+    CHECK(inCutCorner(199.5, 0.5, 200, 100, all, r) && inCutCorner(0.5, 99.5, 200, 100, all, r) &&
+          inCutCorner(199.5, 99.5, 200, 100, all, r));
+    // only the corners asked for, nothing along the edges
+    CHECK(!inCutCorner(199.5, 0.5, 200, 100, CornerTopLeft, r));
+    CHECK(!inCutCorner(100, 0.5, 200, 100, all, r) && !inCutCorner(0.5, 50, 200, 100, all, r));
+    // a box lower than the radius (a handle) with the frame's: its corner
+    // pixel goes as in a big one
+    CHECK(inCutCorner(0.5, 6.5, 200, 7, CornerBottomLeft, r) && !inCutCorner(4.5, 2.5, 200, 7, CornerBottomLeft, r));
+    // like fluxbox' 8x8 masks: the first row loses about 6 pixels, the
+    // sixth about none
+    int row0 = 0, row5 = 0;
+    for (int x = 0; x < 8; ++x) {
+        row0 += inCutCorner(x + 0.5, 0.5, 200, 100, CornerTopLeft, r);
+        row5 += inCutCorner(x + 0.5, 5.5, 200, 100, CornerTopLeft, r);
+    }
+    CHECK(row0 >= 5 && row0 <= 6 && row5 <= 1);
+    // a box smaller than two radii: a smaller radius, the middle kept
+    CHECK(cornerRadius(10, 10) == 5 && cornerRadius(200, 100) == r);
+    CHECK(!inCutCorner(5, 5, 10, 10, all, cornerRadius(10, 10)) && inCutCorner(0.2, 0.2, 10, 10, all, cornerRadius(10, 10)));
 }
 
 static void testColor() {
@@ -1841,6 +1873,7 @@ static void testHeldBuffers() {
 }
 
 int main() {
+    testCorners();
     testStringUtil();
     testInitWayland();
     testResizeDirection();

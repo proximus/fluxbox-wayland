@@ -128,6 +128,7 @@ core_srcs = files(
   'src/DefaultFiles.cc',
   'src/DesktopApps.cc',
   'src/ToolbarSettings.cc',
+  'src/Corners.cc',
   'src/AppsEdit.cc',
   'src/Trace.cc',
   'src/AdaptiveSync.cc',
