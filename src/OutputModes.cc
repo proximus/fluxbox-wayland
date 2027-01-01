@@ -116,6 +116,16 @@ int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want) {
     return best;
 }
 
+std::vector<ModeInfo> refreshRates(const std::vector<ModeInfo> &modes, int width, int height) {
+    std::vector<ModeInfo> out;
+    for (const ModeInfo &mi : modes)
+        if (mi.width == width && mi.height == height &&
+            std::none_of(out.begin(), out.end(), [&](const ModeInfo &m) { return m.refresh == mi.refresh; }))
+            out.push_back(mi);
+    std::stable_sort(out.begin(), out.end(), [](const ModeInfo &a, const ModeInfo &b) { return a.refresh > b.refresh; });
+    return out;
+}
+
 std::string refreshLabel(int mhz) {
     double hz = mhz / 1000.0;
     char buf[32];

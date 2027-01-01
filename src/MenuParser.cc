@@ -431,12 +431,7 @@ std::unique_ptr<Menu> refreshMenu(Server &s, const std::string &output) {
             return;
         }
         ModeInfo cur = o->currentMode();
-        std::vector<ModeInfo> modes;
-        for (const ModeInfo &mi : o->modeInfos())
-            if (mi.width == cur.width && mi.height == cur.height)
-                modes.push_back(mi);
-        std::sort(modes.begin(), modes.end(), [](const ModeInfo &a, const ModeInfo &b) { return a.refresh > b.refresh; });
-        for (const ModeInfo &mi : modes) {
+        for (const ModeInfo &mi : refreshRates(o->modeInfos(), cur.width, cur.height)) {
             ModeInfo want = mi;
             auto &it = menu.addAction(refreshLabel(mi.refresh), [output, want](Server &s, CmdContext &) {
                 s.tryOutputMode(s.outputByName(output), want);

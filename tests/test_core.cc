@@ -707,6 +707,17 @@ static void testOutputModes() {
     CHECK_EQ(formatModeSetting({1024, 768, 0, false}), std::string("1024x768"));
     CHECK_EQ(refreshLabel(239990), std::string("240 Hz"));
     CHECK_EQ(refreshLabel(59940), std::string("59.94 Hz"));
+    {
+        // the LG C1: 3840x2160 at 60 Hz twice (its preferred timing first),
+        // a rate of another size not in it: each rate once, the highest first
+        std::vector<ModeInfo> tv = {{3840, 2160, 60000, true}, {4096, 2160, 60000, false},
+                                    {3840, 2160, 60000, false}, {3840, 2160, 59940, false},
+                                    {3840, 2160, 30000, false}, {3840, 2160, 120000, false}};
+        std::vector<ModeInfo> r = refreshRates(tv, 3840, 2160);
+        CHECK_EQ(r.size(), size_t(4));
+        CHECK(r.size() == 4 && r[0].refresh == 120000 && r[1].refresh == 60000 && r[1].preferred &&
+              r[2].refresh == 59940 && r[3].refresh == 30000);
+    }
     CHECK(parseModePolicy("Preferred") == ModePolicy::Preferred && parseModePolicy("") == ModePolicy::Highest);
 }
 
