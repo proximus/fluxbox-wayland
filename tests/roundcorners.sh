@@ -147,6 +147,19 @@ check "Round Corners > Windows > Top Left: written to the overlay, its lines kep
 check "and the menu stays open" "$($H remote _menu)" open
 $H remote HideMenus >/dev/null; drawn; sleep 0.3; shot
 check "the window's top left corner round now, the others not" "$(corners "$(wfield A geom)")" "desk frame frame frame"
+# a number item is measured at its widest: the menu is as wide with the
+# radius at 8 as at 50 (it was narrower, and "Window Radius: 10" cut off)
+rcwidth() {
+    I move 500 450
+    $H remote RootMenu >/dev/null; wait_for open $H remote _menu >/dev/null
+    to_item Configuration; to_item "Round Corners"
+    wait_until test -n "$($H remote _menus | sed -n 3p)"
+    $H remote _menus | sed -n 3p | cut -d' ' -f2 | cut -dx -f1
+    $H remote HideMenus >/dev/null
+}
+printf 'window.roundCorners.radius: 8\n' > $CFG/overlay; reconfigure; W8=$(rcwidth)
+printf 'window.roundCorners.radius: 50\n' > $CFG/overlay; reconfigure; W50=$(rcwidth)
+check "the Round Corners menu as wide at radius 8 as at 50" "$W8" "$W50"
 : > $CFG/overlay
 reconfigure
 

@@ -148,12 +148,16 @@ void Menu::layout() {
     m_titleH = showTitle ? t.effectiveTitleHeight() : 0;
     int bw = t.borderWidth;
 
-    // widest item
+    // widest item; a number item at its widest value (its lowest or
+    // highest), so the menu does not cut it off when the number grows
     int text_w = 0;
     for (auto &it : items) {
         if (it->kind == MenuItem::Kind::Separator)
             continue;
         text_w = std::max(text_w, t.frameText.font.textWidth(it->label));
+        if (it->intGet)
+            for (int v : {it->intMin, it->intMax})
+                text_w = std::max(text_w, t.frameText.font.textWidth(it->intLabel + ": " + std::to_string(v)));
     }
     int pad = m_itemH; // room for bullets / icons on both sides like fluxbox
     // and a gap between them and the text (as in the iconbar and the tabs)
