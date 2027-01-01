@@ -481,7 +481,9 @@ public:
     void hideTabDrag();
     void cursorFrameDone(const timespec *now); // an X11 cursor surface we show as a buffer
     // frame callbacks for surfaces of visible windows that are not shown
-    // (outside the window or the screen); area: only windows on it, or all
+    // (outside the window or the screen), and for their tabs not shown
+    // while those have a size or state they have not drawn; area: only
+    // windows on it, or all
     void hiddenSurfacesFrameDone(const wlr_box *area, const timespec *now);
     void hiddenBuffersFrameDone(wlr_scene_node *node, const timespec *now);
     bool grabActive() const { return m_grab.mode != Grab::None; }

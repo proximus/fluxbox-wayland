@@ -15,6 +15,8 @@
 // window for a dragged out tab does). CSD_DELAY=MS: a new size is drawn only
 // that long after it was asked for (as a slow program, gnome-terminal).
 // CSD_STATES=1: prints its states when they change ("states: max=0 full=0").
+// CSD_FRAMES=1: draws only after the frame callback of its last picture
+// (as GTK's frame clock); a configure that comes before is answered then.
 // CSD_CONTENT=game|video|photo|none: what its window shows (content-type-v1).
 // CSD_GLOBALS=1: prints the globals the compositor offers ("global wl_compositor").
 // CSD_SCALE=1: asks for the fractional scale before it is shown (as mpv) and
@@ -152,6 +154,25 @@ static void helper_frame(void *data, struct wl_callback *cb, uint32_t t) {
 static void ping(void *data, struct xdg_wm_base *b, uint32_t serial) { xdg_wm_base_pong(b, serial); }
 static const struct xdg_wm_base_listener wm_base_listener = {ping};
 
+// CSD_FRAMES: a frame callback asked for and not come yet; a configure
+// waiting for it
+static int frame_waiting, frame_dirty;
+static struct xdg_surface *frame_xs;
+static uint32_t frame_serial;
+static void draw(void);
+static void frame_done(void *data, struct wl_callback *cb, uint32_t t) {
+    wl_callback_destroy(cb);
+    frame_waiting = 0;
+    if (!frame_dirty)
+        return;
+    frame_dirty = 0;
+    xdg_surface_ack_configure(frame_xs, frame_serial);
+    drawn_w = want_w;
+    drawn_h = want_h;
+    draw();
+}
+static const struct wl_callback_listener frame_listener = {frame_done};
+
 static void draw(void) {
     int bw = want_w + 2 * margin, bh = want_h + 2 * margin, stride = bw * 4, size = stride * bh;
     int fd = memfd_create("csd", 0);
@@ -171,6 +192,10 @@ static void draw(void) {
     xdg_surface_set_window_geometry(xsurface, margin, margin, want_w, want_h);
     wl_surface_attach(surface, buf, 0, 0);
     wl_surface_damage(surface, 0, 0, bw, bh);
+    if (getenv("CSD_FRAMES")) {
+        wl_callback_add_listener(wl_surface_frame(surface), &frame_listener, NULL);
+        frame_waiting = 1;
+    }
     wl_surface_commit(surface);
 }
 
@@ -181,6 +206,12 @@ static void xs_configure(void *data, struct xdg_surface *s, uint32_t serial) {
         fflush(stdout);
     }
     first = 0;
+    if (getenv("CSD_FRAMES") && frame_waiting) {
+        frame_xs = s;
+        frame_serial = serial;
+        frame_dirty = 1;
+        return;
+    }
     const char *delay = getenv("CSD_DELAY");
     if (delay && drawn_w >= 0 && (want_w != drawn_w || want_h != drawn_h)) {
         // a slow program: the configure is answered (acknowledged) only with

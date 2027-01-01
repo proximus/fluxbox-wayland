@@ -7,7 +7,8 @@
 # maximized window that was then resized: a tab that becomes active with an
 # old picture (hidden during the resize) does not make the window that size
 # again; the tab before covers it until it has drawn, also when the pointer
-# goes on across the tabs. A tab that joins has the window's states.
+# goes on across the tabs. A tab that joins has the window's states. A tab
+# not shown draws the window's new size (it is called back until it has).
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -124,6 +125,23 @@ I keydown Control+Control_L move $(( $(echo $G | cut -d, -f1) + tx )) $(( $(echo
 check "dragged out again: told it no longer is" "$(wait_for "states: max=0 full=0" states)" "states: max=0 full=0"
 wait_for 0 configuring title=joins >/dev/null
 check "and it has its own size again, not the maximized one" "$(wgeom title=joins | cut -d, -f3)" "$(echo $jg | cut -d, -f3)"
+kill $CLIENTS 2>/dev/null; CLIENTS=
+wait_for 0 csd_windows >/dev/null
+
+# --- a tab not shown follows the window's size: it is called back (frame
+# callbacks) while it has a size it has not drawn. A program that draws
+# only then (GTK) laid itself out only when shown again: gnome-terminal then
+# asked for its rows and columns of the maximized window, and the group
+# jumped back to that size.
+for t in fa fb; do
+    CSD_TITLE=$t CSD_FRAMES=1 WAYLAND_DISPLAY=$WAYLAND_DISPLAY ./$B/tests/csd-client 90 0 & CLIENTS="$CLIENTS $!"
+    wait_for $t focused >/dev/null
+done
+$H remote "Attach (title=fa|fb)" >/dev/null
+check "the two in one window" "$(wait_for 1 sh -c "$H remote _windows | grep -c tabs=2")" 1
+wait_for 0 configuring tabs=2 >/dev/null
+$H remote "ResizeTo 420 310" >/dev/null
+check "a tab not shown draws the window's new size" "$(wait_for 0 configuring tabs=2)" 0
 kill $CLIENTS 2>/dev/null; CLIENTS=
 stopped
 check "a clean exit" "$(grep -c -E 'Assertion|Segmentation|AddressSanitizer' $FBWL_RUN/fbwl-headless.log)" 0

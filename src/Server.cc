@@ -2820,6 +2820,20 @@ void Server::hiddenSurfacesFrameDone(const wlr_box *area, const timespec *now) {
         if (area && !wlr_box_intersection(&inter, &fb, area))
             continue;
         hiddenBuffersFrameDone(&w->contentTree->node, now);
+        // its tabs not shown: called back while they have a size or state
+        // they were sent and have not drawn, so that they follow the
+        // window as the shown one does (a maximize ended, a resize). Else
+        // a program lays itself out only when it is shown again, with what
+        // it had: gnome-terminal then asked for its rows and columns of
+        // the maximized window, and the window jumped back to that size.
+        for (Client *c : w->clients)
+            if (c != w->active() && c->surface() && c->configureNotDrawn())
+                wlr_surface_for_each_surface(
+                    c->surface(),
+                    [](wlr_surface *s, int, int, void *d) {
+                        wlr_surface_send_frame_done(s, static_cast<const timespec *>(d));
+                    },
+                    const_cast<timespec *>(now));
     }
     // surfaces not in the scene (no role yet, a drag icon after the drag)
     if (!area)
