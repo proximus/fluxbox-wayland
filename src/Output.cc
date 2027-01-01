@@ -230,8 +230,13 @@ void Output::applyHdr(bool wanted) {
 }
 
 // HDR in a frame's state: a 10 bit format (PQ in 8 bit bands) with PQ in
-// BT.2020; off: the format it had before (SDR) and no image description
+// BT.2020; off: the format it had before (SDR) and no image description.
+// A reconfiguration: the link's colour depth and encoding change, and a
+// driver may need a modeset for it (Intel refused it without: "Invalid
+// argument"; NVIDIA switches without one). wlroots allows one only for a
+// mode or on/off by itself.
 static void setHdrState(wlr_output_state &st, bool on, uint32_t format) {
+    st.allow_reconfiguration = true;
     wlr_output_state_set_render_format(&st, format);
     if (on) {
         wlr_output_image_description d{};
