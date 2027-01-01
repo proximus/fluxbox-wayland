@@ -92,6 +92,13 @@ struct wlr_scene_tree {
 	struct wlr_scene_node node;
 
 	struct wl_list children; // wlr_scene_node.link
+
+	struct {
+		// wlr_scene_tree_set_rounded_clip()
+		bool rounded_clip;
+		struct wlr_box rounded_clip_box; // tree-local
+		float rounded_clip_radius[4]; // top left, top right, bottom right, bottom left
+	} WLR_PRIVATE;
 };
 
 /** The root scene-graph node. */
@@ -382,6 +389,19 @@ void wlr_scene_set_gamma_control_manager_v1(struct wlr_scene *scene,
  * Asserts that a struct wlr_color_manager_v1 hasn't already been set for the scene.
  */
 void wlr_scene_set_color_manager_v1(struct wlr_scene *scene, struct wlr_color_manager_v1 *manager);
+
+/**
+ * Clip what the tree shows to `box` (tree-local, logical coordinates) with
+ * its corners rounded by `radius` (logical pixels: top left, top right,
+ * bottom right, bottom left; 0 is square), the curve antialiased where the
+ * renderer can (wlr_renderer.features.rounded_clip; else square). It counts
+ * for drawing, visibility, the opaque region, input and direct scanout
+ * (not for a clipped buffer). A tree in it with a rounded clip of its own:
+ * that one counts for the nodes in that tree. A NULL box (radius is then
+ * not read) removes it.
+ */
+void wlr_scene_tree_set_rounded_clip(struct wlr_scene_tree *tree,
+	const struct wlr_box *box, const float radius[4]);
 
 /**
  * Add a node displaying nothing but its children.

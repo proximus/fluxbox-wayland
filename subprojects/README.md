@@ -14,6 +14,10 @@ wlroots:
   wlr_render_rounded_clip in the render pass, round corners cut
   (antialiased) by all three renderers (pixman, GLES2, Vulkan);
   wlr_renderer.features.rounded_clip. tests/render-corners checks each.
+- "scene: add a rounded clip to scene trees":
+  wlr_scene_tree_set_rounded_clip(), a window's surfaces clipped to a box
+  with round corners (drawing, visibility, the opaque region, input,
+  direct scanout).
 
 A build with `-Dwlroots=system` has no rounded clip: windows keep the
 corners of their decorations only.

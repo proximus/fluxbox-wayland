@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/backend.h>
@@ -256,7 +257,75 @@ static bool scene_nodes_in_box(struct wlr_scene_node *node, struct wlr_box *box,
 	return _scene_nodes_in_box(node, box, iterator, user_data, x, y);
 }
 
-static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
+// The rounded clip that counts for a node: the nearest tree above it with
+// one (wlr_scene_tree_set_rounded_clip), its box in layout coordinates.
+struct scene_rounded_clip {
+	struct wlr_box box;
+	float radius[4]; // top left, top right, bottom right, bottom left
+};
+
+static bool scene_node_get_rounded_clip(struct wlr_scene_node *node,
+		struct scene_rounded_clip *clip) {
+	for (struct wlr_scene_tree *tree = node->parent; tree != NULL; tree = tree->node.parent) {
+		if (!tree->rounded_clip) {
+			continue;
+		}
+		int x, y;
+		wlr_scene_node_coords(&tree->node, &x, &y);
+		clip->box = tree->rounded_clip_box;
+		clip->box.x += x;
+		clip->box.y += y;
+		memcpy(clip->radius, tree->rounded_clip_radius, sizeof(clip->radius));
+		return true;
+	}
+	return false;
+}
+
+// a corner's radius, at most half the box's width and height
+static float rounded_clip_radius(const struct scene_rounded_clip *clip, int corner) {
+	float max = fminf(clip->box.width / 2.0f, clip->box.height / 2.0f);
+	return fminf(fmaxf(clip->radius[corner], 0), max);
+}
+
+// the squares of its round corners (where it is not opaque)
+static void rounded_clip_corners(const struct scene_rounded_clip *clip, pixman_region32_t *out) {
+	const struct wlr_box *b = &clip->box;
+	pixman_region32_init(out);
+	for (int i = 0; i < 4; i++) {
+		int side = (int)ceilf(rounded_clip_radius(clip, i));
+		if (side <= 0) {
+			continue;
+		}
+		bool right = i == 1 || i == 2, bottom = i == 2 || i == 3;
+		pixman_region32_union_rect(out, out, right ? b->x + b->width - side : b->x,
+			bottom ? b->y + b->height - side : b->y, side, side);
+	}
+}
+
+// whether a point (layout coordinates) is in it: in its box, not in a cut
+// out corner (outside its quarter circle)
+static bool rounded_clip_contains(const struct scene_rounded_clip *clip, double x, double y) {
+	const struct wlr_box *b = &clip->box;
+	if (x < b->x || y < b->y || x >= b->x + b->width || y >= b->y + b->height) {
+		return false;
+	}
+	for (int i = 0; i < 4; i++) {
+		float r = rounded_clip_radius(clip, i);
+		if (r <= 0) {
+			continue;
+		}
+		bool right = i == 1 || i == 2, bottom = i == 2 || i == 3;
+		double cx = right ? b->x + b->width - r : b->x + r;
+		double cy = bottom ? b->y + b->height - r : b->y + r;
+		bool in_x = right ? x > cx : x < cx, in_y = bottom ? y > cy : y < cy;
+		if (in_x && in_y && (x - cx) * (x - cx) + (y - cy) * (y - cy) > (double)r * r) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void scene_node_opaque_region_unclipped(struct wlr_scene_node *node, int x, int y,
 		pixman_region32_t *opaque) {
 	int width, height;
 	scene_node_get_size(node, &width, &height);
@@ -287,6 +356,28 @@ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
 
 	pixman_region32_fini(opaque);
 	pixman_region32_init_rect(opaque, x, y, width, height);
+}
+
+// the opaque region of a node at x,y (layout or output-local coordinates),
+// within its rounded clip: not its round corners
+static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
+		pixman_region32_t *opaque) {
+	scene_node_opaque_region_unclipped(node, x, y, opaque);
+	struct scene_rounded_clip clip;
+	if (pixman_region32_empty(opaque) || !scene_node_get_rounded_clip(node, &clip)) {
+		return;
+	}
+	// the clip's box in the space x,y is in
+	int nx, ny;
+	wlr_scene_node_coords(node, &nx, &ny);
+	clip.box.x += x - nx;
+	clip.box.y += y - ny;
+	pixman_region32_intersect_rect(opaque, opaque,
+		clip.box.x, clip.box.y, clip.box.width, clip.box.height);
+	pixman_region32_t corners;
+	rounded_clip_corners(&clip, &corners);
+	pixman_region32_subtract(opaque, opaque, &corners);
+	pixman_region32_fini(&corners);
 }
 
 struct scene_update_data {
@@ -590,6 +681,12 @@ static bool scene_node_update_iterator(struct wlr_scene_node *node,
 	pixman_region32_union(&node->visible, &node->visible, data->visible);
 	pixman_region32_intersect_rect(&node->visible, &node->visible,
 		lx, ly, box.width, box.height);
+	// what a rounded clip cuts away is not visible
+	struct scene_rounded_clip clip;
+	if (scene_node_get_rounded_clip(node, &clip)) {
+		pixman_region32_intersect_rect(&node->visible, &node->visible,
+			clip.box.x, clip.box.y, clip.box.width, clip.box.height);
+	}
 
 	if (data->calculate_visibility) {
 		pixman_region32_t opaque;
@@ -1250,6 +1347,25 @@ void wlr_scene_node_set_enabled(struct wlr_scene_node *node, bool enabled) {
 	scene_node_update(node, &visible);
 }
 
+void wlr_scene_tree_set_rounded_clip(struct wlr_scene_tree *tree,
+		const struct wlr_box *box, const float radius[4]) {
+	if (box == NULL) {
+		if (!tree->rounded_clip) {
+			return;
+		}
+		tree->rounded_clip = false;
+	} else {
+		if (tree->rounded_clip && wlr_box_equal(&tree->rounded_clip_box, box) &&
+				memcmp(tree->rounded_clip_radius, radius, sizeof(tree->rounded_clip_radius)) == 0) {
+			return;
+		}
+		tree->rounded_clip = true;
+		tree->rounded_clip_box = *box;
+		memcpy(tree->rounded_clip_radius, radius, sizeof(tree->rounded_clip_radius));
+	}
+	scene_node_update(&tree->node, NULL);
+}
+
 void wlr_scene_node_set_position(struct wlr_scene_node *node, int x, int y) {
 	if (node->x == x && node->y == y) {
 		return;
@@ -1404,6 +1520,13 @@ static bool scene_node_at_iterator(struct wlr_scene_node *node,
 		}
 	}
 
+	// not where a rounded clip cuts it away
+	struct scene_rounded_clip clip;
+	if (scene_node_get_rounded_clip(node, &clip) &&
+			!rounded_clip_contains(&clip, at_data->lx, at_data->ly)) {
+		return false;
+	}
+
 	at_data->rx = rx;
 	at_data->ry = ry;
 	at_data->node = node;
@@ -1448,6 +1571,26 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
 	return (dst_lum->reference / src_lum->reference) * (src_lum->max / dst_lum->max);
 }
 
+// a rounded clip in the output's buffer: its box scaled and turned like the
+// output, the radii scaled and at the corners they are at in the buffer
+static void rounded_clip_to_buffer(const struct scene_rounded_clip *clip,
+		const struct render_data *data, struct wlr_render_rounded_clip *out) {
+	struct wlr_box box = clip->box;
+	box.x -= data->logical.x;
+	box.y -= data->logical.y;
+	transform_output_box(&box, data);
+	*out = (struct wlr_render_rounded_clip){ .box = box };
+	float *radius[4] = { &out->top_left, &out->top_right, &out->bottom_right, &out->bottom_left };
+	enum wl_output_transform transform = wlr_output_transform_invert(data->transform);
+	for (int i = 0; i < 4; i++) {
+		// where corner i of a 2x2 grid goes with the transform
+		struct wlr_box in = { .x = i == 1 || i == 2, .y = i == 2 || i == 3, .width = 1, .height = 1 }, at;
+		wlr_box_transform(&at, &in, transform, 2, 2);
+		int to = at.y == 0 ? (at.x == 0 ? 0 : 1) : (at.x == 0 ? 3 : 2);
+		*radius[to] = clip->radius[i] * data->scale;
+	}
+}
+
 static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
 	struct wlr_scene_node *node = entry->node;
 
@@ -1457,6 +1600,15 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 	pixman_region32_translate(&render_region, -data->logical.x, -data->logical.y);
 	logical_to_buffer_coords(&render_region, data, true);
 	pixman_region32_intersect(&render_region, &render_region, &data->damage);
+
+	// a rounded clip: its box clips, the renderer cuts the round corners
+	struct wlr_render_rounded_clip rounded = {0};
+	struct scene_rounded_clip clip;
+	if (scene_node_get_rounded_clip(node, &clip)) {
+		rounded_clip_to_buffer(&clip, data, &rounded);
+		pixman_region32_intersect_rect(&render_region, &render_region,
+			rounded.box.x, rounded.box.y, rounded.box.width, rounded.box.height);
+	}
 	if (pixman_region32_empty(&render_region)) {
 		pixman_region32_fini(&render_region);
 		return;
@@ -1494,6 +1646,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 				.a = scene_rect->color[3],
 			},
 			.clip = &render_region,
+			.rounded_clip = rounded,
 		});
 		break;
 	case WLR_SCENE_NODE_BUFFER:;
@@ -1511,6 +1664,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 						(float)UINT32_MAX * scene_buffer->opacity,
 				},
 				.clip = &render_region,
+				.rounded_clip = rounded,
 			});
 			break;
 		}
@@ -1544,6 +1698,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.dst_box = dst_box,
 			.transform = transform,
 			.clip = &render_region,
+			.rounded_clip = rounded,
 			.alpha = &scene_buffer->opacity,
 			.filter_mode = scene_buffer->filter_mode,
 			.blend_mode = !data->output->scene->calculate_visibility ||
@@ -2069,6 +2224,12 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	}
 
 	if (node->type != WLR_SCENE_NODE_BUFFER) {
+		return SCANOUT_INELIGIBLE;
+	}
+
+	// a buffer with its corners cut (or clipped to a box) is drawn
+	struct scene_rounded_clip clip;
+	if (scene_node_get_rounded_clip(node, &clip)) {
 		return SCANOUT_INELIGIBLE;
 	}
 

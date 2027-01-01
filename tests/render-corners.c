@@ -1,8 +1,10 @@
-// render-corners.c - the rounded clip of wlroots' render pass (carried in
-// the bundled wlroots, see subprojects/README.md), drawn by the renderer
-// WLR_RENDERER picks (pixman, gles2, vulkan): round corners of rectangles
-// and textures, opaque ones too, with alpha, per corner, a box larger than
-// what is drawn. Each picture is read back and checked pixel by pixel.
+// render-corners.c - the rounded clip of wlroots' render pass and scene
+// (carried in the bundled wlroots, see subprojects/README.md), drawn by the
+// renderer WLR_RENDERER picks (pixman, gles2, vulkan): round corners of
+// rectangles and textures, opaque ones too, with alpha, per corner, a box
+// larger than what is drawn; a scene tree's rounded clip (what is under its
+// corners drawn, input, a smaller box, output scale and transform). Each
+// picture is read back and checked pixel by pixel.
 //
 //   render-corners          exit 0: all right, 1: a check failed, 77: the
 //                           renderer has no rounded clip (skip)
@@ -24,6 +26,7 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
 #define S 64
@@ -134,6 +137,113 @@ static void none(struct wlr_render_pass *pass) {
 		.box = { 0, 0, S, S }, .color = { 1, 1, 1, 1 } });
 }
 
+// the scene: a black background, in a tree a white rect; the output's
+// picture drawn by the scene and read back
+static struct wlr_scene *scene;
+static struct wlr_scene_output *scene_output;
+
+static int scene_draw(void) {
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	if (!wlr_scene_output_build_state(scene_output, &st, NULL) || !st.buffer) {
+		wlr_output_state_finish(&st);
+		return 0;
+	}
+	struct wlr_texture *tex = wlr_texture_from_buffer(renderer, st.buffer);
+	bool ok = tex && wlr_texture_read_pixels(tex, &(struct wlr_texture_read_pixels_options){
+		.data = px, .format = DRM_FORMAT_ARGB8888, .stride = S * 4 });
+	if (tex)
+		wlr_texture_destroy(tex);
+	// committed: the next picture is a new one (all of it damaged below)
+	wlr_output_commit_state(output, &st);
+	wlr_output_state_finish(&st);
+	return ok;
+}
+
+// the output's scale and transform (refused: the test fails, it would
+// check nothing)
+static void output_set(float scale, enum wl_output_transform transform) {
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, true);
+	wlr_output_state_set_scale(&st, scale);
+	wlr_output_state_set_transform(&st, transform);
+	bool ok = wlr_output_commit_state(output, &st);
+	wlr_output_state_finish(&st);
+	if (!ok || output->scale != scale || output->transform != transform) {
+		check("the output takes the scale and transform", 0);
+	}
+}
+
+static void test_scene(void) {
+	const float black[4] = { 0, 0, 0, 1 }, white4[4] = { 1, 1, 1, 1 };
+	output_set(1, WL_OUTPUT_TRANSFORM_NORMAL); // enabled, its mode
+	scene = wlr_scene_create();
+	scene_output = wlr_scene_output_create(scene, output);
+	struct wlr_scene_rect *bg = wlr_scene_rect_create(&scene->tree, S, S, black);
+	struct wlr_scene_tree *tree = wlr_scene_tree_create(&scene->tree);
+	struct wlr_scene_rect *fg = wlr_scene_rect_create(tree, S, S, white4);
+	const float r12[4] = { 12, 12, 12, 12 };
+	wlr_scene_tree_set_rounded_clip(tree, &(struct wlr_box){ 0, 0, S, S }, r12);
+	scene_draw();
+	check("scene: an opaque rect in a tree with round corners: the background shows in them",
+	      g(0, 0) == 0 && g(S - 1, S - 1) == 0 && g(S / 2, S / 2) == 255 && g(3, 3) > 20 && g(3, 3) < 235);
+	double nx, ny;
+	check("scene: a click in a cut out corner finds the background, in the middle the rect",
+	      wlr_scene_node_at(&scene->tree.node, 0.5, 0.5, &nx, &ny) == &bg->node &&
+	      wlr_scene_node_at(&scene->tree.node, S / 2, S / 2, &nx, &ny) == &fg->node);
+	const float r0[4] = { 0, 0, 0, 0 };
+	wlr_scene_tree_set_rounded_clip(tree, &(struct wlr_box){ 8, 8, S - 16, S - 16 }, r0);
+	scene_draw();
+	check("scene: a smaller box clips what is outside it", g(4, 4) == 0 && g(10, 10) == 255 && g(S - 5, S - 5) == 0);
+	wlr_scene_tree_set_rounded_clip(tree, NULL, NULL);
+	scene_draw();
+	check("scene: the rounded clip removed: all drawn", g(0, 0) == 255 && g(S - 1, S - 1) == 255);
+
+	// scale 2: a logical radius of 8 is 16 pixels (pixel 3,3 of the
+	// picture, its centre 17.7 from the circle's 16,16, is cut; with 8
+	// pixels, 6.4 from 8,8, it would be drawn)
+	output_set(2, WL_OUTPUT_TRANSFORM_NORMAL);
+	wlr_scene_rect_set_size(bg, S / 2, S / 2);
+	wlr_scene_rect_set_size(fg, S / 2, S / 2);
+	const float r8[4] = { 8, 8, 8, 8 };
+	wlr_scene_tree_set_rounded_clip(tree, &(struct wlr_box){ 0, 0, S / 2, S / 2 }, r8);
+	scene_draw();
+	check("scene at scale 2: the radius in logical pixels (twice as many in the picture)",
+	      g(0, 0) == 0 && g(3, 3) == 0 && g(8, 8) == 255 && g(S / 2, S / 2) == 255);
+
+	// turned (90): the round top left corner is where a marker at the
+	// logical top left lands in the picture
+	output_set(1, WL_OUTPUT_TRANSFORM_90);
+	wlr_scene_rect_set_size(bg, S, S);
+	wlr_scene_rect_set_size(fg, S, S);
+	wlr_scene_tree_set_rounded_clip(tree, NULL, NULL);
+	wlr_scene_node_set_enabled(&fg->node, false);
+	struct wlr_scene_rect *marker = wlr_scene_rect_create(&scene->tree, 4, 4, white4);
+	scene_draw();
+	int mx = -1, my = -1;
+	for (int y = 0; y < S; y += S - 1)
+		for (int x = 0; x < S; x += S - 1)
+			if (g(x, y) == 255) {
+				mx = x;
+				my = y;
+			}
+	wlr_scene_node_destroy(&marker->node);
+	wlr_scene_node_set_enabled(&fg->node, true);
+	const float tl[4] = { 12, 0, 0, 0 };
+	wlr_scene_tree_set_rounded_clip(tree, &(struct wlr_box){ 0, 0, S, S }, tl);
+	scene_draw();
+	int cut = 0;
+	for (int y = 0; y < S; y += S - 1)
+		for (int x = 0; x < S; x += S - 1)
+			cut += g(x, y) == 0;
+	check("scene on a turned output: the round corner where the logical top left is, only that one",
+	      mx >= 0 && g(mx, my) == 0 && cut == 1);
+	output_set(1, WL_OUTPUT_TRANSFORM_NORMAL);
+	wlr_scene_output_destroy(scene_output);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	wlr_log_init(WLR_ERROR, NULL);
 	struct wl_display *display = wl_display_create();
@@ -200,6 +310,8 @@ int main(void) {
 	draw(texture_translucent);
 	check("a translucent texture: its bottom right corner not drawn, the others are",
 	      g(S - 1, S - 1) == 0 && g(0, 0) > 0 && g(S - 1, 0) > 0);
+
+	test_scene();
 
 	printf("%s\n", failed ? "FAILED" : "all rounded clip checks passed");
 	wlr_texture_destroy(opaque_white);
