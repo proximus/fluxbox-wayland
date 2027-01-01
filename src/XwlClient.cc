@@ -446,7 +446,7 @@ public:
         }
         return h;
     }
-    Client *transientFor() const override {
+    Client *ownParent() const override {
         if (!m_xs->parent)
             return nullptr;
         return static_cast<Client *>(m_xs->parent->data);

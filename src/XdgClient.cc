@@ -231,7 +231,7 @@ public:
         wlr_xdg_dialog_v1 *d = wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(m_top);
         return d && d->modal && m_top->parent;
     }
-    Client *transientFor() const override {
+    Client *ownParent() const override {
         if (!m_top->parent)
             return nullptr;
         return static_cast<Client *>(m_top->parent->base->surface->data);

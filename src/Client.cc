@@ -105,6 +105,7 @@ void Client::handleMap() {
             server.focusWindow(target, true);
         return;
     }
+    ruleParent = server.remember->parentFor(this);
     Window *w = new Window(server, this);
     // transient windows go to the parent's workspace and layer
     if (Window *p = w->transientParent()) {
@@ -122,6 +123,7 @@ void Client::handleMap() {
 
 void Client::handleUnmap() {
     mapped = false;
+    ruleParent = nullptr; // the rule is asked again when it is mapped again
     // [Close] {yes} in the apps file: its remembered values saved now
     if (window && server.remember)
         server.remember->clientClosing(this, window);

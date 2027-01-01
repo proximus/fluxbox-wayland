@@ -183,6 +183,7 @@ static void testCorners() {
         CHECK(roundCornersRuleText(CornerTopLeft | CornerBottomRight, 8) == "TopLeft BottomRight 8" &&
               roundCornersRuleText(0, 8) == "none");
         CHECK(appsPropertyLine("roundcorners", "", "none") == "  [RoundCorners]\t{none}");
+        CHECK(appsPropertyLine("parent", "", "focused") == "  [Parent]\t{focused}");
     }
     // fluxbox' toolbar.shaped table (and the slit's)
     CHECK(cornersOffEdges("BottomCenter") == (CornerTopLeft | CornerTopRight));

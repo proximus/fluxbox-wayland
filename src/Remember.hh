@@ -23,6 +23,9 @@ public:
 
     // A window this new client should be tabbed into ([group] rules), or null.
     Window *groupTarget(Client *c);
+    // [Parent] {focused}: the parent for a window whose program names none
+    // (the focused window, if it is the same program's), else nullptr
+    Client *parentFor(Client *c);
     // Applies matching rules to a freshly created window.
     void apply(Client *c, Window *w);
 

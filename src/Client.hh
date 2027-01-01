@@ -80,7 +80,14 @@ public:
     void kill();
 
     virtual SizeHints sizeHints() const = 0;
-    virtual Client *transientFor() const = 0;
+    // its parent window: the one the program names (ownParent), else the
+    // one the apps file's [Parent] {focused} gave it when it was mapped
+    Client *transientFor() const { return ownParent() ? ownParent() : ruleParent; }
+    virtual Client *ownParent() const = 0;
+    // [Parent] {focused}: for a program that shows a dialog without naming
+    // its parent (Firefox's second Primary Password dialog); cleared when
+    // it is unmapped or that parent is gone
+    Client *ruleParent = nullptr;
     virtual bool isDialog() const { return false; }
     // a modal dialog of its parent (transientFor): the parent's focus goes to it
     virtual bool isModal() const { return false; }

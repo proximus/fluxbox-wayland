@@ -149,7 +149,8 @@ std::string Ipc::handle(const std::string &line) {
             for (Client *t : w->clients)
                 configuring += t == c ? t->configureNotDrawn() : t->configurePending();
             o << "\tconfiguring=" << configuring << "\tcontent=" << s.contentType(c)
-              << "\tcorners=" << roundCornersRuleText(w->roundCorners(), w->roundRadius()) << "\n";
+              << "\tcorners=" << roundCornersRuleText(w->roundCorners(), w->roundRadius())
+              << "\tparent=" << (w->transientParent() ? w->transientParent()->title() : "") << "\n";
         }
         return o.str();
     }

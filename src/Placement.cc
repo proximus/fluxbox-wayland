@@ -75,7 +75,8 @@ std::string placeBy(Server &s, Window *w) {
         wlr_box pb = p->frameBox();
         w->move(pb.x + (pb.width - fw) / 2, pb.y + (pb.height - fh) / 2);
         clampInto(w, area);
-        return "centred over its parent \"" + p->title() + "\" at " + std::to_string(pb.x) + "," +
+        std::string whose = c && !c->ownParent() ? " (the apps file's [Parent])" : "";
+        return "centred over its parent \"" + p->title() + "\"" + whose + " at " + std::to_string(pb.x) + "," +
                std::to_string(pb.y) + " " + std::to_string(pb.width) + "x" + std::to_string(pb.height);
     }
     // X11 clients asking for an explicit position get it

@@ -2352,6 +2352,11 @@ wlr_box Server::fullArea(const Output *o) const { return o ? o->box : wlr_box{0,
 void Server::clientGone(Client *c) {
     if (m_activatedClient == c)
         m_activatedClient = nullptr;
+    // a dialog the apps file's [Parent] gave it: without a parent now
+    for (Window *w : windows)
+        for (Client *d : w->clients)
+            if (d->ruleParent == c)
+                d->ruleParent = nullptr;
     if (slit)
         slit->remove(c);
 }

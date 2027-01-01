@@ -45,6 +45,25 @@ Remember::Rule *Remember::find(Client *c) {
     return nullptr;
 }
 
+Client *Remember::parentFor(Client *c) {
+    if (c->ownParent())
+        return nullptr;
+    Rule *r = find(c);
+    const AppProperty *p = r ? r->app->find("parent") : nullptr;
+    if (!p)
+        return nullptr;
+    if (toLower(trim(p->value)) != "focused") {
+        wlr_log(WLR_ERROR, "apps: [Parent] {%s}: focused", p->value.c_str());
+        return nullptr;
+    }
+    // the window it was opened from: the focused one, the same program's
+    Window *f = m_server.focused;
+    Client *fc = f ? f->active() : nullptr;
+    if (!fc || fc == c || fc->appId().empty() || fc->appId() != c->appId())
+        return nullptr;
+    return fc;
+}
+
 Window *Remember::groupTarget(Client *c) {
     Rule *r = find(c);
     if (!r || r->app->group < 0)
