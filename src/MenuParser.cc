@@ -438,7 +438,8 @@ std::unique_ptr<Menu> refreshMenu(Server &s, const std::string &output) {
             });
             it.selected = [&s, output, want] {
                 Output *o = s.outputByName(output);
-                return o && std::abs(o->currentMode().refresh - want.refresh) <= 1 &&
+                // the entry of its label (another timing of it may be the one on)
+                return o && refreshLabel(o->currentMode().refresh) == refreshLabel(want.refresh) &&
                        o->currentMode().width == want.width && o->currentMode().height == want.height;
             };
         }

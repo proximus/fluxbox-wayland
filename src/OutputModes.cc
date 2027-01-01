@@ -118,18 +118,29 @@ int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want) {
 
 std::vector<ModeInfo> refreshRates(const std::vector<ModeInfo> &modes, int width, int height) {
     std::vector<ModeInfo> out;
-    for (const ModeInfo &mi : modes)
-        if (mi.width == width && mi.height == height &&
-            std::none_of(out.begin(), out.end(), [&](const ModeInfo &m) { return m.refresh == mi.refresh; }))
+    for (const ModeInfo &mi : modes) {
+        if (mi.width != width || mi.height != height)
+            continue;
+        // the same label: one entry (the preferred timing, else the first)
+        std::string label = refreshLabel(mi.refresh);
+        auto same = std::find_if(out.begin(), out.end(), [&](const ModeInfo &m) { return refreshLabel(m.refresh) == label; });
+        if (same == out.end())
             out.push_back(mi);
+        else if (mi.preferred && !same->preferred)
+            *same = mi;
+    }
     std::stable_sort(out.begin(), out.end(), [](const ModeInfo &a, const ModeInfo &b) { return a.refresh > b.refresh; });
     return out;
 }
 
 std::string refreshLabel(int mhz) {
+    // a whole number when within 0.05 % of it: a monitor's timing a hair
+    // off (59.997, 239.99) is "60", "240"; the video rates of TV (x 1000 /
+    // 1001, 0.1 % off) keep their decimals: 29.97, 23.98, 59.94 (a limit in
+    // Hz made 29.97 and 23.976 "30" and "24", next to the real ones)
     double hz = mhz / 1000.0;
     char buf[32];
-    if (std::abs(hz - std::lround(hz)) < 0.05)
+    if (hz > 0 && std::abs(hz - std::lround(hz)) < hz * 0.0005)
         snprintf(buf, sizeof buf, "%ld Hz", std::lround(hz));
     else
         snprintf(buf, sizeof buf, "%.2f Hz", hz);

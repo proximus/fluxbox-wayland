@@ -707,16 +707,31 @@ static void testOutputModes() {
     CHECK_EQ(formatModeSetting({1024, 768, 0, false}), std::string("1024x768"));
     CHECK_EQ(refreshLabel(239990), std::string("240 Hz"));
     CHECK_EQ(refreshLabel(59940), std::string("59.94 Hz"));
+    // TV's video rates keep their decimals; a monitor's timing a hair off is
+    // the whole number
+    CHECK_EQ(refreshLabel(29970), std::string("29.97 Hz"));
+    CHECK_EQ(refreshLabel(23976), std::string("23.98 Hz"));
+    CHECK_EQ(refreshLabel(119880), std::string("119.88 Hz"));
+    CHECK_EQ(refreshLabel(59997), std::string("60 Hz"));
+    CHECK_EQ(refreshLabel(60020), std::string("60 Hz"));
+    CHECK_EQ(refreshLabel(60317), std::string("60.32 Hz"));
+    CHECK_EQ(refreshLabel(30000), std::string("30 Hz"));
     {
         // the LG C1: 3840x2160 at 60 Hz twice (its preferred timing first),
         // a rate of another size not in it: each rate once, the highest first
         std::vector<ModeInfo> tv = {{3840, 2160, 60000, true}, {4096, 2160, 60000, false},
                                     {3840, 2160, 60000, false}, {3840, 2160, 59940, false},
-                                    {3840, 2160, 30000, false}, {3840, 2160, 120000, false}};
+                                    {3840, 2160, 30000, false}, {3840, 2160, 29970, false},
+                                    {3840, 2160, 120000, false}};
         std::vector<ModeInfo> r = refreshRates(tv, 3840, 2160);
-        CHECK_EQ(r.size(), size_t(4));
-        CHECK(r.size() == 4 && r[0].refresh == 120000 && r[1].refresh == 60000 && r[1].preferred &&
-              r[2].refresh == 59940 && r[3].refresh == 30000);
+        CHECK_EQ(r.size(), size_t(5));
+        CHECK(r.size() == 5 && r[0].refresh == 120000 && r[1].refresh == 60000 && r[1].preferred &&
+              r[2].refresh == 59940 && r[3].refresh == 30000 && r[4].refresh == 29970);
+        // two timings with one label (59.997 and 60.000 are both "60 Hz"):
+        // one entry, the preferred one
+        std::vector<ModeInfo> mon = {{3840, 2160, 60000, false}, {3840, 2160, 59997, true}};
+        std::vector<ModeInfo> m = refreshRates(mon, 3840, 2160);
+        CHECK(m.size() == 1 && m[0].refresh == 59997 && m[0].preferred);
     }
     CHECK(parseModePolicy("Preferred") == ModePolicy::Preferred && parseModePolicy("") == ModePolicy::Highest);
 }
