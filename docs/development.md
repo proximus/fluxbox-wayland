@@ -64,6 +64,9 @@ Without root, `scripts/devenv.sh` builds against debs unpacked into
   or a repeat, and why: the main loop busy, a slow commit or a late page
   flip; `_outputs` counts them); `focus` each window that gets the focus
   (and which had it), each mouse button and what an iconbar click hit;
+  `place` where each new window is placed and why (over its parent, a
+  dialog or splash centred, the position an X11 program asks for, or
+  `windowPlacement`), and a dialog that names its parent later;
   `all` all of them.
   (`FBWL_TRACE_X11=1`, the older name, is `x11,grab`.)
 * A buffer of an explicit sync program (Firefox on NVIDIA) that the

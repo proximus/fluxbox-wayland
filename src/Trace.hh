@@ -1,6 +1,6 @@
 // Trace.hh - debugging traces by category: FBWL_TRACE=x11,xdg,grab,sync,
-// frame,focus (or all) logs what the clients of that kind ask for and what
-// they get.
+// frame,focus,place (or all) logs what the clients of that kind ask for and
+// what they get.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #pragma once
 
@@ -16,6 +16,7 @@ enum class TraceCategory : unsigned {
     Sync = 1u << 3, // explicit sync: each commit's acquire point, its buffer's release
     Frame = 1u << 4, // a monitor's late refreshes (adaptive sync held steady) and why
     Focus = 1u << 5, // which window gets the focus, and the clicks that may give it
+    Place = 1u << 6, // where a new window is placed, and why
 };
 
 struct TraceSpec {

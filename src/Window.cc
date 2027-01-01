@@ -7,6 +7,7 @@
 #include "Placement.hh"
 #include "StringUtil.hh"
 #include "Toolbar.hh"
+#include "Trace.hh"
 
 #include <algorithm>
 
@@ -943,7 +944,10 @@ void Window::parentChanged() {
         }
         if (layer != p->layer)
             setLayer(p->layer);
-        if (uint32_t(server.nowMsec() - m_shownAtMs) < 1000u)
+        uint32_t shown = server.nowMsec() - m_shownAtMs;
+        FBWL_TRACE(Place, "place: \"%s\" names its parent \"%s\" %u ms after it was shown%s", title().c_str(),
+                   p->title().c_str(), shown, shown < 1000u ? ": placed again" : ": stays where it is");
+        if (shown < 1000u)
             placeWindow(server, this);
     }
     server.restack();

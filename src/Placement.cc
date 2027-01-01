@@ -11,6 +11,7 @@
 #include "Output.hh"
 #include "Server.hh"
 #include "StringUtil.hh"
+#include "Trace.hh"
 #include "Window.hh"
 
 #include <algorithm>
@@ -43,7 +44,8 @@ void clampInto(Window *w, const wlr_box &area) {
 
 } // namespace
 
-void placeWindow(Server &s, Window *w) {
+// places it; what decided, for FBWL_TRACE=place
+std::string placeBy(Server &s, Window *w) {
     Client *c = w->active();
     Output *o = nullptr;
     if (Window *p = w->transientParent())
@@ -54,7 +56,7 @@ void placeWindow(Server &s, Window *w) {
         o = s.primaryOutput();
     if (!o) {
         w->move(0, 0);
-        return;
+        return "no monitor: 0,0";
     }
     wlr_box area = s.usableArea(o);
     int fw = w->frameWidth(), fh = w->frameHeight();
@@ -73,7 +75,8 @@ void placeWindow(Server &s, Window *w) {
         wlr_box pb = p->frameBox();
         w->move(pb.x + (pb.width - fw) / 2, pb.y + (pb.height - fh) / 2);
         clampInto(w, area);
-        return;
+        return "centred over its parent \"" + p->title() + "\" at " + std::to_string(pb.x) + "," +
+               std::to_string(pb.y) + " " + std::to_string(pb.width) + "x" + std::to_string(pb.height);
     }
     // X11 clients asking for an explicit position get it
     if (c) {
@@ -81,11 +84,11 @@ void placeWindow(Server &s, Window *w) {
         if (sh.hasPosition && (sh.x != 0 || sh.y != 0)) {
             w->move(sh.x - w->frame->left, sh.y - w->frame->top);
             w->ensureOnScreen();
-            return;
+            return "the position it asks for (X11)";
         }
         if (c->isSplash() || (c->isDialog() && !c->transientFor())) {
             w->center(area);
-            return;
+            return c->isSplash() ? "a splash screen: centred" : "a dialog without a parent: centred";
         }
     }
 
@@ -96,11 +99,11 @@ void placeWindow(Server &s, Window *w) {
     if (strategy == "undermouseplacement") {
         w->move(static_cast<int>(s.cursor->x) - fw / 2, static_cast<int>(s.cursor->y) - fh / 2);
         clampInto(w, area);
-        return;
+        return "UnderMousePlacement";
     }
     if (strategy == "centerplacement") {
         w->center(area);
-        return;
+        return "CenterPlacement";
     }
 
     std::vector<wlr_box> others;
@@ -121,7 +124,7 @@ void placeWindow(Server &s, Window *w) {
         }
         ++cascade;
         w->move(nx, ny);
-        return;
+        return "CascadePlacement";
     }
 
     bool col = strategy.rfind("col", 0) == 0;
@@ -151,7 +154,7 @@ void placeWindow(Server &s, Window *w) {
     }
     if (cands.empty()) {
         w->move(area.x, area.y);
-        return;
+        return strategy + ": no room, the area's top left";
     }
     auto better = [&](const Candidate &a, const Candidate &b) {
         if (min_overlap && a.overlap != b.overlap)
@@ -168,7 +171,9 @@ void placeWindow(Server &s, Window *w) {
     for (const Candidate &cd : cands)
         if (better(cd, best))
             best = cd;
+    std::string why = strategy;
     if (!min_overlap && best.overlap > 0) {
+        why += ": no free spot, cascaded";
         // smart placement found no free spot: fall back to cascading
         static int cascade = 0;
         int step = std::max(16, s.theme.window.effectiveTitleHeight() + 2);
@@ -180,6 +185,13 @@ void placeWindow(Server &s, Window *w) {
     // a big window (as big as the area) cascaded: still all on the screen,
     // its edges and buttons reachable
     clampInto(w, area);
+    return why;
+}
+
+void placeWindow(Server &s, Window *w) {
+    std::string why = placeBy(s, w);
+    FBWL_TRACE(Place, "place: \"%s\" %dx%d at %d,%d: %s", w->title().c_str(), w->frameWidth(), w->frameHeight(), w->x,
+               w->y, why.c_str());
 }
 
 } // namespace fbwl

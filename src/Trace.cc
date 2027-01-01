@@ -22,6 +22,7 @@ constexpr Category kCategories[] = {
     {"sync", TraceCategory::Sync},
     {"frame", TraceCategory::Frame},
     {"focus", TraceCategory::Focus},
+    {"place", TraceCategory::Place},
 };
 
 unsigned allCategories() {

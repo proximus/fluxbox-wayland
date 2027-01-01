@@ -1,7 +1,8 @@
 #!/bin/sh
 # trace.sh - FBWL_TRACE: debugging traces by category. xdg logs what a
 # Wayland window is told (configure), acknowledges and commits, focus the
-# window that gets the focus; categories not asked for stay quiet; unknown names are reported; FBWL_TRACE_X11=1
+# window that gets the focus, place where a new window goes and why;
+# categories not asked for stay quiet; unknown names are reported; FBWL_TRACE_X11=1
 # (the older name) traces X11 windows and grabs.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
@@ -32,6 +33,13 @@ check "the commit at its size" "$(has "xdg foot#[0-9]* 'traced': commit $SIZE (c
 check "the window has that size" "$($H remote _windows | awk -F'\t' '/title=traced/ {print $11}')" "client=$SIZE"
 check "no x11 trace" "$(has '] x11 0x')" no
 check "no grab trace" "$(has '] grab: ')" no
+$H stop
+
+# place: where a new window goes and why
+FBWL_TRACE=place $H start >/dev/null 2>&1
+$H run "foot -T placed"; wait_for placed focused_title >/dev/null
+check "place: the window, its spot and the reason" "$(has "place: \"[^\"]*\" [0-9]*x[0-9]* at -\?[0-9]*,-\?[0-9]*: [A-Za-z]")" yes
+check "no xdg trace with place only" "$(has "] xdg ")" no
 $H stop
 
 # off: no trace lines
