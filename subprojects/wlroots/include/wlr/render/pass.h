@@ -84,6 +84,27 @@ enum wlr_scale_filter_mode {
 	WLR_SCALE_FILTER_NEAREST,
 };
 
+/**
+ * Round corners of a box, in buffer coordinates: what lies in a corner's
+ * square (its radius wide and high, at that corner of the box) and outside
+ * the quarter circle in it is not drawn, the curve antialiased. Nothing
+ * else is clipped by it: the rest of the box (and what is outside it) is
+ * drawn as the clip region says. A radius of 0 (the default for all four)
+ * leaves that corner square.
+ *
+ * Supported when wlr_renderer.features.rounded_clip is set; a renderer
+ * without it draws the corners square.
+ */
+struct wlr_render_rounded_clip {
+	struct wlr_box box;
+	float top_left, top_right, bottom_right, bottom_left;
+};
+
+/**
+ * Whether a rounded clip has any round corner.
+ */
+bool wlr_render_rounded_clip_is_set(const struct wlr_render_rounded_clip *clip);
+
 struct wlr_render_texture_options {
 	/* Source texture */
 	struct wlr_texture *texture;
@@ -95,6 +116,8 @@ struct wlr_render_texture_options {
 	const float *alpha;
 	/* Clip region, leave NULL to disable clipping */
 	const pixman_region32_t *clip;
+	/* Round corners, leave zeroed for none */
+	struct wlr_render_rounded_clip rounded_clip;
 	/* Transform applied to the source texture */
 	enum wl_output_transform transform;
 	/* Filtering */
@@ -147,6 +170,8 @@ struct wlr_render_rect_options {
 	struct wlr_render_color color;
 	/* Clip region, leave NULL to disable clipping */
 	const pixman_region32_t *clip;
+	/* Round corners, leave zeroed for none */
+	struct wlr_render_rounded_clip rounded_clip;
 	/* Blend mode */
 	enum wlr_render_blend_mode blend_mode;
 };

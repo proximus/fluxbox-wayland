@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include "render/pixman.h"
 
@@ -36,6 +37,130 @@ static pixman_op_t get_pixman_blending(enum wlr_render_blend_mode mode) {
 	abort();
 }
 
+struct rounded_corner {
+	struct wlr_box square; // the corner's square, buffer coordinates
+	pixman_image_t *mask; // its coverage (a8), the curve antialiased
+};
+
+// the coverage of pixel x,y (buffer coordinates) in a corner whose quarter
+// circle has its centre at cx,cy and radius r: 1 inside, 0 outside, the
+// part of the pixel inside at the curve (as the GLES2 and Vulkan shaders)
+static float corner_coverage(int x, int y, float cx, float cy, float r) {
+	float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+	float d = sqrtf(dx * dx + dy * dy) - r;
+	return fminf(fmaxf(0.5f - d, 0.0f), 1.0f);
+}
+
+// The round corners of a rounded clip: the square of each (radius > 0)
+// and a mask with its coverage times alpha. Returns how many.
+static int rounded_corners(const struct wlr_render_rounded_clip *clip, float alpha,
+		struct rounded_corner corners[static 4]) {
+	const struct wlr_box *b = &clip->box;
+	struct {
+		float r;
+		bool right, bottom;
+	} spec[] = {
+		{ clip->top_left, false, false },
+		{ clip->top_right, true, false },
+		{ clip->bottom_right, true, true },
+		{ clip->bottom_left, false, true },
+	};
+	int n = 0;
+	for (size_t i = 0; i < sizeof(spec) / sizeof(spec[0]); i++) {
+		float r = fminf(spec[i].r, fminf(b->width / 2.0f, b->height / 2.0f));
+		int side = (int)ceilf(r);
+		if (r <= 0 || side <= 0) {
+			continue;
+		}
+		struct wlr_box sq = {
+			.x = spec[i].right ? b->x + b->width - side : b->x,
+			.y = spec[i].bottom ? b->y + b->height - side : b->y,
+			.width = side,
+			.height = side,
+		};
+		float cx = spec[i].right ? b->x + b->width - r : b->x + r;
+		float cy = spec[i].bottom ? b->y + b->height - r : b->y + r;
+		pixman_image_t *mask = pixman_image_create_bits(PIXMAN_a8, side, side, NULL, 0);
+		if (mask == NULL) {
+			continue;
+		}
+		uint8_t *data = (uint8_t *)pixman_image_get_data(mask);
+		int stride = pixman_image_get_stride(mask);
+		for (int y = 0; y < side; y++) {
+			for (int x = 0; x < side; x++) {
+				// as the shaders: a pixel whose centre is not within r of
+				// the corner on both axes is whole
+				float px = sq.x + x + 0.5f, py = sq.y + y + 0.5f;
+				bool in_x = spec[i].right ? px > b->x + b->width - r : px < b->x + r;
+				bool in_y = spec[i].bottom ? py > b->y + b->height - r : py < b->y + r;
+				float c = in_x && in_y ? corner_coverage(sq.x + x, sq.y + y, cx, cy, r) : 1.0f;
+				data[y * stride + x] = (uint8_t)lroundf(c * alpha * 255.0f);
+			}
+		}
+		corners[n++] = (struct rounded_corner){ .square = sq, .mask = mask };
+	}
+	return n;
+}
+
+// Composites src onto the buffer in dest_x,dest_y,w,h (src_x,src_y its
+// origin in src), clipped to `clip` (NULL: none), with `mask` (NULL: none)
+// for the rest; with a rounded clip the corners through their coverage
+// masks (the alpha in them), the rest as before.
+static void composite_rounded(pixman_op_t op, pixman_image_t *src, pixman_image_t *mask,
+		pixman_image_t *dst, const pixman_region32_t *clip,
+		const struct wlr_render_rounded_clip *rounded, float alpha,
+		int src_x, int src_y, int dest_x, int dest_y, int w, int h) {
+	struct rounded_corner corners[4];
+	int n = wlr_render_rounded_clip_is_set(rounded) ?
+		rounded_corners(rounded, alpha, corners) : 0;
+	if (n == 0) {
+		pixman_image_set_clip_region32(dst, clip);
+		pixman_image_composite32(op, src, mask, dst, src_x, src_y, 0, 0,
+			dest_x, dest_y, w, h);
+		pixman_image_set_clip_region32(dst, NULL);
+		return;
+	}
+
+	pixman_region32_t region, rest;
+	pixman_region32_init_rect(&region, dest_x, dest_y, w, h);
+	if (clip != NULL) {
+		pixman_region32_intersect(&region, &region, clip);
+	}
+	pixman_region32_init(&rest);
+	pixman_region32_copy(&rest, &region);
+	for (int i = 0; i < n; i++) {
+		pixman_region32_t sq;
+		pixman_region32_init_rect(&sq, corners[i].square.x, corners[i].square.y,
+			corners[i].square.width, corners[i].square.height);
+		pixman_region32_subtract(&rest, &rest, &sq);
+		pixman_region32_fini(&sq);
+	}
+	pixman_image_set_clip_region32(dst, &rest);
+	pixman_image_composite32(op, src, mask, dst, src_x, src_y, 0, 0,
+		dest_x, dest_y, w, h);
+
+	for (int i = 0; i < n; i++) {
+		pixman_region32_t part;
+		pixman_region32_init(&part);
+		pixman_region32_intersect_rect(&part, &region, corners[i].square.x,
+			corners[i].square.y, corners[i].square.width, corners[i].square.height);
+		if (!pixman_region32_empty(&part)) {
+			// a partly covered pixel blends with what is under it, also
+			// for a source that is copied elsewhere (opaque)
+			pixman_op_t corner_op = op == PIXMAN_OP_SRC ? PIXMAN_OP_OVER : op;
+			pixman_image_set_clip_region32(dst, &part);
+			pixman_image_composite32(corner_op, src, corners[i].mask, dst, src_x, src_y,
+				dest_x - corners[i].square.x, dest_y - corners[i].square.y,
+				dest_x, dest_y, w, h);
+		}
+		pixman_region32_fini(&part);
+		pixman_image_unref(corners[i].mask);
+	}
+	pixman_image_set_clip_region32(dst, NULL);
+	pixman_region32_fini(&rest);
+	pixman_region32_fini(&region);
+}
+
 static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 		const struct wlr_render_texture_options *options) {
 	struct wlr_pixman_render_pass *pass = get_render_pass(wlr_pass);
@@ -48,7 +173,6 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 	}
 
 	pixman_op_t op = get_pixman_blending(options->blend_mode);
-	pixman_image_set_clip_region32(buffer->image, options->clip);
 
 	struct wlr_fbox src_fbox;
 	wlr_render_texture_options_get_src_box(options, &src_fbox);
@@ -172,9 +296,9 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 		// width,height part of source crop is done here by the width and height we pass:
 		// because of the scaling, cropping at the end by dst_box.{width,height} is
 		// equivalent to if we cropped at the start by src_box.{width,height}.
-		pixman_image_composite32(op, texture->image, mask, buffer->image,
+		composite_rounded(op, texture->image, mask, buffer->image, options->clip,
+			&options->rounded_clip, alpha,
 			0, 0, // source x,y
-			0, 0, // mask x,y
 			dst_box.x, dst_box.y, // dest x,y
 			dst_box.width, dst_box.height // composite width,height
 		);
@@ -183,12 +307,10 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 	} else {
 		// No transforms or crop needed, just a straight blit from the source
 		pixman_image_set_transform(texture->image, NULL);
-		pixman_image_composite32(op, texture->image, mask, buffer->image,
-			src_box.x, src_box.y, 0, 0, dst_box.x, dst_box.y,
+		composite_rounded(op, texture->image, mask, buffer->image, options->clip,
+			&options->rounded_clip, alpha, src_box.x, src_box.y, dst_box.x, dst_box.y,
 			src_box.width, src_box.height);
 	}
-
-	pixman_image_set_clip_region32(buffer->image, NULL);
 
 	if (texture->buffer != NULL) {
 		wlr_buffer_end_data_ptr_access(texture->buffer);
@@ -218,10 +340,8 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 
 	pixman_image_t *fill = pixman_image_create_solid_fill(&color);
 
-	pixman_image_set_clip_region32(buffer->image, options->clip);
-	pixman_image_composite32(op, fill, NULL, buffer->image,
-		0, 0, 0, 0, box.x, box.y, box.width, box.height);
-	pixman_image_set_clip_region32(buffer->image, NULL);
+	composite_rounded(op, fill, NULL, buffer->image, options->clip,
+		&options->rounded_clip, 1.0f, 0, 0, box.x, box.y, box.width, box.height);
 
 	pixman_image_unref(fill);
 }

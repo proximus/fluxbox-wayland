@@ -364,10 +364,25 @@ struct wlr_vk_vert_pcr_data {
 	float uv_size[2];
 };
 
+// the rounded clip (struct wlr_render_rounded_clip) in the shaders: its box
+// (x, y, width, height in buffer pixels) and radii (top left, top right,
+// bottom right, bottom left; all 0: none)
+struct wlr_vk_rounded_clip_pcr_data {
+	float box[4];
+	float radius[4];
+};
+
 struct wlr_vk_frag_texture_pcr_data {
 	float matrix[4][4]; // only a 3x3 subset is used
 	float alpha;
 	float luminance_multiplier;
+	float pad[2]; // the rounded clip's vectors 16 byte aligned
+	struct wlr_vk_rounded_clip_pcr_data rounded;
+};
+
+struct wlr_vk_frag_quad_pcr_data {
+	float color[4];
+	struct wlr_vk_rounded_clip_pcr_data rounded;
 };
 
 struct wlr_vk_frag_output_pcr_data {

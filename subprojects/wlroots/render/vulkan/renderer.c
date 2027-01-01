@@ -2531,6 +2531,10 @@ struct wlr_renderer *vulkan_renderer_create_for_device(struct wlr_vk_device *dev
 	wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
 	renderer->wlr_renderer.features.input_color_transform = true;
 	renderer->wlr_renderer.features.output_color_transform = true;
+	// the rounded clip's push constants: 192 bytes with the vertex ones
+	// (desktop GPUs have 256; wlroots already needed 152, more than the 128
+	// Vulkan guarantees)
+	renderer->wlr_renderer.features.rounded_clip = true;
 	wl_list_init(&renderer->stage.buffers);
 	wl_list_init(&renderer->foreign_textures);
 	wl_list_init(&renderer->textures);

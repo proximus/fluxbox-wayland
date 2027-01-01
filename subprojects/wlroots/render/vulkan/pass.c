@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <drm_fourcc.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -681,6 +682,26 @@ static void render_pass_mark_box_updated(struct wlr_vk_render_pass *pass,
 	rect_union_add(&pass->updated_region, pixman_box);
 }
 
+// the rounded clip for the shaders, its radii at most half the box's width
+// and height
+static void encode_rounded_clip(const struct wlr_render_rounded_clip *clip,
+		struct wlr_vk_rounded_clip_pcr_data *out) {
+	*out = (struct wlr_vk_rounded_clip_pcr_data){0};
+	if (!wlr_render_rounded_clip_is_set(clip)) {
+		return;
+	}
+	const struct wlr_box *b = &clip->box;
+	float max = fminf(b->width / 2.0f, b->height / 2.0f);
+	out->box[0] = b->x;
+	out->box[1] = b->y;
+	out->box[2] = b->width;
+	out->box[3] = b->height;
+	out->radius[0] = fminf(fmaxf(clip->top_left, 0), max);
+	out->radius[1] = fminf(fmaxf(clip->top_right, 0), max);
+	out->radius[2] = fminf(fmaxf(clip->bottom_right, 0), max);
+	out->radius[3] = fminf(fmaxf(clip->bottom_left, 0), max);
+}
+
 static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 		const struct wlr_render_rect_options *options) {
 	struct wlr_vk_render_pass *pass = get_render_pass(wlr_pass);
@@ -721,7 +742,9 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 	struct wlr_box box;
 	wlr_render_rect_options_get_box(options, pass->render_buffer->wlr_buffer, &box);
 
-	switch (options->blend_mode) {
+	// round corners blend at the curve: drawn, not cleared
+	bool rounded = wlr_render_rounded_clip_is_set(&options->rounded_clip);
+	switch (rounded ? WLR_RENDER_BLEND_MODE_PREMULTIPLIED : options->blend_mode) {
 	case WLR_RENDER_BLEND_MODE_PREMULTIPLIED:;
 		float proj[9], matrix[9];
 		wlr_matrix_identity(proj);
@@ -748,9 +771,13 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 		bind_pipeline(pass, pipe->vk);
 		vkCmdPushConstants(cb, pipe->layout->vk,
 			VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(vert_pcr_data), &vert_pcr_data);
+		struct wlr_vk_frag_quad_pcr_data frag_pcr_data = {
+			.color = { linear_color[0], linear_color[1], linear_color[2], linear_color[3] },
+		};
+		encode_rounded_clip(&options->rounded_clip, &frag_pcr_data.rounded);
 		vkCmdPushConstants(cb, pipe->layout->vk,
-			VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(vert_pcr_data), sizeof(float) * 4,
-			linear_color);
+			VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(vert_pcr_data), sizeof(frag_pcr_data),
+			&frag_pcr_data);
 
 		for (int i = 0; i < clip_rects_len; i++) {
 			VkRect2D rect;
@@ -882,7 +909,10 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 				.filter_mode = options->filter_mode,
 			},
 			.texture_transform = tex_transform,
-			.blend_mode = !texture->has_alpha && alpha == 1.0 ?
+			// round corners blend at the curve, an opaque texture too
+			.blend_mode = wlr_render_rounded_clip_is_set(&options->rounded_clip) ?
+				WLR_RENDER_BLEND_MODE_PREMULTIPLIED :
+				!texture->has_alpha && alpha == 1.0 ?
 				WLR_RENDER_BLEND_MODE_NONE : options->blend_mode,
 		});
 	if (!pipe) {
@@ -918,6 +948,7 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 		.luminance_multiplier = luminance_multiplier,
 	};
 	encode_color_matrix(color_matrix, frag_pcr_data.matrix);
+	encode_rounded_clip(&options->rounded_clip, &frag_pcr_data.rounded);
 
 	bind_pipeline(pass, pipe->vk);
 

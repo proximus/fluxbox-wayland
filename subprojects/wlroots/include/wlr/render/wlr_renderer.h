@@ -57,6 +57,10 @@ struct wlr_renderer {
 		 * See struct wlr_drm_syncobj_timeline.
 		 */
 		bool timeline;
+		/**
+		 * Whether round corners are drawn (struct wlr_render_rounded_clip).
+		 */
+		bool rounded_clip;
 	} features;
 
 	struct {

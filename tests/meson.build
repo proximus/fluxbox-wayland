@@ -111,3 +111,9 @@ executable('x11-selfmove', 'x11-selfmove.c', dependencies: [xcb])
 executable('sni-item', 'sni-item.c', dependencies: [libsystemd])
 # a media player over MPRIS for tests/mediakeys.sh
 executable('mpris-player', 'mpris-player.c', dependencies: [libsystemd])
+# the rounded clip of the bundled wlroots render pass, drawn by the renderer
+# WLR_RENDERER picks (tests/render-corners.sh: pixman; gles2 and vulkan on a GPU)
+if get_option('wlroots') != 'system'
+  executable('render-corners', 'render-corners.c', dependencies: [wlroots, wayland_s, pixman],
+    c_args: ['-DWLR_USE_UNSTABLE'])
+endif

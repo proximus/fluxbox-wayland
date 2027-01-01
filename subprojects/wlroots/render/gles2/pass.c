@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <assert.h>
+#include <math.h>
 #include <pixman.h>
 #include <time.h>
 #include <unistd.h>
@@ -153,6 +154,20 @@ static void set_tex_matrix(GLint loc, enum wl_output_transform trans,
 	glUniformMatrix3fv(loc, 1, GL_FALSE, tex_matrix);
 }
 
+// the rounded clip's uniforms: its box and radii (each at most half the
+// box's width and height), all 0 for none
+static void set_rounded_clip(GLint box_loc, GLint radius_loc, const struct wlr_render_rounded_clip *clip) {
+	if (!wlr_render_rounded_clip_is_set(clip)) {
+		glUniform4f(radius_loc, 0, 0, 0, 0);
+		return;
+	}
+	const struct wlr_box *b = &clip->box;
+	float max = fminf(b->width / 2.0f, b->height / 2.0f);
+	glUniform4f(box_loc, b->x, b->y, b->width, b->height);
+	glUniform4f(radius_loc, fminf(fmaxf(clip->top_left, 0), max), fminf(fmaxf(clip->top_right, 0), max),
+		fminf(fmaxf(clip->bottom_right, 0), max), fminf(fmaxf(clip->bottom_left, 0), max));
+}
+
 static void setup_blending(enum wlr_render_blend_mode mode) {
 	switch (mode) {
 	case WLR_RENDER_BLEND_MODE_PREMULTIPLIED:
@@ -223,8 +238,10 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 		}
 	}
 
-	setup_blending(!texture->has_alpha && alpha == 1.0 ?
-		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
+	// round corners blend at the curve, an opaque texture too
+	bool rounded = wlr_render_rounded_clip_is_set(&options->rounded_clip);
+	setup_blending(!texture->has_alpha && alpha == 1.0 && !rounded ?
+		WLR_RENDER_BLEND_MODE_NONE : rounded ? WLR_RENDER_BLEND_MODE_PREMULTIPLIED : options->blend_mode);
 
 	glUseProgram(shader->program);
 
@@ -244,6 +261,7 @@ static void render_pass_add_texture(struct wlr_render_pass *wlr_pass,
 
 	glUniform1i(shader->tex, 0);
 	glUniform1f(shader->alpha, alpha);
+	set_rounded_clip(shader->round_box, shader->round_radius, &options->rounded_clip);
 	set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
 
@@ -264,7 +282,9 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 	wlr_render_rect_options_get_box(options, wlr_buffer, &box);
 
 	push_gles2_debug(renderer);
-	enum wlr_render_blend_mode blend_mode =
+	// round corners blend at the curve, an opaque colour too
+	bool rounded = wlr_render_rounded_clip_is_set(&options->rounded_clip);
+	enum wlr_render_blend_mode blend_mode = rounded ? WLR_RENDER_BLEND_MODE_PREMULTIPLIED :
 		color->a == 1.0 ? WLR_RENDER_BLEND_MODE_NONE : options->blend_mode;
 	if (blend_mode == WLR_RENDER_BLEND_MODE_NONE &&
 			options->clip == NULL &&
@@ -278,6 +298,8 @@ static void render_pass_add_rect(struct wlr_render_pass *wlr_pass,
 		glUseProgram(renderer->shaders.quad.program);
 		set_proj_matrix(renderer->shaders.quad.proj, pass->projection_matrix, &box);
 		glUniform4f(renderer->shaders.quad.color, color->r, color->g, color->b, color->a);
+		set_rounded_clip(renderer->shaders.quad.round_box, renderer->shaders.quad.round_radius,
+			&options->rounded_clip);
 		render(&box, options->clip, renderer->shaders.quad.pos_attrib);
 	}
 

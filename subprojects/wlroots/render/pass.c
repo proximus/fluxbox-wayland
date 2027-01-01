@@ -54,6 +54,11 @@ void wlr_render_texture_options_get_dst_box(const struct wlr_render_texture_opti
 	}
 }
 
+bool wlr_render_rounded_clip_is_set(const struct wlr_render_rounded_clip *clip) {
+	return clip->top_left > 0 || clip->top_right > 0 ||
+		clip->bottom_right > 0 || clip->bottom_left > 0;
+}
+
 float wlr_render_texture_options_get_alpha(const struct wlr_render_texture_options *options) {
 	if (options->alpha == NULL) {
 		return 1;
