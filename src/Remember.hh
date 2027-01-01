@@ -19,6 +19,10 @@ class Remember {
 public:
     explicit Remember(Server &s) : m_server(s) {}
     void load(const std::string &path);
+    // the file read again if it has changed since (edited by hand): before
+    // a new window is matched, the Remember menu shows or changes it (as
+    // fluxbox' Remember::checkReload), no Reconfigure needed
+    void checkReload();
     const std::vector<std::string> &startupCommands() const { return m_file.startup; }
 
     // A window this new client should be tabbed into ([group] rules), or null.
@@ -54,6 +58,7 @@ private:
     std::string entryPattern(Client *c) const; // (name=...) (class=...) [(role=...)]
     bool save(const std::string &text);        // the file written and read again
     std::string m_path;
+    std::string m_stamp; // the file's when it was read (fileStamp)
 
     Server &m_server;
     AppsFile m_file;

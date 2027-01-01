@@ -96,6 +96,7 @@ void Client::handleMap() {
     mapped = true;
     if (window)
         return;
+    server.remember->checkReload(); // the apps file edited by hand since
     // Remember rules may want this client to join an existing window as tab
     if (Window *target = server.remember->groupTarget(this)) {
         target->attachClient(this, false);

@@ -986,17 +986,6 @@ void Server::loadConfig() {
         background = std::make_unique<Background>(*this);
 }
 
-namespace {
-// a file's modification time and size ("-" when it is not there)
-std::string fileStamp(const std::string &path) {
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0)
-        return "-";
-    return std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "/" +
-           std::to_string(st.st_size);
-}
-} // namespace
-
 // The X11 tray (XEmbed icons of Wine, old Java, Tk, GTK2 programs) as
 // StatusNotifierItems in our tray: fluxbox-wayland-xembed, next to us (a
 // build directory) or where the package puts it. Not without a tray, nor

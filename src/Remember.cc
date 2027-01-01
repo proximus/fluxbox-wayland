@@ -18,6 +18,8 @@ namespace fbwl {
 
 void Remember::load(const std::string &path) {
     m_path = path;
+    // before it is read: a change while it is read is seen the next time
+    m_stamp = fileStamp(path);
     bool ok = false;
     std::string text = readFile(path, &ok);
     m_file = ok ? parseApps(text) : AppsFile{};
@@ -30,6 +32,13 @@ void Remember::load(const std::string &path) {
     }
     for (const auto &e : m_file.errors)
         wlr_log(WLR_INFO, "apps: %s", e.c_str());
+}
+
+void Remember::checkReload() {
+    if (m_path.empty() || fileStamp(m_path) == m_stamp)
+        return;
+    wlr_log(WLR_INFO, "apps: %s changed: read again", m_path.c_str());
+    load(m_path);
 }
 
 Remember::Rule *Remember::find(Client *c) {
@@ -352,6 +361,7 @@ bool Remember::save(const std::string &text) {
 void Remember::toggle(Client *c, Window *w, const std::string &attr) {
     if (!c || !w)
         return;
+    checkReload(); // its rule found in the file as it is now
     std::string text = readFile(m_path);
     int idx = ruleIndex(c);
     const AppRule *r = idx >= 0 ? m_rules[idx].app : nullptr;
@@ -359,7 +369,14 @@ void Remember::toggle(Client *c, Window *w, const std::string &attr) {
     // comes first), the group stays as it is
     bool own = r && r->groupLine == 0 && r->lineEnd > r->line;
     if (r && own && r->find(attr)) {
-        save(appsRemoveProperty(text, static_cast<size_t>(idx), attr));
+        std::string out = appsRemoveProperty(text, static_cast<size_t>(idx), attr);
+        // the last thing it remembered: the entry goes too; an empty one
+        // would still be the first that matches, the rules after it
+        // never used for this window
+        AppsFile f = parseApps(out);
+        if (static_cast<size_t>(idx) < f.rules.size() && f.rules[idx].props.empty())
+            out = appsRemoveRule(out, static_cast<size_t>(idx));
+        save(out);
         return;
     }
     if (r && !own && r->find(attr))
@@ -380,6 +397,7 @@ void Remember::toggle(Client *c, Window *w, const std::string &attr) {
 }
 
 void Remember::forget(Client *c) {
+    checkReload();
     int idx = ruleIndex(c);
     if (idx < 0)
         return;
@@ -392,6 +410,7 @@ void Remember::forget(Client *c) {
 void Remember::clientClosing(Client *c, Window *w) {
     if (!c || !w)
         return;
+    checkReload();
     int idx = ruleIndex(c);
     if (idx < 0)
         return;

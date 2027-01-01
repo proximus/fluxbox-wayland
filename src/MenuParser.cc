@@ -953,6 +953,8 @@ std::unique_ptr<Menu> rememberMenu(Server &s) {
     m->populate = [](Menu &menu) {
         Server &s = menu.server;
         Menu *mm = &menu;
+        if (s.remember)
+            s.remember->checkReload(); // ticked as the file is now
         auto client = [mm]() -> Client * { return mm->targetWindow ? mm->targetWindow->active() : nullptr; };
         for (const auto &[attr, label] : Remember::menuAttributes()) {
             if (attr == "head" && s.outputs.size() < 2)

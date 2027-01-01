@@ -221,7 +221,11 @@ Rules as in fluxbox: `[app] (pattern) … [end]`, with fluxbox' client
 patterns (also in `NextWindow`, the iconbar mode and the like); besides
 fluxbox' properties `(contenttype=game)`: what the window says it shows
 (content-type-v1: `none`, `photo`, `video`, `game`; in
-`fluxbox-remote-wayland _windows` as `content=`). The attributes read:
+`fluxbox-remote-wayland _windows` as `content=`). A window gets the first
+rule that matches it, also when that rule has nothing in it. The file is
+read again when it has changed (as in fluxbox): before a new window is
+matched and when the Remember menu shows or changes it, no Reconfigure
+needed. The attributes read:
 
 | Attribute | Values |
 |---|---|
@@ -248,7 +252,7 @@ fluxbox' properties `(contenttype=game)`: what the window says it shows
 `[group] (pattern) … [end]` blocks: the windows of a group become tabs
 of one window.
 
-The window menu's `[extramenus]` is fluxbox' Remember...: Workspace, Jump to workspace, Head (with more than one monitor), Dimensions, Position, Sticky, Decorations, Shaded, Minimized, Maximized, Fullscreen, Transparency, Layer, Save on close, ticked when the window's entry has it. Choosing one remembers it with the window's value now (a new entry `(name=...) (class=...)` when it has none; for an `[app]` in a `[group]`, one before the group) or forgets it; Forget removes the entry. Only the lines of that entry change: comments, groups and the other entries stay as they are.
+The window menu's `[extramenus]` is fluxbox' Remember...: Workspace, Jump to workspace, Head (with more than one monitor), Dimensions, Position, Sticky, Decorations, Shaded, Minimized, Maximized, Fullscreen, Transparency, Layer, Save on close, ticked when the window's entry has it. Choosing one remembers it with the window's value now (a new entry `(name=...) (class=...)` when it has none; for an `[app]` in a `[group]`, one before the group) or forgets it (its last item forgotten, the entry goes: an empty one would still be the first that matches); Forget removes the entry. Only the lines of that entry change: comments, groups and the other entries stay as they are.
 
 ## Styles
 

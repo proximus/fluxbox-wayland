@@ -68,9 +68,10 @@ again, like after a restart on X11; the startup script does not. Every
 window stays where it is, with its size, workspace, tabs and state: on
 Wayland the applications would lose their connection if the compositor
 itself were executed again. The apps file applies to windows opened
-afterwards. `Reconfigure` does the same without running `rootCommand`
-(the menu file is not reloaded automatically when it changes: choose
-Reconfigure or Restart).
+afterwards. `Reconfigure` does the same without running `rootCommand`.
+A changed menu file or apps file needs neither (as in fluxbox): a menu
+is read again when it opens, the apps file before a new window is
+matched and when the Remember menu shows or changes it.
 `Restart <program>` executes that program instead (another window manager,
 or `Restart fluxbox-wayland` to run a newly installed version); that ends
 the session's Wayland applications. Workspaces that are gone after a

@@ -4,7 +4,9 @@
 # (name=...) (class=...)), ticked when remembered, chosen again forgotten;
 # Forget removes the entry; Save on close ([Close] {yes}) saves the values
 # when the window closes. The apps file is changed line by line: comments,
-# groups and other entries stay. [Tab] {no}, [FocusNewWindow] {no}.
+# groups and other entries stay; the last item of an entry unticked, the
+# entry goes. The file edited by hand is read again before it is used (no
+# Reconfigure). [Tab] {no}, [FocusNewWindow] {no}.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
@@ -121,6 +123,26 @@ check "[Tab] {no}: not tabbed" "$(wfield notab tabs) $(wfield other tabs)" "1 1"
 client nofocus nofocus; N3=$!; started nofocus nofocus
 check "[FocusNewWindow] {no}: the focus stays" "$(focused)" other
 kill $N1 $N2 $N3 2>/dev/null; wait 2>/dev/null
+
+# the apps file edited by hand while it runs: read again before a new
+# window is matched, no Reconfigure (as fluxbox does)
+{ printf '[app] (class=handmade)\n  [Sticky]\t{yes}\n[end]\n'; cat $CFG/apps; } > $CFG/apps.new && mv $CFG/apps.new $CFG/apps
+client handmade handmade; HM=$!; started handmade
+check "a rule added by hand: used at once" "$(wfield handmade ws)" -1
+check "the log says it was read again" "$(grep -c 'apps: .* changed: read again' $FBWL_RUN/fbwl-headless.log)" 1
+# edited again (a rule before it): Remember changes handmade's own rule,
+# found in the file as it is now; its last item unticked, the rule goes
+# (an empty one would still be the first that matches)
+{ printf '[app] (class=spare)\n  [Layer]\t{4}\n[end]\n'; cat $CFG/apps; } > $CFG/apps.new && mv $CFG/apps.new $CFG/apps
+$H remote "NextWindow (title=handmade)" >/dev/null; wait_for handmade focused >/dev/null
+$H remote WindowMenu >/dev/null; wait_for open menu >/dev/null
+item Remember...
+item Sticky
+I key Escape; wait_for closed menu >/dev/null
+check "Sticky unticked, the last: the rule gone" "$(grep -c handmade $CFG/apps)" 0
+check "the rule before it kept" "$(grep -A1 '(class=spare)' $CFG/apps | grep -c 'Layer')" 1
+check "the rest of the file as before" "$(tail -n +4 $CFG/apps | cmp -s - $CFG/apps.orig && echo same)" same
+kill $HM 2>/dev/null; wait $HM 2>/dev/null
 
 $H stop >/dev/null 2>&1
 [ $fail = 0 ] && echo "all remember tests passed"

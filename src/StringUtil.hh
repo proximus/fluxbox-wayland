@@ -46,6 +46,9 @@ bool toBool(std::string_view s, bool def = false);
 
 std::string readFile(const std::string &path, bool *ok = nullptr);
 bool fileExists(const std::string &path);
+// a file's modification time and size ("-" when it is not there): it has
+// changed since it was read when this is another
+std::string fileStamp(const std::string &path);
 bool isDirectory(const std::string &path);
 std::vector<std::string> listDirectory(const std::string &path); // sorted, no dotfiles
 std::string dirName(const std::string &path);

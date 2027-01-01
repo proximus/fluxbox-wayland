@@ -251,6 +251,14 @@ bool fileExists(const std::string &path) {
     return ::stat(path.c_str(), &st) == 0;
 }
 
+std::string fileStamp(const std::string &path) {
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0)
+        return "-";
+    return std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "/" +
+           std::to_string(st.st_size);
+}
+
 bool isDirectory(const std::string &path) {
     struct stat st;
     return ::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
