@@ -91,6 +91,29 @@ void cutCorners(cairo_t *cr, double w, double h, unsigned corners, double r) {
     cairo_restore(cr);
 }
 
+double cornerInset(double r, double depth) {
+    if (r <= 0 || depth >= r)
+        return 0;
+    double d = r - std::max(0.0, depth);
+    return r - std::sqrt(r * r - d * d);
+}
+
+void cornerInsets(double W, double H, unsigned corners, double r, double x, double y, double w, double h, int &left,
+                  int &right) {
+    double l = 0, rt = 0;
+    double top = y, bottom = H - (y + h), rx = W - (x + w);
+    if (corners & CornerTopLeft)
+        l = std::max(l, cornerInset(r, top) - x);
+    if (corners & CornerBottomLeft)
+        l = std::max(l, cornerInset(r, bottom) - x);
+    if (corners & CornerTopRight)
+        rt = std::max(rt, cornerInset(r, top) - rx);
+    if (corners & CornerBottomRight)
+        rt = std::max(rt, cornerInset(r, bottom) - rx);
+    left = static_cast<int>(std::ceil(l));
+    right = static_cast<int>(std::ceil(rt));
+}
+
 bool inCutCorner(double x, double y, double w, double h, unsigned corners, double r) {
     if (!corners || r <= 0)
         return false;

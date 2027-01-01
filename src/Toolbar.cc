@@ -467,16 +467,47 @@ std::string Toolbar::describeTools() const {
     return out;
 }
 
+// toolbar.shaped's corners where it is laid out (as a horizontal one,
+// turned at the left and right edge): the tools at its ends inside their
+// curve
+void Toolbar::endInsets(int &start, int &end) const {
+    start = end = 0;
+    const ToolbarTheme &t = m_server.theme.toolbar;
+    if (!t.shaped || !m_shapeCorners)
+        return;
+    // the screen's corners in the laid out one: turned 90 (right edge) its
+    // top left is the screen's top right, turned 270 (left) its bottom left
+    auto laidOut = [&](unsigned c) {
+        struct { unsigned screen, laid; } map90[] = {{CornerTopRight, CornerTopLeft}, {CornerBottomRight, CornerTopRight},
+                                                   {CornerTopLeft, CornerBottomLeft}, {CornerBottomLeft, CornerBottomRight}},
+                                          map270[] = {{CornerBottomLeft, CornerTopLeft}, {CornerTopLeft, CornerTopRight},
+                                                      {CornerBottomRight, CornerBottomLeft}, {CornerTopRight, CornerBottomRight}};
+        if (m_edge != Edge::Left && m_edge != Edge::Right)
+            return c;
+        unsigned out = 0;
+        for (auto m : m_edge == Edge::Right ? map90 : map270)
+            if (c & m.screen)
+                out |= m.laid;
+        return out;
+    };
+    int bw = t.borderWidth, bev = t.bevelWidth;
+    int W = m_w + 2 * bw, H = m_h + 2 * bw;
+    cornerInsets(W, H, laidOut(m_shapeCorners), cornerRadius(W, H, t.shapeRadius), bw + bev, bw + bev, m_w - 2 * bev,
+                 std::max(1, m_h - 2 * bev), start, end);
+}
+
 void Toolbar::layoutTools() {
     // the iconbar and a spacer without a size take a share of the room left
     auto relative = [](const Tool &tl) {
         return tl.type == ToolType::Iconbar || (tl.type == ToolType::Spacer && tl.size == 0);
     };
+    int in_start = 0, in_end = 0;
+    endInsets(in_start, in_end);
     const ToolbarTheme &t = m_server.theme.toolbar;
     int bev = t.bevelWidth;
     int inner_h = m_h - 2 * bev;
-    int x = bev;
-    int fixed = 0;
+    int x = bev + in_start;
+    int fixed = in_start + in_end;
     int ws_w = 0;
     for (int i = 0; i < m_server.workspaceCount; ++i)
         ws_w = std::max(ws_w, t.workspaceText.font.textWidth(m_server.workspaceName(i)));

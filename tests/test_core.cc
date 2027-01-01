@@ -42,6 +42,7 @@
 #include <csignal>
 #include <cstdio>
 #include <fstream>
+#include <cmath>
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -142,6 +143,23 @@ static void testCorners() {
                                                          "window.justify: left\nmenu.roundCorners.radius:\t4\n"));
         CHECK(setFileResource(dir + "/new", "toolbar.shaped", "true", "! header"));
         CHECK_EQ(readFile(dir + "/new"), std::string("! header\ntoolbar.shaped:\ttrue\n"));
+    }
+    // the room round corners leave: none from the radius on, more the
+    // closer a part is to the round edge
+    CHECK(cornerInset(8, 8) == 0 && cornerInset(8, 20) == 0 && cornerInset(0, 1) == 0);
+    CHECK(std::abs(cornerInset(24, 2) - (24 - std::sqrt(24.0 * 24 - 22.0 * 22))) < 1e-9);
+    CHECK(cornerInset(24, 2) > cornerInset(24, 6) && cornerInset(24, 6) > 0);
+    {
+        int l = -1, rt = -1;
+        // a title's content 2 in from the top left and right of a 300x200 frame, radius 24
+        cornerInsets(300, 200, CornerTopLeft | CornerTopRight, 24, 2, 2, 296, 16, l, rt);
+        CHECK(l == static_cast<int>(std::ceil(cornerInset(24, 2) - 2)) && l == rt && l > 0);
+        // only the corners there: the top left one
+        cornerInsets(300, 200, CornerTopLeft, 24, 2, 2, 296, 16, l, rt);
+        CHECK(l > 0 && rt == 0);
+        // far from the round edge (the bottom corners, a box at the top): none
+        cornerInsets(300, 200, CornerBottomLeft | CornerBottomRight, 24, 2, 2, 296, 16, l, rt);
+        CHECK(l == 0 && rt == 0);
     }
     // fluxbox' toolbar.shaped table (and the slit's)
     CHECK(cornersOffEdges("BottomCenter") == (CornerTopLeft | CornerTopRight));

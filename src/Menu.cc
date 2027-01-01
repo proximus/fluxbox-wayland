@@ -159,18 +159,8 @@ void Menu::layout() {
             for (int v : {it->intMin, it->intMax})
                 text_w = std::max(text_w, t.frameText.font.textWidth(it->intLabel + ": " + std::to_string(v)));
     }
-    int pad = m_itemH; // room for bullets / icons on both sides like fluxbox
-    // and a gap between them and the text (as in the iconbar and the tabs)
-    m_colW = std::max(text_w + 2 * pad + 2 * textGap() + 2 * t.bevelWidth, 60);
-    if (showTitle)
-        m_colW = std::max(m_colW, t.titleText.font.textWidth(title) + 4 * t.bevelWidth + 2 * m_itemH);
-    // session.screen0.menu.maxWidth (pixels, 0: none): longer items (a
-    // window list with Firefox' page titles) end in "..."
-    int max_w = server.config.scrInt("menu.maxWidth", 512);
-    if (max_w > 0)
-        m_colW = std::min(m_colW, std::max(max_w, 60));
-
-    // split into columns if taller than the output
+    // split into columns if taller than the output (the rows first: how
+    // much room the round corners take depends on them)
     Output *o = server.outputAt(x, y);
     if (!o)
         o = server.cursorOutput();
@@ -180,9 +170,65 @@ void Menu::layout() {
     m_columns = std::max(1, (n + m_rows - 1) / m_rows);
     if (n == 0)
         m_rows = 0;
-
-    width = m_colW * m_columns + 2 * bw;
     height = bw + (showTitle ? m_titleH + bw : 0) + std::max(m_rows * m_itemH, n == 0 ? m_itemH : 0) + bw;
+
+    int pad = m_itemH; // room for bullets / icons on both sides like fluxbox
+    // and a gap between them and the text (as in the iconbar and the tabs)
+    int base = 2 * pad + 2 * textGap() + 2 * t.bevelWidth;
+    m_colW = std::max(text_w + base, 60);
+    int title_w = showTitle ? t.titleText.font.textWidth(title) + 4 * t.bevelWidth + 2 * m_itemH : 0;
+    m_colW = std::max(m_colW, title_w);
+    // round corners leave room: the title and the rows next to a round
+    // corner as much wider as their content moves in (the radius for this
+    // height; a narrower menu only makes it smaller)
+    if (t.corners) {
+        width = m_colW * m_columns + 2 * bw;
+        double r = cornerRadius(1e9, height, t.cornerRadius);
+        int need = m_colW;
+        if (showTitle) {
+            int l = 0, rt = 0;
+            rowInsets(bw, bw, m_titleH, r, l, rt);
+            need = std::max(need, title_w + l + rt);
+        }
+        int l = 0, rt = 0;
+        itemInsets(r, l, rt);
+        need = std::max(need, text_w + base + l + rt);
+        m_colW = need;
+    }
+    // session.screen0.menu.maxWidth (pixels, 0: none): longer items (a
+    // window list with Firefox' page titles) end in "..."
+    int max_w = server.config.scrInt("menu.maxWidth", 512);
+    if (max_w > 0)
+        m_colW = std::min(m_colW, std::max(max_w, 60));
+    width = m_colW * m_columns + 2 * bw;
+}
+
+void Menu::itemInsets(double r, int &left, int &right) const {
+    left = right = 0;
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        if (items[i]->kind == MenuItem::Kind::Separator)
+            continue;
+        int ix, iy, l = 0, rt = 0;
+        itemRect(i, ix, iy);
+        rowInsets(ix, iy, m_itemH, r, l, rt);
+        left = std::max(left, l);
+        right = std::max(right, rt);
+    }
+}
+
+double Menu::cornerRadiusNow() const {
+    return cornerRadius(width, height, server.theme.menu.cornerRadius);
+}
+
+// a row (or the title) at ix,iy, h high, m_colW wide: its content (inside
+// the bevel) inside the round corners' curves
+void Menu::rowInsets(int ix, int iy, int h, double r, int &left, int &right) const {
+    const MenuTheme &t = server.theme.menu;
+    left = right = 0;
+    if (!t.corners)
+        return;
+    int b = std::max(1, t.bevelWidth);
+    cornerInsets(width, height, t.corners, r, ix, iy + b, m_colW, std::max(1, h - 2 * b), left, right);
 }
 
 // between the icon (or bullet) column and the text: max(4, a quarter of an
@@ -213,15 +259,20 @@ void Menu::render() {
         cairo_paint(cr);
         int inner_w = width - 2 * bw;
         int fy = bw;
+        double r = cornerRadiusNow();
         if (showTitle) {
             t.title.render(cr, bw, bw, inner_w, m_titleH, scale);
-            t.titleText.font.drawInBox(cr, title, bw, bw, inner_w, m_titleH, t.titleText.justify,
+            int l = 0, rt = 0;
+            rowInsets(bw, bw, m_titleH, r, l, rt);
+            t.titleText.font.drawInBox(cr, title, bw + l, bw, inner_w - l - rt, m_titleH, t.titleText.justify,
                                        t.titleText.color, t.bevelWidth + 2);
             fy += m_titleH + bw;
         }
         int frame_h = height - fy - bw;
         t.frame.render(cr, bw, fy, inner_w, frame_h, scale);
 
+        int li = 0, ri = 0;
+        itemInsets(r, li, ri);
         for (int i = 0; i < static_cast<int>(items.size()); ++i) {
             const MenuItem &it = *items[i];
             int ix, iy;
@@ -229,18 +280,22 @@ void Menu::render() {
             bool hl = i == selected && it.enabled && it.kind != MenuItem::Kind::Separator;
             if (hl)
                 t.hilite.render(cr, ix, iy, m_colW, m_itemH, scale);
+            // the round corners: its content moved in (the row drawn as if
+            // it started li later and ended ri earlier), as all rows
+            int cw = m_colW - li - ri;
+            ix += li;
             if (it.kind == MenuItem::Kind::Separator) {
                 double sy = iy + m_itemH / 2.0;
                 const Color &c = t.frameText.color;
                 cairo_set_source_rgba(cr, c.rf(), c.gf(), c.bf(), 0.6);
-                cairo_rectangle(cr, ix + t.bevelWidth + 2, std::floor(sy), m_colW - 2 * (t.bevelWidth + 2), 1);
+                cairo_rectangle(cr, ix + t.bevelWidth + 2, std::floor(sy), cw - 2 * (t.bevelWidth + 2), 1);
                 cairo_fill(cr);
                 continue;
             }
             const TextStyle &ts = hl ? t.hiliteText : t.frameText;
             Color tc = it.enabled || it.kind == MenuItem::Kind::Submenu ? ts.color : t.disableColor;
             int pad = m_itemH, gap = textGap();
-            t.frameText.font.drawInBox(cr, it.label, ix + pad + gap, iy, m_colW - 2 * (pad + gap), m_itemH, ts.justify,
+            t.frameText.font.drawInBox(cr, it.label, ix + pad + gap, iy, cw - 2 * (pad + gap), m_itemH, ts.justify,
                                        tc, 0);
 
             // icon on the left
@@ -266,7 +321,7 @@ void Menu::render() {
             // when an icon is on the left)
             if (it.selected && it.selected()) {
                 double s = m_itemH / 3.0;
-                double cx = !has_icon && it.icon.empty() ? ix + (pad - s) / 2 : ix + m_colW - pad + (pad - s) / 2;
+                double cx = !has_icon && it.icon.empty() ? ix + (pad - s) / 2 : ix + cw - pad + (pad - s) / 2;
                 cairo_set_source_rgb(cr, tc.rf(), tc.gf(), tc.bf());
                 cairo_rectangle(cr, std::floor(cx), std::floor(iy + (m_itemH - s) / 2), std::ceil(s), std::ceil(s));
                 cairo_fill(cr);
@@ -274,7 +329,7 @@ void Menu::render() {
             // submenu bullet
             if (it.kind == MenuItem::Kind::Submenu && t.bullet != MenuTheme::Bullet::Empty) {
                 double s = std::max(3.0, std::floor(m_itemH / 3.0));
-                double bx = t.bulletLeft ? ix + (pad - s) / 2 : ix + m_colW - pad + (pad - s) / 2;
+                double bx = t.bulletLeft ? ix + (pad - s) / 2 : ix + cw - pad + (pad - s) / 2;
                 double by = iy + (m_itemH - s) / 2;
                 cairo_set_source_rgb(cr, tc.rf(), tc.gf(), tc.bf());
                 switch (t.bullet) {

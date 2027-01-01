@@ -39,4 +39,14 @@ void cutCorners(cairo_t *cr, double w, double h, unsigned corners, double r);
 // whether x,y (in that box) is cut out
 bool inCutCorner(double x, double y, double w, double h, unsigned corners, double r);
 
+// Round corners leave room: how far in from its side a part must start
+// whose top (or bottom) is `depth` in from the round edge, for its corner
+// to be inside the quarter circle (0 from depth r on).
+double cornerInset(double r, double depth);
+// For a box x,y,w,h in a picture W x H with those round corners: how much
+// it must start later (left) and end earlier (right) for nothing of it to
+// be cut off, whole pixels.
+void cornerInsets(double W, double H, unsigned corners, double r, double x, double y, double w, double h, int &left,
+                  int &right);
+
 } // namespace fbwl

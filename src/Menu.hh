@@ -108,6 +108,12 @@ private:
     void submenuPosition(int index, const Menu &sub, int &sx, int &sy) const;
     int rowsPerColumn() const;
     void itemRect(int index, int &ix, int &iy) const;
+    // round corners (menu.roundCorners) leave room: how much later a row's
+    // (or the title's) content starts and earlier it ends, r the radius
+    void rowInsets(int ix, int iy, int h, double r, int &left, int &right) const;
+    // the same for all rows (the largest any needs), so they stay aligned
+    void itemInsets(double r, int &left, int &right) const;
+    double cornerRadiusNow() const;
     int textGap() const;
     bool selectable(int index) const;
     void moveSelection(int dir);

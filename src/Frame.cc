@@ -135,7 +135,12 @@ void Frame::layout() {
     if (titleHeight > 0) {
         int bev = th.bevelWidth;
         buttonSize = std::max(1, titleHeight - 2 * bev);
-        int nx = bev;
+        // round corners leave room: the buttons and tabs at the ends start
+        // inside their curve (with a big radius the first one moves in)
+        int in_left = 0, in_right = 0;
+        cornerInsets(fw, fh, titleCorners(), titleRadius(), bw + bev, bw + bev, W - 2 * bev, buttonSize, in_left,
+                     in_right);
+        int nx = bev + in_left;
         for (ButtonType t : m_left) {
             if (!buttonAllowed(t))
                 continue;
@@ -147,7 +152,7 @@ void Frame::layout() {
         for (ButtonType t : m_right)
             if (buttonAllowed(t))
                 ++nright;
-        int space = W - nx - nright * (buttonSize + bev) - bev;
+        int space = W - nx - nright * (buttonSize + bev) - bev - in_right;
         if (space <= 0)
             space = 1;
         labelX = nx;
@@ -186,18 +191,10 @@ void Frame::render() {
     const WindowTheme &th = m_win.server.theme.window;
     const Color &border = (m_win.focusedState ? th.focus : th.unfocus).borderColor;
     int bw = borderWidth, fw = m_win.frameWidth();
-    // the style's round corners (window.roundCorners), with each drawing
-    // (a new style, or the overlay's, is drawn without a new layout). Like
-    // fluxbox: the top ones with a titlebar, the bottom ones with a handle,
-    // a shaded window's at its titlebar's bottom
-    unsigned round = th.corners;
-    unsigned title_corners = round & (CornerTopLeft | CornerTopRight);
-    if (m_win.shaded && titleHeight > 0 && (m_win.deco & DECO_HANDLE))
-        title_corners |= round & (CornerBottomLeft | CornerBottomRight);
-    // the frame's radius for both, the handle lower than it
-    double radius = cornerRadius(fw, m_win.frameHeight(), th.cornerRadius);
-    m_title->setCorners(title_corners, radius);
-    m_handle->setCorners(round & (CornerBottomLeft | CornerBottomRight), radius);
+    // the style's round corners, with each drawing (a new style, or the
+    // overlay's, is drawn without a new layout)
+    m_title->setCorners(titleCorners(), titleRadius());
+    m_handle->setCorners(th.corners & (CornerBottomLeft | CornerBottomRight), handleRadius());
     // a picture of the frame's width: the border around the part (and the
     // line between it and the client), the part inside
     auto withBorder = [&](cairo_t *cr, int partH, auto &&part) {
@@ -220,6 +217,26 @@ void Frame::render() {
     m_lastTitleH = titleHeight;
     m_lastHandleH = handleHeight;
     m_win.server.refreshTooltipSoon(); // a title (cut off or not) may have changed under the pointer
+}
+
+// like fluxbox: the top corners round with a titlebar, the bottom ones with
+// a handle, a shaded window's at its titlebar's bottom
+unsigned Frame::titleCorners() const {
+    unsigned round = m_win.server.theme.window.corners;
+    unsigned c = round & (CornerTopLeft | CornerTopRight);
+    if (m_win.shaded && titleHeight > 0 && (m_win.deco & DECO_HANDLE))
+        c |= round & (CornerBottomLeft | CornerBottomRight);
+    return c;
+}
+
+double Frame::titleRadius() const {
+    return std::min(cornerRadius(m_win.frameWidth(), m_win.frameHeight(), m_win.server.theme.window.cornerRadius),
+                    static_cast<double>(top));
+}
+
+double Frame::handleRadius() const {
+    return std::min(cornerRadius(m_win.frameWidth(), m_win.frameHeight(), m_win.server.theme.window.cornerRadius),
+                    static_cast<double>(bottom));
 }
 
 void Frame::setPressedButton(int index) {

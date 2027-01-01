@@ -67,6 +67,15 @@ private:
     void drawHandle(cairo_t *cr, int w, int h, double scale);
     void drawButton(cairo_t *cr, ButtonType t, int x, int y, int size, double scale, bool pressed);
     bool buttonAllowed(ButtonType t) const;
+    // the titlebar picture's round corners (window.roundCorners): the top
+    // ones, a shaded window's bottom ones too; the radius of the titlebar's
+    // and the handle's. A curve stays in its picture, at most as high as it:
+    // above the handle and below the titlebar is the client, the program's
+    // own picture, which is not cut (with a big radius the bottom corners
+    // are less round than the top ones)
+    unsigned titleCorners() const;
+    double titleRadius() const;
+    double handleRadius() const;
 
     Window &m_win;
     // the border's left and right side, its top without a titlebar and its

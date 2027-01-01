@@ -147,6 +147,31 @@ check "Round Corners > Windows > Top Left: written to the overlay, its lines kep
 check "and the menu stays open" "$($H remote _menu)" open
 $H remote HideMenus >/dev/null; drawn; sleep 0.3; shot
 check "the window's top left corner round now, the others not" "$(corners "$(wfield A geom)")" "desk frame frame frame"
+# big corners leave room (radius 30): the first titlebar button and the
+# toolbar's first tool start inside the curve, the menu is wider for its
+# title and rows; a window's bottom corners stay in its handle (the client
+# above it is not cut: no step there)
+firstbutton() { $H remote "_buttons $(($($H remote _windows | grep -n 'title=A' | cut -d: -f1) - 1))" | head -1 | cut -f2 | cut -d, -f1; }
+firsttool() { $H remote _toolbar | tr '\t' '\n' | sed -n 's/^tools=//p' | cut -d' ' -f1 | sed 's/.*@//; s/+.*//'; }
+menuw() {
+    I move 500 450
+    $H remote RootMenu >/dev/null; wait_for open $H remote _menu >/dev/null
+    $H remote _menus | head -1 | cut -d' ' -f2 | cut -dx -f1
+    $H remote HideMenus >/dev/null
+}
+big() { printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\nwindow.roundCorners.radius: %s\nmenu.roundCorners.radius: %s\ntoolbar.shaped.radius: %s\n' $1 $1 $1 > $CFG/overlay; }
+big 8; reconfigure; drawn
+B8=$(firstbutton); T8=$(firsttool); M8=$(menuw)
+big 30; reconfigure; drawn; sleep 0.3
+check "radius 30: the first titlebar button moved in" "$([ "$(firstbutton)" -gt "$B8" ] && echo yes)" yes
+check "the toolbar's first tool moved in" "$([ "$(firsttool)" -gt "$T8" ] && echo yes)" yes
+check "the menu wider, for its content to be inside the curves" "$([ "$(menuw)" -gt "$M8" ] && echo yes)" yes
+shot
+atop() { echo "$(wfield A geom)" | awk -F'[,x]' '{print $1 + 3, $2 + $4 - 6}' | { read x y; [ "$(px $x $y)" = "$DESK" ] && echo cut || echo frame; }; }
+check "the bottom corners in the handle: its top row not cut" "$(atop)" frame
+: > $CFG/overlay
+reconfigure
+
 # a number item is measured at its widest: the menu is as wide with the
 # radius at 8 as at 50 (it was narrower, and "Window Radius: 10" cut off)
 rcwidth() {

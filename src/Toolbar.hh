@@ -159,6 +159,9 @@ private:
     bool m_hidden = false; // auto hidden
     Edge m_edge = Edge::Bottom;
     unsigned m_shapeCorners = 0; // toolbar.shaped: the corners away from its edge's ends
+    // the round corners leave room at its ends: how much later the first
+    // tool starts and earlier the last one ends (along it)
+    void endInsets(int &start, int &end) const;
     int m_pressedTool = -1;
     // the tool and button of the last press: a release there is a click
     int m_downTool = -1, m_downBtn = 0;
