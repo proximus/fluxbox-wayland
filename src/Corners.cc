@@ -20,6 +20,15 @@ unsigned parseCorners(const std::string &s) {
     return c;
 }
 
+std::string cornersName(unsigned corners) {
+    std::string out;
+    for (auto [name, bit] : {std::pair{"TopLeft", CornerTopLeft}, std::pair{"TopRight", CornerTopRight},
+                             std::pair{"BottomLeft", CornerBottomLeft}, std::pair{"BottomRight", CornerBottomRight}})
+        if (corners & bit)
+            out += (out.empty() ? "" : " ") + std::string(name);
+    return out;
+}
+
 unsigned cornersOffEdges(const std::string &placement) {
     std::string p = toLower(placement);
     // the edge first, then where along it

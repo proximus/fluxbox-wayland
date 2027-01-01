@@ -55,7 +55,7 @@ inside() {
 
 CFG=$FBWL_RUN/fbwl-roundcornerstest
 rm -rf $CFG; mkdir -p $CFG
-printf '[begin] (Test)\n  [exec] (One) {true}\n  [exec] (Two) {true}\n[end]\n' > $CFG/menu
+printf '[begin] (Test)\n  [exec] (One) {true}\n  [exec] (Two) {true}\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 : > $CFG/keys
 printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\n' > $CFG/overlay
 cat > $CFG/init <<EOT
@@ -130,6 +130,25 @@ check "radius 0: square" "$(corners "$(wfield A geom)")" "frame frame frame fram
 : > $CFG/overlay
 reconfigure; drawn; sleep 0.3; shot
 check "a style without them: square" "$(corners "$(wfield A geom)")" "frame frame frame frame"
+
+# Configuration > Round Corners writes the overlay, the rest of it kept,
+# and the style is read again: Windows > Top Left on
+printf '! mine\nwindow.justify: left\n' > $CFG/overlay
+reconfigure
+item() { $H remote "_menuitem $1"; }
+has_item() { [ "$(item "$1")" != none ]; }
+to_item() { wait_until has_item "$1"; I move $(item "$1"); }
+I move 500 450
+$H remote RootMenu >/dev/null; wait_for open $H remote _menu >/dev/null
+to_item Configuration; to_item "Round Corners"; to_item Windows; to_item "Top Left"
+reloaded I click 1
+check "Round Corners > Windows > Top Left: written to the overlay, its lines kept" \
+      "$(tr '\t' ' ' < $CFG/overlay | tr '\n' '|')" "! mine|window.justify: left|window.roundCorners: TopLeft|"
+check "and the menu stays open" "$($H remote _menu)" open
+$H remote HideMenus >/dev/null; drawn; sleep 0.3; shot
+check "the window's top left corner round now, the others not" "$(corners "$(wfield A geom)")" "desk frame frame frame"
+: > $CFG/overlay
+reconfigure
 
 # slit.shaped: at RightCenter its two left corners (a dock app inside its
 # bevel, so the slit's own picture is at the corners)

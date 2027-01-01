@@ -131,8 +131,14 @@ bool Config::setWayland(const std::string &name, const std::string &value) {
     m_wayland.set(name, value);
     if (m_waylandPath.empty())
         return false;
+    return setFileResource(m_waylandPath, name, value,
+                           "! ~/.fluxbox/init-wayland: settings for the Wayland session only");
+}
+
+bool setFileResource(const std::string &path, const std::string &name, const std::string &value,
+                     const std::string &header) {
     bool ok = false;
-    std::string text = readFile(m_waylandPath, &ok);
+    std::string text = readFile(path, &ok);
     std::vector<std::string> lines;
     if (ok)
         lines = split(text, '\n', false);
@@ -159,20 +165,20 @@ bool Config::setWayland(const std::string &name, const std::string &value) {
         }
     }
     if (!found) {
-        if (lines.empty())
-            lines.push_back("! ~/.fluxbox/init-wayland: settings for the Wayland session only");
+        if (lines.empty() && !header.empty())
+            lines.push_back(header);
         lines.push_back(line);
     }
     std::string out;
     for (const auto &l : lines)
         out += l + "\n";
-    std::string tmp = m_waylandPath + ".tmp";
+    std::string tmp = path + ".tmp";
     FILE *f = fopen(tmp.c_str(), "w");
     if (!f)
         return false;
     bool written = fwrite(out.data(), 1, out.size(), f) == out.size();
     written = fclose(f) == 0 && written;
-    if (!written || rename(tmp.c_str(), m_waylandPath.c_str()) != 0) {
+    if (!written || rename(tmp.c_str(), path.c_str()) != 0) {
         unlink(tmp.c_str());
         return false;
     }

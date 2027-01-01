@@ -95,6 +95,24 @@ Configuration/
       70%
       60%
       50%
+  Round Corners/
+    Windows/
+      Top Left
+      Top Right
+      Bottom Left
+      Bottom Right
+    Window Radius: 8
+    Menus/
+      Top Left
+      Top Right
+      Bottom Left
+      Bottom Right
+    Menu Radius: 8
+    --
+    Toolbar Corners
+    Toolbar Radius: 8
+    Slit Corners
+    Slit Radius: 8
   Display/
     Resolution/
       (no modes)

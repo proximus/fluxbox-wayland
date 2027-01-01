@@ -124,6 +124,25 @@ static void testCorners() {
     CHECK(cornerRadius(10, 10, r) == 5 && cornerRadius(200, 100, r) == r && cornerRadius(200, 100, 16) == 16);
     CHECK(!inCutCorner(5, 5, 10, 10, all, cornerRadius(10, 10, r)) &&
           inCutCorner(0.2, 0.2, 10, 10, all, cornerRadius(10, 10, r)));
+    // the names written back (the Round Corners menu)
+    CHECK(cornersName(CornerTopLeft | CornerBottomRight) == "TopLeft BottomRight" && cornersName(0).empty());
+    CHECK(parseCorners(cornersName(all)) == all);
+    // the overlay: one key changed, the rest of the file (comments, other
+    // keys) kept; a new key at the end; a new file with its header
+    {
+        std::string dir = "/tmp/fbwl-test-overlayfile"; // not testTheme's /tmp/fbwl-test-overlay
+        std::string cmd = "rm -rf " + dir + " && mkdir -p " + dir;
+        CHECK(system(cmd.c_str()) == 0);
+        FILE *f = fopen((dir + "/overlay").c_str(), "w");
+        fputs("! mine\nbackground: none\nwindow.roundCorners: TopLeft\nwindow.justify: left\n", f);
+        fclose(f);
+        CHECK(setFileResource(dir + "/overlay", "window.roundCorners", "TopLeft TopRight", "! header"));
+        CHECK(setFileResource(dir + "/overlay", "menu.roundCorners.radius", "4", "! header"));
+        CHECK_EQ(readFile(dir + "/overlay"), std::string("! mine\nbackground: none\nwindow.roundCorners:\tTopLeft TopRight\n"
+                                                         "window.justify: left\nmenu.roundCorners.radius:\t4\n"));
+        CHECK(setFileResource(dir + "/new", "toolbar.shaped", "true", "! header"));
+        CHECK_EQ(readFile(dir + "/new"), std::string("! header\ntoolbar.shaped:\ttrue\n"));
+    }
     // fluxbox' toolbar.shaped table (and the slit's)
     CHECK(cornersOffEdges("BottomCenter") == (CornerTopLeft | CornerTopRight));
     CHECK(cornersOffEdges("TopLeft") == CornerBottomRight && cornersOffEdges("TopRight") == CornerBottomLeft);

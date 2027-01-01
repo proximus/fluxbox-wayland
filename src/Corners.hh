@@ -13,6 +13,8 @@ enum Corner : unsigned { CornerTopLeft = 1, CornerTopRight = 2, CornerBottomLeft
 // fluxbox' shape places: TopLeft, TopRight, BottomLeft, BottomRight in any
 // case and order, anything between ("TopLeft TopRight")
 unsigned parseCorners(const std::string &s);
+// the other way: "TopLeft TopRight", "" for none
+std::string cornersName(unsigned corners);
 
 // The default radius in logical pixels. fluxbox cuts its corners with an
 // 8x8 pixel mask; a quarter circle of 8 cuts as many pixels, and is smooth

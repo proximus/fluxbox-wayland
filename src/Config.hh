@@ -10,6 +10,13 @@
 
 namespace fbwl {
 
+// Sets one resource in a file of them (init-wayland, the style overlay):
+// its line changed (a later one with the same name commented out), or added
+// at the end; every other line and comment kept. A new file starts with
+// `header`. Written to a temporary file and renamed: never half written.
+bool setFileResource(const std::string &path, const std::string &name, const std::string &value,
+                     const std::string &header);
+
 class Config {
 public:
     // Loads ~/.fluxbox/init (or the given file) and, on top of it, the

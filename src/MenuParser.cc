@@ -12,6 +12,7 @@
 #include "DesktopApps.hh"
 #include "IconTheme.hh"
 #include "Menu.hh"
+#include "Corners.hh"
 #include "MenuFile.hh"
 #include "Output.hh"
 #include "Remember.hh"
@@ -798,6 +799,59 @@ std::unique_ptr<Menu> toolbarMenu(Server &s) {
     return m;
 }
 
+// Configuration > Round Corners: the style's round corners, written to the
+// style overlay (its keys win over the style's, so they stay with another
+// style): which window and menu corners, the toolbar's and the slit's, and
+// each one's radius. The style is read again at once; the menu stays open.
+std::unique_ptr<Menu> roundCornersMenu(Server &s) {
+    auto m = std::make_unique<Menu>(s, "Round Corners");
+    m->populate = [](Menu &menu) {
+        Server &s = menu.server;
+        auto write = [](Server &s, const std::string &key, const std::string &value) {
+            std::string path = s.config.styleOverlay();
+            if (!setFileResource(path, key, value, "! ~/.fluxbox/overlay: style keys that win over the style's"))
+                wlr_log(WLR_ERROR, "could not write %s", path.c_str());
+            s.reloadStyle();
+        };
+        // a corner each, on or off: the style's corners (the overlay's in it)
+        auto corners = [&](const char *title, const char *key, std::function<unsigned()> get) {
+            auto sub = std::make_unique<Menu>(s, title);
+            for (auto [label, bit] : {std::pair{"Top Left", CornerTopLeft}, std::pair{"Top Right", CornerTopRight},
+                                      std::pair{"Bottom Left", CornerBottomLeft},
+                                      std::pair{"Bottom Right", CornerBottomRight}}) {
+                auto &it = sub->addAction(label, [write, key = std::string(key), get, bit = bit](Server &s, CmdContext &) {
+                    write(s, key, cornersName(get() ^ bit));
+                });
+                it.selected = [get, bit = bit] { return (get() & bit) != 0; };
+                it.closeOnActivate = false;
+            }
+            menu.addSubmenu(title, std::move(sub));
+        };
+        auto radius = [&](const char *label, const char *key, std::function<int()> get) {
+            menu.addInt(label, 0, 50, 1, get, [write, key = std::string(key)](Server &s, int v) {
+                write(s, key, std::to_string(v));
+            });
+        };
+        auto shaped = [&](const char *label, const char *key, std::function<bool()> get) {
+            auto &it = menu.addAction(label, [write, key = std::string(key), get](Server &s, CmdContext &) {
+                write(s, key, get() ? "false" : "true");
+            });
+            it.selected = get;
+            it.closeOnActivate = false;
+        };
+        corners("Windows", "window.roundCorners", [&s] { return s.theme.window.corners; });
+        radius("Window Radius", "window.roundCorners.radius", [&s] { return s.theme.window.cornerRadius; });
+        corners("Menus", "menu.roundCorners", [&s] { return s.theme.menu.corners; });
+        radius("Menu Radius", "menu.roundCorners.radius", [&s] { return s.theme.menu.cornerRadius; });
+        menu.addSeparator();
+        shaped("Toolbar Corners", "toolbar.shaped", [&s] { return s.theme.toolbar.shaped; });
+        radius("Toolbar Radius", "toolbar.shaped.radius", [&s] { return s.theme.toolbar.shapeRadius; });
+        shaped("Slit Corners", "slit.shaped", [&s] { return s.theme.slit.shaped; });
+        radius("Slit Radius", "slit.shaped.radius", [&s] { return s.theme.slit.shapeRadius; });
+    };
+    return m;
+}
+
 std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
     auto m = std::make_unique<Menu>(s, title.empty() ? "Configuration" : title);
     m->populate = [](Menu &menu) {
@@ -828,6 +882,7 @@ std::unique_ptr<Menu> configMenu(Server &s, const std::string &title) {
         alpha->addSubmenu("Unfocused Window Alpha", alphaMenu(s, "Unfocused Window Alpha", "window.unfocus.alpha"));
         alpha->addSubmenu("Menu Alpha", alphaMenu(s, "Menu Alpha", "menu.alpha"));
         menu.addSubmenu("Transparency", std::move(alpha));
+        menu.addSubmenu("Round Corners", roundCornersMenu(s));
 
         menu.addSubmenu("Display", displayMenu(s));
         menu.addSubmenu("Lock screen", lockMenu(s));

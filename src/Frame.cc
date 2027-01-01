@@ -122,14 +122,6 @@ void Frame::layout() {
     side(1, fw - bw, side_top, bw, side_h);
     side(2, 0, 0, fw, titleHeight > 0 ? 0 : bw);
     side(3, 0, fh - bw, fw, handleHeight > 0 || shaded_title ? 0 : bw);
-    unsigned round = th.corners;
-    unsigned title_corners = round & (CornerTopLeft | CornerTopRight);
-    if (shaded_title && (m_win.deco & DECO_HANDLE))
-        title_corners |= round & (CornerBottomLeft | CornerBottomRight);
-    // the frame's radius for both, the handle lower than it
-    double radius = cornerRadius(fw, fh, th.cornerRadius);
-    m_title->setCorners(title_corners, radius);
-    m_handle->setCorners(round & (CornerBottomLeft | CornerBottomRight), radius);
 
     bool show_client = !m_win.shaded || titleHeight == 0;
     wlr_scene_node_set_position(&m_clientBg->node, left, top);
@@ -194,6 +186,18 @@ void Frame::render() {
     const WindowTheme &th = m_win.server.theme.window;
     const Color &border = (m_win.focusedState ? th.focus : th.unfocus).borderColor;
     int bw = borderWidth, fw = m_win.frameWidth();
+    // the style's round corners (window.roundCorners), with each drawing
+    // (a new style, or the overlay's, is drawn without a new layout). Like
+    // fluxbox: the top ones with a titlebar, the bottom ones with a handle,
+    // a shaded window's at its titlebar's bottom
+    unsigned round = th.corners;
+    unsigned title_corners = round & (CornerTopLeft | CornerTopRight);
+    if (m_win.shaded && titleHeight > 0 && (m_win.deco & DECO_HANDLE))
+        title_corners |= round & (CornerBottomLeft | CornerBottomRight);
+    // the frame's radius for both, the handle lower than it
+    double radius = cornerRadius(fw, m_win.frameHeight(), th.cornerRadius);
+    m_title->setCorners(title_corners, radius);
+    m_handle->setCorners(round & (CornerBottomLeft | CornerBottomRight), radius);
     // a picture of the frame's width: the border around the part (and the
     // line between it and the client), the part inside
     auto withBorder = [&](cairo_t *cr, int partH, auto &&part) {
