@@ -82,6 +82,9 @@ public:
     // Frame outer position and client content size.
     int x = 0, y = 0, w = 1, h = 1;
     int frameWidth() const;
+    // the clients' surfaces with the frame's round corners
+    // (Frame::clientRoundedClip), after each frame layout
+    void roundClients();
     int frameHeight() const;
     wlr_box frameBox() const { return {x, y, frameWidth(), frameHeight()}; }
     wlr_box contentBox() const;
@@ -182,6 +185,9 @@ private:
     void applyGeometry();
     void configureClients();
     void showActiveClient();
+    // a client's tree where it goes in the content (its offset), its
+    // surfaces with the frame's round corners
+    void placeClient(Client *c);
 };
 
 } // namespace fbwl

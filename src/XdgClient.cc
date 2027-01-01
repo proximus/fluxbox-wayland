@@ -294,6 +294,15 @@ public:
         pixman_region32_fini(&opaque);
     }
 
+    // wlr_scene_xdg_surface_create put the surface tree first in our tree,
+    // the popups after it
+    wlr_scene_tree *surfacesTree() const override {
+        if (!tree || wl_list_empty(&tree->children))
+            return nullptr;
+        wlr_scene_node *surfaces = wl_container_of(tree->children.next, surfaces, link);
+        return surfaces->type == WLR_SCENE_NODE_TREE ? wlr_scene_tree_from_node(surfaces) : nullptr;
+    }
+
     // the scene buffer showing the toplevel's own surface
     wlr_scene_buffer *mainBuffer() const {
         // wlr_scene_xdg_surface_create put the surface tree first in our tree

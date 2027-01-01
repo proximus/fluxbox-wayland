@@ -104,6 +104,10 @@ public:
     wlr_backend *backend = nullptr;
     wlr_session *session = nullptr;
     wlr_renderer *renderer = nullptr;
+    // whether a program's window can have round corners (the bundled
+    // wlroots' rounded clip and a renderer that draws it); without, a round
+    // corner stays in the decorations (as round as they are high)
+    bool roundsContent() const;
     wlr_allocator *allocator = nullptr;
     wlr_compositor *compositor = nullptr;
     wlr_scene *scene = nullptr;

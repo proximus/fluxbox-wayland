@@ -168,7 +168,9 @@ check "the toolbar's first tool moved in" "$([ "$(firsttool)" -gt "$T8" ] && ech
 check "the menu wider, for its content to be inside the curves" "$([ "$(menuw)" -gt "$M8" ] && echo yes)" yes
 shot
 atop() { echo "$(wfield A geom)" | awk -F'[,x]' '{print $1 + 3, $2 + $4 - 6}' | { read x y; [ "$(px $x $y)" = "$DESK" ] && echo cut || echo frame; }; }
-check "the bottom corners in the handle: its top row not cut" "$(atop)" frame
+# the program's picture is cut with the frame (the bundled wlroots' rounded
+# clip): the curve goes on past the handle, no step there
+check "radius 30: the bottom corners as round (the handle's top row cut at the curve)" "$(atop)" cut
 : > $CFG/overlay
 reconfigure
 
@@ -180,6 +182,24 @@ reconfigure; drawn; sleep 0.3; shot
 reddish() { echo "$1" | awk -F, '{print ($1 > 200 && $2 < 60 && $3 < 60) ? "border" : "not " $0}'; }
 onCurve() { echo "$(wfield A geom)" | awk -F, '{print $1 + 4, $2 + 4}' | { read x y; reddish "$(px $x $y)"; }; }
 check "the border along the round corner" "$(onCurve)" border
+# radius 30 with a 2 wide red border: the bottom left curve goes on past the
+# handle beside the client. Its picture is cut there (the desktop shows
+# where a square corner had the client), the border follows the curve (red
+# on it), and a click there goes to the desktop
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 30\nwindow.borderWidth: 2\nwindow.focus.borderColor: #ff0000\nwindow.unfocus.borderColor: #ff0000\nwindow.borderColor: #ff0000\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+GA=$(wfield A geom)
+# above the handle, 2 in from the left (the client's first column), 14 up:
+# 32 from the curve's centre (30, fh - 30), outside it
+clientCut() { echo "$GA" | awk -F'[,x]' '{print $1 + 2, $2 + $4 - 14}' | { read x y; [ "$(px $x $y)" = "$DESK" ] && echo cut || echo "not $(px $x $y)"; }; }
+check "radius 30: the client's bottom left corner cut with the frame" "$(clientCut)" cut
+# the band there: 45 degrees along the curve from its centre, 29 out (the
+# band is 28 to 30)
+bandRed() { echo "$GA" | awk -F'[,x]' '{r = 29; print int($1 + 30 - r * 0.7071), int($2 + $4 - 30 + r * 0.7071)}' | { read x y; reddish "$(px $x $y)"; }; }
+check "and the border along the curve beside the client" "$(bandRed)" border
+focus_before=$(focused_title)
+I move $(echo "$GA" | awk -F'[,x]' '{print $1 + 2, $2 + $4 - 14}') click 1
+check "a click in the client's cut corner is not on the window" "$(focused_title)" "$focus_before"
 : > $CFG/overlay
 reconfigure; drawn
 

@@ -301,9 +301,7 @@ void Window::showActiveClient() {
         c->setVisible(on);
         if (c->tree) {
             wlr_scene_node_set_enabled(&c->tree->node, on);
-            int dx, dy;
-            c->contentOffset(dx, dy);
-            wlr_scene_node_set_position(&c->tree->node, dx, dy);
+            placeClient(c);
         }
     }
     // the active tab has not drawn at the window's size yet: the tab shown
@@ -360,12 +358,50 @@ void Window::configureClients() {
     bool framed = frame->left || frame->top || frame->right || frame->bottom;
     for (Client *c : clients) {
         c->configure(cb.x, cb.y, w, h);
-        int dx, dy;
-        c->contentOffset(dx, dy);
-        if (c->tree)
-            wlr_scene_node_set_position(&c->tree->node, dx, dy);
+        placeClient(c);
         c->clipToGeometry(framed);
     }
+}
+
+void Window::placeClient(Client *c) {
+    if (!c->tree)
+        return;
+    int dx, dy;
+    c->contentOffset(dx, dy);
+    wlr_scene_node_set_position(&c->tree->node, dx, dy);
+    roundClients();
+}
+
+void Window::roundClients() {
+#ifdef FBWL_ROUNDED_CLIP
+    wlr_box box;
+    float radius[4];
+    bool round = frame && frame->clientRoundedClip(box, radius);
+    for (Client *c : clients) {
+        wlr_scene_tree *surfaces = c->tree ? c->surfacesTree() : nullptr;
+        if (!surfaces)
+            continue;
+        if (!round) {
+            wlr_scene_tree_set_rounded_clip(surfaces, nullptr, nullptr);
+            continue;
+        }
+        // the frame's inside (window coordinates) where the surfaces' tree
+        // is: the content at frame->left, frame->top, the client in it at
+        // its offset, the surfaces' tree in the client's (from the layout,
+        // not the scene: that may not have the new positions yet)
+        int dx, dy;
+        c->contentOffset(dx, dy);
+        int ox = frame->left + dx, oy = frame->top + dy;
+        for (wlr_scene_node *n = &surfaces->node; n != &c->tree->node && n->parent; n = &n->parent->node) {
+            ox += n->x;
+            oy += n->y;
+        }
+        wlr_box b = box;
+        b.x -= ox;
+        b.y -= oy;
+        wlr_scene_tree_set_rounded_clip(surfaces, &b, radius);
+    }
+#endif
 }
 
 void Window::applyGeometry() {
@@ -459,10 +495,7 @@ void Window::clientCommitted(Client *c) {
             return;
         applyPendingGeom();
     }
-    int dx, dy;
-    c->contentOffset(dx, dy);
-    if (c->tree)
-        wlr_scene_node_set_position(&c->tree->node, dx, dy);
+    placeClient(c);
     c->clipToGeometry(frame->left || frame->top || frame->right || frame->bottom);
     if (cw <= 0 || ch <= 0 || (cw == w && ch == h))
         return;

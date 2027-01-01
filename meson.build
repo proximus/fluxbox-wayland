@@ -36,6 +36,14 @@ else
   ])
   wlroots = wlroots_proj.get_variable('wlroots')
 endif
+# round window content (#11): the bundled wlroots' rounded clip on scene
+# trees (subprojects/README.md); a system wlroots without it keeps the
+# corners to the decorations
+if get_option('wlroots') != 'system' or meson.get_compiler('c').has_header_symbol(
+    'wlr/types/wlr_scene.h', 'wlr_scene_tree_set_rounded_clip', dependencies: wlroots,
+    args: ['-DWLR_USE_UNSTABLE'])
+  add_project_arguments(['-DFBWL_ROUNDED_CLIP'], language: ['c', 'cpp'])
+endif
 wayland_s = dependency('wayland-server')
 wayland_c = dependency('wayland-client')
 wlprotos  = dependency('wayland-protocols', version: '>=1.41')

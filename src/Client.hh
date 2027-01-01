@@ -64,6 +64,9 @@ public:
     virtual void contentOffset(int &dx, int &dy) const { dx = dy = 0; }
     // show only the window part (not a client drawn shadow) inside our frame
     virtual void clipToGeometry(bool on) {}
+    // the tree with its own surfaces (the toplevel and its subsurfaces, not
+    // its popups): what round window corners cut
+    virtual wlr_scene_tree *surfacesTree() const { return tree; }
     virtual void scaleChanged() {} // Server::xScale changed
     virtual void updateShownSize() {} // X11: the size its buffer is shown at
 

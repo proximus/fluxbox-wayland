@@ -1659,6 +1659,14 @@ void Server::setStyle(const std::string &path) {
     reloadStyle();
 }
 
+bool Server::roundsContent() const {
+#ifdef FBWL_ROUNDED_CLIP
+    return renderer && renderer->features.rounded_clip;
+#else
+    return false;
+#endif
+}
+
 void Server::scheduleRedraw() {
     for (Window *w : windows)
         w->updateFrame();
