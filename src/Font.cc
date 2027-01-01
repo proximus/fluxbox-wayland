@@ -22,12 +22,28 @@ Justify parseJustify(const std::string &s, Justify def) {
 
 namespace {
 
+// Text is measured without a scale and drawn at the monitor's: both with
+// the metrics not hinted (glyph widths not rounded to device pixels), so
+// text is as wide drawn at any scale as measured. Hinted, at 1.25 a
+// label measured 104 pixels was drawn 106.4 wide, and a menu item exactly
+// as wide as its widest label ended in "..." (as GTK 4 does at fractional
+// scales; the glyphs' own hinting is kept)
+const cairo_font_options_t *textOptions() {
+    static cairo_font_options_t *o = nullptr;
+    if (!o) {
+        o = cairo_font_options_create();
+        cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF);
+    }
+    return o;
+}
+
 PangoContext *measureContext() {
     static PangoContext *ctx = nullptr;
     if (!ctx) {
         PangoFontMap *fm = pango_cairo_font_map_get_default();
         ctx = pango_font_map_create_context(fm);
         pango_cairo_context_set_resolution(ctx, 96.0);
+        pango_cairo_context_set_font_options(ctx, textOptions());
     }
     return ctx;
 }
@@ -120,6 +136,7 @@ PangoFontDescription *parseSpec(const std::string &spec_in) {
 PangoLayout *makeLayout(cairo_t *cr, PangoFontDescription *desc, const std::string &text) {
     PangoLayout *l = pango_cairo_create_layout(cr);
     pango_cairo_context_set_resolution(pango_layout_get_context(l), 96.0);
+    pango_cairo_context_set_font_options(pango_layout_get_context(l), textOptions());
     pango_layout_context_changed(l);
     pango_layout_set_font_description(l, desc);
     pango_layout_set_single_paragraph_mode(l, TRUE);

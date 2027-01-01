@@ -172,6 +172,34 @@ static void testCorners() {
     CHECK(!inCutCorner(0.5, 0.5, 200, 100, all, cornerRadius(200, 100, 0)));
 }
 
+// Text is as wide drawn at any scale as measured: in a box exactly as wide
+// as textWidth it is drawn whole, the same pixels as in a much wider box
+// (with hinted metrics, at 1.25 it came out wider and ended in "...")
+static void testTextFits() {
+    auto draw = [](const Font &f, const std::string &s, double scale, int box_w) {
+        int W = 400, H = 40;
+        int pw = static_cast<int>(std::ceil(W * scale)), ph = static_cast<int>(std::ceil(H * scale));
+        cairo_surface_t *su = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+        cairo_t *cr = cairo_create(su);
+        cairo_scale(cr, scale, scale);
+        f.drawInBox(cr, s, 0, 0, box_w, H, Justify::Left, Color::rgb(255, 255, 255), 0);
+        cairo_destroy(cr);
+        cairo_surface_flush(su);
+        const unsigned char *d = cairo_image_surface_get_data(su);
+        std::string px(reinterpret_cast<const char *>(d), static_cast<size_t>(cairo_image_surface_get_stride(su)) * ph);
+        cairo_surface_destroy(su);
+        return px;
+    };
+    for (const char *spec : {"sans 9", "sans 10", "sans bold 9", "serif 11", "monospace 9"}) {
+        Font f(spec);
+        for (const char *s : {"Window Radius: 10", "Toolbar Radius: 50", "Bottom Right", "fluxbox-wayland"})
+            for (double scale : {1.0, 1.25, 1.5, 1.75}) {
+                int w = f.textWidth(s);
+                CHECK(draw(f, s, scale, w) == draw(f, s, scale, w + 100));
+            }
+    }
+}
+
 static void testColor() {
     auto c = Color::parse("rgb:6/9/c");
     CHECK(c && c->r == 0x66 && c->g == 0x99 && c->b == 0xcc);
@@ -1921,6 +1949,7 @@ static void testHeldBuffers() {
 
 int main() {
     testCorners();
+    testTextFits();
     testStringUtil();
     testInitWayland();
     testResizeDirection();
