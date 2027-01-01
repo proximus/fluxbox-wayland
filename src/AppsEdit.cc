@@ -61,7 +61,8 @@ std::string appsPropertyLine(const std::string &name, const std::string &arg, co
         {"maximized", "Maximized"},   {"fullscreen", "Fullscreen"}, {"alpha", "Alpha"},
         {"layer", "Layer"},           {"close", "Close"},       {"tab", "Tab"},
         {"focusnewwindow", "FocusNewWindow"}, {"ignoresizehints", "IgnoreSizeHints"},
-        {"focusprotection", "FocusProtection"},
+        {"focusprotection", "FocusProtection"}, {"contenttype", "ContentType"},
+        {"roundcorners", "RoundCorners"},
     };
     auto it = names.find(toLower(name));
     std::string n = it != names.end() ? it->second : name;

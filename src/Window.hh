@@ -113,6 +113,13 @@ public:
     // apps [ContentType]: what it shows (none, photo, video, game), whatever
     // its program says (X11 programs say nothing); empty: what it says
     std::string contentTypeRule;
+    // apps [RoundCorners]: its corners and radius where the rule says them
+    // (else the style's window.roundCorners, .radius)
+    bool roundCornersRuleSet = false;
+    unsigned roundCornersRule = 0;
+    int roundRadiusRule = -1;
+    unsigned roundCorners() const; // the ones that count
+    int roundRadius() const;
     int keyboardLayout = -1;         // layoutPerWindow: its layout, -1: not focused yet
     bool urgent = false;             // wants attention: flashes until it has the focus
     unsigned focusProtection = 0;    // FocusProtect bits (apps file, SetFocusProtection)

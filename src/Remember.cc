@@ -1,6 +1,7 @@
 // Remember.cc - applies the fluxbox "apps" file to new windows.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Remember.hh"
+#include "Corners.hh"
 
 #include "AppsEdit.hh"
 
@@ -193,6 +194,19 @@ void Remember::apply(Client *c, Window *w) {
         w->ignoreSizeHints = yes(p->value);
     if (const AppProperty *p = a.find("tab"))
         w->tabbable = toBool(p->value, true);
+    if (const AppProperty *p = a.find("roundcorners")) {
+        // [RoundCorners] {none}, {8}, {TopLeft TopRight 12}: the rest the style's
+        RoundCornersRule rule;
+        if (parseRoundCornersRule(p->value, rule)) {
+            w->roundCornersRuleSet = rule.cornersSet;
+            w->roundCornersRule = rule.corners;
+            w->roundRadiusRule = rule.radius;
+            w->updateFrame(); // the frame with its corners
+        } else {
+            wlr_log(WLR_ERROR, "apps: [RoundCorners] {%s}: none, a radius, TopLeft TopRight BottomLeft BottomRight",
+                    p->value.c_str());
+        }
+    }
     if (const AppProperty *p = a.find("contenttype")) {
         std::string v = toLower(trim(p->value));
         if (v == "none" || v == "photo" || v == "video" || v == "game")
@@ -210,7 +224,8 @@ const std::vector<std::pair<std::string, std::string>> &Remember::menuAttributes
         {"dimensions", "Dimensions"}, {"position", "Position"},      {"sticky", "Sticky"},
         {"deco", "Decorations"},      {"shaded", "Shaded"},          {"minimized", "Minimized"},
         {"maximized", "Maximized"},   {"fullscreen", "Fullscreen"},  {"alpha", "Transparency"},
-        {"layer", "Layer"},           {"close", "Save on close"},
+        {"layer", "Layer"},           {"roundcorners", "Round Corners"},
+        {"close", "Save on close"},
     };
     return a;
 }
@@ -288,6 +303,8 @@ std::string Remember::valueOf(Client *c, Window *w, const std::string &attr, std
         return std::to_string(w->focusAlpha) + " " + std::to_string(w->unfocusAlpha);
     if (attr == "layer")
         return std::to_string(layerToFluxboxNumber(w->layer));
+    if (attr == "roundcorners")
+        return roundCornersRuleText(w->roundCorners(), w->roundRadius());
     (void)c;
     return {};
 }

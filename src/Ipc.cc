@@ -1,6 +1,7 @@
 // Ipc.cc - fluxbox-remote over a unix socket.
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include "Ipc.hh"
+#include "Corners.hh"
 #include "LevelOsd.hh"
 
 #include "Clipboard.hh"
@@ -147,7 +148,8 @@ std::string Ipc::handle(const std::string &line) {
             int configuring = 0;
             for (Client *t : w->clients)
                 configuring += t == c ? t->configureNotDrawn() : t->configurePending();
-            o << "\tconfiguring=" << configuring << "\tcontent=" << s.contentType(c) << "\n";
+            o << "\tconfiguring=" << configuring << "\tcontent=" << s.contentType(c)
+              << "\tcorners=" << roundCornersRuleText(w->roundCorners(), w->roundRadius()) << "\n";
         }
         return o.str();
     }

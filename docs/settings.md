@@ -241,6 +241,7 @@ fluxbox' properties `(contenttype=game)`: what the window says it shows
 | `[IgnoreSizeHints]` | `{yes}`: any size (the program's size steps, minimum and maximum not) |
 | `[Tab]` | `{no}`: never in a tab group with another window (Ctrl+drag, `Attach`, `[group]`) |
 | `[Close]` | `{yes}`: when it closes, its remembered values are saved again (Save on close) |
+| `[RoundCorners]` | `{none}` (square), a radius `{8}`, corners `{TopLeft TopRight}`, or both `{TopLeft TopRight 12}`: this program's round window corners instead of the style's (what it leaves out stays the style's); for programs that draw up to their corners (a dialog's buttons), which a radius would cut into. The window menu's Remember → Round Corners writes the ones it has now |
 | `[ContentType]` | `{game}`, `{video}`, `{photo}`, `{none}`: what the window shows, whatever its program says (X11 programs say nothing): `adaptiveSync auto` gives a fullscreen game its own rate. Steam's games: `[app] (class=steam_app_.*)` `[ContentType] {game}` |
 
 `[group] (pattern) … [end]` blocks: the windows of a group become tabs

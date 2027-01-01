@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -27,6 +28,32 @@ std::string cornersName(unsigned corners) {
         if (corners & bit)
             out += (out.empty() ? "" : " ") + std::string(name);
     return out;
+}
+
+bool parseRoundCornersRule(const std::string &value, RoundCornersRule &rule) {
+    RoundCornersRule r;
+    for (const std::string &w : splitWs(value)) {
+        std::string l = toLower(w);
+        if (l == "none") {
+            r.cornersSet = true;
+            r.corners = 0;
+        } else if (!l.empty() && l.find_first_not_of("0123456789") == std::string::npos) {
+            r.radius = std::min(atoi(l.c_str()), 100);
+        } else if (unsigned c = parseCorners(l); c && toLower(cornersName(c)) == l) {
+            // exactly one corner's name, any case
+            r.cornersSet = true;
+            r.corners |= c;
+        } else {
+            return false;
+        }
+    }
+    rule = r;
+    return true;
+}
+
+std::string roundCornersRuleText(unsigned corners, int radius) {
+    std::string c = corners ? cornersName(corners) : "none";
+    return corners ? c + " " + std::to_string(radius) : c;
 }
 
 unsigned cornersOffEdges(const std::string &placement) {

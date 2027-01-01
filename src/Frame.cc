@@ -276,7 +276,7 @@ void Frame::render() {
 unsigned Frame::titleCorners() const {
     if (titleHeight == 0)
         return 0; // no titlebar (fullscreen, a decoration less window): square
-    unsigned round = m_win.server.theme.window.corners;
+    unsigned round = m_win.roundCorners();
     unsigned c = round & (CornerTopLeft | CornerTopRight);
     if (m_win.shaded && titleHeight > 0 && (m_win.deco & DECO_HANDLE))
         c |= round & (CornerBottomLeft | CornerBottomRight);
@@ -284,11 +284,11 @@ unsigned Frame::titleCorners() const {
 }
 
 unsigned Frame::handleCorners() const {
-    return handleHeight > 0 ? m_win.server.theme.window.corners & (CornerBottomLeft | CornerBottomRight) : 0;
+    return handleHeight > 0 ? m_win.roundCorners() & (CornerBottomLeft | CornerBottomRight) : 0;
 }
 
 double Frame::frameRadius() const {
-    return cornerRadius(m_win.frameWidth(), m_win.frameHeight(), m_win.server.theme.window.cornerRadius);
+    return cornerRadius(m_win.frameWidth(), m_win.frameHeight(), m_win.roundRadius());
 }
 
 bool Frame::roundsClient() const { return m_win.server.roundsContent(); }

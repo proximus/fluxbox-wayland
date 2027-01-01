@@ -16,6 +16,19 @@ unsigned parseCorners(const std::string &s);
 // the other way: "TopLeft TopRight", "" for none
 std::string cornersName(unsigned corners);
 
+// The apps file's [RoundCorners] {...}: corner names, a radius, or both, in
+// any order ("TopLeft TopRight 12", "8"), or "none" (square). What it does
+// not say stays the style's: cornersSet / radius >= 0 say what it says.
+// False: a word it does not know (nothing set).
+struct RoundCornersRule {
+    bool cornersSet = false;
+    unsigned corners = 0;
+    int radius = -1;
+};
+bool parseRoundCornersRule(const std::string &value, RoundCornersRule &rule);
+// the other way, for Remember: "TopLeft TopRight 12", "none"
+std::string roundCornersRuleText(unsigned corners, int radius);
+
 // The default radius in logical pixels. fluxbox cuts its corners with an
 // 8x8 pixel mask; a quarter circle of 8 cuts as many pixels, and is smooth
 // at any scale. The style can say another (window.roundCorners.radius,

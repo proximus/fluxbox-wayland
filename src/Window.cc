@@ -794,6 +794,12 @@ void Window::setSticky(bool on) {
     server.notifyWindowChanged(this);
 }
 
+unsigned Window::roundCorners() const {
+    return roundCornersRuleSet ? roundCornersRule : server.theme.window.corners;
+}
+
+int Window::roundRadius() const { return roundRadiusRule >= 0 ? roundRadiusRule : server.theme.window.cornerRadius; }
+
 void Window::setDeco(unsigned mask) {
     deco = mask;
     applyGeometry();

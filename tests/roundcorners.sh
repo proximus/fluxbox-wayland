@@ -58,9 +58,13 @@ rm -rf $CFG; mkdir -p $CFG
 printf '[begin] (Test)\n  [exec] (One) {true}\n  [exec] (Two) {true}\n  [config] (Configuration)\n[end]\n' > $CFG/menu
 : > $CFG/keys
 printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\n' > $CFG/overlay
+# the apps file's [RoundCorners]: square for one program, other corners
+# and radius for another
+printf '[app] (title=square)\n  [RoundCorners] {none}\n[end]\n[app] (title=topleft)\n  [RoundCorners] {TopLeft 12}\n[end]\n' > $CFG/apps
 cat > $CFG/init <<EOT
 session.menuFile: $CFG/menu
 session.keyFile: $CFG/keys
+session.appsFile: $CFG/apps
 session.styleOverlay: $CFG/overlay
 session.screen0.toolbar.widthPercent: 60
 EOT
@@ -234,6 +238,34 @@ check "its four corners round" "$(corners "$(tbgeom)")" "desk desk desk desk"
 printf 'toolbar.roundCorners: TopLeft\ntoolbar.roundCorners.radius: 24\n' > $CFG/overlay
 reconfigure; drawn
 check "one corner of 24: as high as it (24, or its own if higher)" "$(tbgeom | cut -dx -f2)" "$([ "$H0" -gt 24 ] && echo "$H0" || echo 24)"
+: > $CFG/overlay
+reconfigure
+
+# [RoundCorners] {none}: square; {TopLeft 12}: only that one, radius 12;
+# the other windows as the style says (what is under a corner compared
+# with a shot taken before the windows came: A may be behind them)
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 8\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot -under
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=square ./$B/tests/csd-client 60 0 & CS=$!
+wait_for square focused_title >/dev/null; $H remote "MoveTo 500 100" >/dev/null
+WAYLAND_DISPLAY=$WAYLAND_DISPLAY CSD_TITLE=topleft ./$B/tests/csd-client 60 0 & CT=$!
+wait_for topleft focused_title >/dev/null; $H remote "MoveTo 500 400" >/dev/null
+drawn; sleep 0.3; shot
+# a window's corners: "under" where what was under it shows
+undercorners() {
+    echo "$1" | awk -F'[,x]' '{print $1, $2, $1 + $3 - 1, $2 + $4 - 1}' | {
+        read x0 y0 x1 y1
+        out=
+        for p in "$x0 $y0" "$x1 $y0" "$x0 $y1" "$x1 $y1"; do
+            [ "$(px $p)" = "$(SHOT=-under px $p)" ] && out="$out under" || out="$out frame"
+        done
+        echo $out
+    }
+}
+check "apps [RoundCorners] {none}: square" "$(wfield square corners) $(undercorners "$(wfield square geom)")" "none frame frame frame frame"
+check "{TopLeft 12}: only its top left corner round" "$(wfield topleft corners) $(undercorners "$(wfield topleft geom)")" "TopLeft 12 under frame frame frame"
+check "a window without a rule: the style's" "$(wfield A corners)" "TopLeft TopRight BottomLeft BottomRight 8"
+kill $CS $CT 2>/dev/null; wait $CS $CT 2>/dev/null
 : > $CFG/overlay
 reconfigure
 

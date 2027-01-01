@@ -168,6 +168,22 @@ static void testCorners() {
         cornerInsets(300, 200, CornerBottomLeft | CornerBottomRight, 24, 2, 2, 296, 16, l, rt);
         CHECK(l == 0 && rt == 0);
     }
+    // the apps file's [RoundCorners]: corners, a radius, none; the rest the
+    // style's; a word it does not know: nothing
+    {
+        RoundCornersRule r;
+        CHECK(parseRoundCornersRule("none", r) && r.cornersSet && r.corners == 0 && r.radius < 0);
+        CHECK(parseRoundCornersRule("8", r) && !r.cornersSet && r.radius == 8);
+        CHECK(parseRoundCornersRule("TopLeft topright 12", r) && r.cornersSet &&
+              r.corners == (CornerTopLeft | CornerTopRight) && r.radius == 12);
+        CHECK(parseRoundCornersRule("12 BottomLeft", r) && r.corners == CornerBottomLeft && r.radius == 12);
+        RoundCornersRule keep = r;
+        CHECK(!parseRoundCornersRule("TopLeft round", r) && r.corners == keep.corners && r.radius == keep.radius);
+        CHECK(!parseRoundCornersRule("TopLeftTopRight", r)); // one name each
+        CHECK(roundCornersRuleText(CornerTopLeft | CornerBottomRight, 8) == "TopLeft BottomRight 8" &&
+              roundCornersRuleText(0, 8) == "none");
+        CHECK(appsPropertyLine("roundcorners", "", "none") == "  [RoundCorners]\t{none}");
+    }
     // fluxbox' toolbar.shaped table (and the slit's)
     CHECK(cornersOffEdges("BottomCenter") == (CornerTopLeft | CornerTopRight));
     CHECK(cornersOffEdges("TopLeft") == CornerBottomRight && cornersOffEdges("TopRight") == CornerBottomLeft);
