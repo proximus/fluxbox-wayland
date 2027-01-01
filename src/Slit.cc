@@ -189,11 +189,24 @@ void Slit::render() {
     if (W <= 0 || H <= 0)
         return;
     double scale = m_server.renderScale;
-    // slit.shaped: the corners away from the screen's edges (dock apps on
-    // them are not cut: they are the programs' own pictures)
+    // slit.shaped: the corners away from the screen's edges; the dock apps
+    // (gkrellm fills the slit to its edge) cut with them where the server
+    // rounds program pictures, the slit's inside a border's width less round
     unsigned corners = t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0;
     double radius = cornerRadius(W, H, t.shapeRadius);
     m_frame->setCorners(corners, radius);
+#ifdef FBWL_ROUNDED_CLIP
+    if (corners && m_server.roundsContent()) {
+        const unsigned bits[4] = {CornerTopLeft, CornerTopRight, CornerBottomRight, CornerBottomLeft};
+        float inner[4];
+        for (int i = 0; i < 4; ++i)
+            inner[i] = corners & bits[i] ? static_cast<float>(std::max(0.0, radius - bw)) : 0.0f;
+        wlr_box box = {bw, bw, W - 2 * bw, H - 2 * bw}; // the items' tree is at the slit's origin
+        wlr_scene_tree_set_rounded_clip(m_itemsTree, &box, inner);
+    } else {
+        wlr_scene_tree_set_rounded_clip(m_itemsTree, nullptr, nullptr);
+    }
+#endif
     m_frame->draw(W, H, scale, [&](cairo_t *cr) {
         if (bw > 0) {
             cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());

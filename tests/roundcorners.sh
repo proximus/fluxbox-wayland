@@ -237,17 +237,17 @@ check "one corner of 24: as high as it (24, or its own if higher)" "$(tbgeom | c
 : > $CFG/overlay
 reconfigure
 
-# slit.shaped: at RightCenter its two left corners (a dock app inside its
-# bevel, so the slit's own picture is at the corners)
+# slit.shaped: at RightCenter its two left corners; the dock app (no
+# bevel: it fills the slit to its edge, as gkrellm) cut with them
 X=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $FBWL_RUN/fbwl-headless.log | head -1)
 if DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev/null 2>&1'; then
-    printf 'slit.shaped: true\nslit.bevelWidth: 6\nslit: flat solid\nslit.color: #ff0000\n' > $CFG/overlay
+    printf 'slit.shaped: true\nslit.bevelWidth: 0\nslit.borderWidth: 0\nslit: flat solid\nslit.color: #ff0000\n' > $CFG/overlay
     $H remote "SetResourceValue session.screen0.slit.placement RightCenter" >/dev/null
     reconfigure
     DISPLAY=$X ./$B/tests/x11-icon 60 fbwl-rcdock dock 64x64 > $CFG/dock.out 2>&1 & DK=$!
     slitgeom() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n 's/^geom=//p'; }
     wait_until test -n "$(slitgeom)"; sleep 0.5; shot
-    check "slit.shaped at RightCenter: its left corners, not the ones at the screen's edge" "$(corners "$(slitgeom)")" "desk frame desk frame"
+    check "slit.shaped at RightCenter: its left corners, the dock app cut with them, not the ones at the screen's edge" "$(corners "$(slitgeom)")" "desk frame desk frame"
     kill $DK 2>/dev/null; wait $DK 2>/dev/null
 else
     echo "skip slit.shaped: XWayland not usable here"

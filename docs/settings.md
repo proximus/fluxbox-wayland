@@ -268,7 +268,7 @@ Keys fluxbox-wayland reads beyond fluxbox 1.3, or that changed:
 | `toolbar.shaped` | `true`, `false` | fluxbox' own: round toolbar corners where it stands off the screen's edges (BottomCenter: its top two; LeftTop: its bottom right) |
 | `toolbar.roundCorners` | `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight` (as the toolbar is on the screen) | fluxbox-wayland: which toolbar corners are round (set, it wins over `toolbar.shaped`); Configuration → Round Corners → Toolbar |
 | `toolbar.roundCorners.radius` | pixels, 0: square (default 8) | how round the toolbar's corners are (also `toolbar.shaped`'s); the toolbar grows as high as the two corners at one end need (all four at 24: 48) |
-| `slit.shaped` | `true`, `false` | round slit corners where it stands off the screen's edges, like the toolbar's (RightCenter: its left two). A dock app that fills the slit to its edge is not cut (it is the program's own picture): the corners show where the slit's border or bevel is around the dock apps |
+| `slit.shaped` | `true`, `false` | round slit corners where it stands off the screen's edges, like the toolbar's (RightCenter: its left two). The dock apps are cut with them (gkrellm filling the slit to its edge too), smooth, the border following the curve; built with the system's wlroots only the slit's own picture is cut |
 | `slit.shaped.radius` | pixels, 0: square (default 8) | how round they are |
 
 ## Environment
