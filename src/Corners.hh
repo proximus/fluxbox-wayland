@@ -19,7 +19,7 @@ std::string cornersName(unsigned corners);
 // The default radius in logical pixels. fluxbox cuts its corners with an
 // 8x8 pixel mask; a quarter circle of 8 cuts as many pixels, and is smooth
 // at any scale. The style can say another (window.roundCorners.radius,
-// menu.roundCorners.radius, toolbar.shaped.radius).
+// menu.roundCorners.radius, toolbar.roundCorners.radius, slit.shaped.radius).
 inline constexpr int kCornerRadius = 8;
 // The corners a bar at a fluxbox placement (TopLeft ... RightBottom, any
 // case) has away from the screen's edges, as fluxbox' toolbar.shaped

@@ -159,7 +159,7 @@ menuw() {
     $H remote _menus | head -1 | cut -d' ' -f2 | cut -dx -f1
     $H remote HideMenus >/dev/null
 }
-big() { printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\nwindow.roundCorners.radius: %s\nmenu.roundCorners.radius: %s\ntoolbar.shaped.radius: %s\n' $1 $1 $1 > $CFG/overlay; }
+big() { printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nmenu.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.shaped: true\nwindow.roundCorners.radius: %s\nmenu.roundCorners.radius: %s\ntoolbar.roundCorners.radius: %s\n' $1 $1 $1 > $CFG/overlay; }
 big 8; reconfigure; drawn
 B8=$(firstbutton); T8=$(firsttool); M8=$(menuw)
 big 30; reconfigure; drawn; sleep 0.3
@@ -216,6 +216,24 @@ rcwidth() {
 printf 'window.roundCorners.radius: 8\n' > $CFG/overlay; reconfigure; W8=$(rcwidth)
 printf 'window.roundCorners.radius: 50\n' > $CFG/overlay; reconfigure; W50=$(rcwidth)
 check "the Round Corners menu as wide at radius 8 as at 50" "$W8" "$W50"
+: > $CFG/overlay
+reconfigure
+
+# toolbar.roundCorners: all four round; with radius 24 the toolbar as high
+# as two of them need (48), with 8 its own height
+tbgeom() { $H remote _toolbar | tr '\t' '\n' | sed -n 's/^geom=//p'; }
+H0=$(tbgeom | cut -dx -f2)
+printf 'toolbar.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.roundCorners.radius: 8\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+check "toolbar.roundCorners, radius 8: its four corners round" "$(corners "$(tbgeom)")" "desk desk desk desk"
+check "and its height as it was" "$(tbgeom | cut -dx -f2)" "$H0"
+printf 'toolbar.roundCorners: TopLeft TopRight BottomLeft BottomRight\ntoolbar.roundCorners.radius: 24\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+check "radius 24: as high as two corners need" "$(tbgeom | cut -dx -f2)" 48
+check "its four corners round" "$(corners "$(tbgeom)")" "desk desk desk desk"
+printf 'toolbar.roundCorners: TopLeft\ntoolbar.roundCorners.radius: 24\n' > $CFG/overlay
+reconfigure; drawn
+check "one corner of 24: as high as it (24, or its own if higher)" "$(tbgeom | cut -dx -f2)" "$([ "$H0" -gt 24 ] && echo "$H0" || echo 24)"
 : > $CFG/overlay
 reconfigure
 

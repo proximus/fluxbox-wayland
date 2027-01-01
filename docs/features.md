@@ -10,9 +10,10 @@ and look:
 * Decorations like FbWinFrame: titlebar buttons from `titlebar.left/right`,
   tabs in the titlebar, handle and grips, all fluxbox texture types (the
   gradient/bevel code is taken from fluxbox' TextureRender); round corners
-  (`window.roundCorners`, `menu.roundCorners`, `toolbar.shaped`, and
-  `slit.shaped`), with a radius of their own (`...radius`); a program's
-  window is cut with its frame, smooth, like the rest.
+  (`window.roundCorners`, `menu.roundCorners`, `toolbar.shaped` or
+  `toolbar.roundCorners`, and `slit.shaped`), with a radius of their own
+  (`...radius`); a program's window is cut with its frame, smooth, like
+  the rest; the toolbar grows as high as its corners need.
 * Toolbar (workspace name/arrows, iconbar, window arrows, clock with
   `strftimeFormat`, `button.<name>` buttons with commands, spacers; at any
   of fluxbox' twelve placements, vertical at the left and right edge; `iconbar.mode` with `{static}` and `{groups}`,

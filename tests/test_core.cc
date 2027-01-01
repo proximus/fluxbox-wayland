@@ -143,6 +143,13 @@ static void testCorners() {
                                                          "window.justify: left\nmenu.roundCorners.radius:\t4\n"));
         CHECK(setFileResource(dir + "/new", "toolbar.shaped", "true", "! header"));
         CHECK_EQ(readFile(dir + "/new"), std::string("! header\ntoolbar.shaped:\ttrue\n"));
+        // taken out: its lines (a second one too), the rest kept
+        FILE *g = fopen((dir + "/two").c_str(), "w");
+        fputs("! mine\ntoolbar.roundCorners: TopLeft\nmenu.font: sans-10\ntoolbar.roundCorners: TopRight\n", g);
+        fclose(g);
+        CHECK(removeFileResource(dir + "/two", "toolbar.roundCorners"));
+        CHECK_EQ(readFile(dir + "/two"), std::string("! mine\nmenu.font: sans-10\n"));
+        CHECK(removeFileResource(dir + "/none", "toolbar.roundCorners") && !fileExists(dir + "/none"));
     }
     // the room round corners leave: none from the radius on, more the
     // closer a part is to the round edge

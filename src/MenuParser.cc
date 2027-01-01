@@ -844,8 +844,34 @@ std::unique_ptr<Menu> roundCornersMenu(Server &s) {
         corners("Menus", "menu.roundCorners", [&s] { return s.theme.menu.corners; });
         radius("Menu Radius", "menu.roundCorners.radius", [&s] { return s.theme.menu.cornerRadius; });
         menu.addSeparator();
-        shaped("Toolbar Corners", "toolbar.shaped", [&s] { return s.theme.toolbar.shaped; });
-        radius("Toolbar Radius", "toolbar.shaped.radius", [&s] { return s.theme.toolbar.shapeRadius; });
+        // the toolbar: its corners (toolbar.roundCorners; as they are now,
+        // also shaped's), or fluxbox' shaped
+        {
+            auto sub = std::make_unique<Menu>(s, "Toolbar");
+            auto now = [&s] { return s.toolbar ? s.toolbar->roundCorners() : 0u; };
+            for (auto [label, bit] : {std::pair{"Top Left", CornerTopLeft}, std::pair{"Top Right", CornerTopRight},
+                                      std::pair{"Bottom Left", CornerBottomLeft},
+                                      std::pair{"Bottom Right", CornerBottomRight}}) {
+                auto &it = sub->addAction(label, [write, now, bit = bit](Server &s, CmdContext &) {
+                    write(s, "toolbar.roundCorners", cornersName(now() ^ bit));
+                });
+                it.selected = [now, bit = bit] { return (now() & bit) != 0; };
+                it.closeOnActivate = false;
+            }
+            sub->addSeparator();
+            // fluxbox' own: the corners away from the screen's edges (the
+            // corners of toolbar.roundCorners go)
+            auto &sh = sub->addAction("Shaped (away from the edges)", [write](Server &s, CmdContext &) {
+                bool on = !s.theme.toolbar.shaped || s.theme.toolbar.cornersSet;
+                std::string path = s.config.styleOverlay();
+                removeFileResource(path, "toolbar.roundCorners");
+                write(s, "toolbar.shaped", on ? "true" : "false");
+            });
+            sh.selected = [&s] { return s.theme.toolbar.shaped && !s.theme.toolbar.cornersSet; };
+            sh.closeOnActivate = false;
+            menu.addSubmenu("Toolbar", std::move(sub));
+        }
+        radius("Toolbar Radius", "toolbar.roundCorners.radius", [&s] { return s.theme.toolbar.cornerRadius; });
         shaped("Slit Corners", "slit.shaped", [&s] { return s.theme.slit.shaped; });
         radius("Slit Radius", "slit.shaped.radius", [&s] { return s.theme.slit.shapeRadius; });
     };

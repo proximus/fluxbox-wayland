@@ -109,7 +109,13 @@ Configuration/
       Bottom Right
     Menu Radius: 8
     --
-    Toolbar Corners
+    Toolbar/
+      Top Left
+      Top Right
+      Bottom Left
+      Bottom Right
+      --
+      Shaped (away from the edges)
     Toolbar Radius: 8
     Slit Corners
     Slit Radius: 8

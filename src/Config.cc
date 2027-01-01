@@ -135,18 +135,24 @@ bool Config::setWayland(const std::string &name, const std::string &value) {
                            "! ~/.fluxbox/init-wayland: settings for the Wayland session only");
 }
 
-bool setFileResource(const std::string &path, const std::string &name, const std::string &value,
-                     const std::string &header) {
+// a resource's line set to value (nullptr: its lines taken out), the rest
+// of the file kept; written to a temporary file and renamed
+static bool rewriteResource(const std::string &path, const std::string &name, const std::string *value,
+                            const std::string &header) {
     bool ok = false;
     std::string text = readFile(path, &ok);
+    if (!ok && !value)
+        return true; // no file: nothing to take out
     std::vector<std::string> lines;
     if (ok)
         lines = split(text, '\n', false);
     if (!lines.empty() && lines.back().empty())
         lines.pop_back();
-    std::string line = name + ":\t" + value;
+    std::string line = value ? name + ":\t" + *value : std::string();
     bool found = false;
-    for (auto &l : lines) {
+    std::vector<size_t> drop;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string &l = lines[i];
         size_t b = l.find_first_not_of(" \t");
         if (b == std::string::npos || l[b] == '!' || l[b] == '#')
             continue;
@@ -157,14 +163,20 @@ bool setFileResource(const std::string &path, const std::string &name, const std
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
             key.pop_back();
         if (key == name) {
-            if (!found)
+            if (!value)
+                drop.push_back(i);
+            else if (!found)
                 l = line;
             else
                 l = "! " + l + "   (replaced by the line above)";
             found = true;
         }
     }
-    if (!found) {
+    for (auto it = drop.rbegin(); it != drop.rend(); ++it)
+        lines.erase(lines.begin() + static_cast<long>(*it));
+    if (!value && drop.empty())
+        return true; // not there: nothing to write
+    if (value && !found) {
         if (lines.empty() && !header.empty())
             lines.push_back(header);
         lines.push_back(line);
@@ -183,6 +195,15 @@ bool setFileResource(const std::string &path, const std::string &name, const std
         return false;
     }
     return true;
+}
+
+bool setFileResource(const std::string &path, const std::string &name, const std::string &value,
+                     const std::string &header) {
+    return rewriteResource(path, name, &value, header);
+}
+
+bool removeFileResource(const std::string &path, const std::string &name) {
+    return rewriteResource(path, name, nullptr, {});
 }
 
 std::string Config::pathOf(const std::string &name, const std::string &def) const {

@@ -338,7 +338,10 @@ void Theme::apply() {
     t.bevelWidth = L.integer({"toolbar.bevelWidth", "bevelWidth"}, 1, 0, 20);
     t.height = L.integer({"toolbar.height"}, 0, 0, 200);
     t.shaped = toBool(L.get({"toolbar.shaped"}).value_or("false"));
-    t.shapeRadius = L.integer({"toolbar.shaped.radius"}, kCornerRadius, 0, 100);
+    auto tc = L.get({"toolbar.roundCorners"});
+    t.cornersSet = tc.has_value();
+    t.corners = parseCorners(tc.value_or(""));
+    t.cornerRadius = L.integer({"toolbar.roundCorners.radius"}, kCornerRadius, 0, 100);
     L.texture(t.workspace, {"toolbar.workspace", "toolbar.label"}, "parentrelative", grey, grey);
     L.texture(t.clock, {"toolbar.clock"}, "parentrelative", grey, grey);
     L.texture(t.button, {"toolbar.button"}, "parentrelative", grey, grey);

@@ -16,6 +16,9 @@ namespace fbwl {
 // `header`. Written to a temporary file and renamed: never half written.
 bool setFileResource(const std::string &path, const std::string &name, const std::string &value,
                      const std::string &header);
+// Takes a resource's lines out of such a file, the rest kept (no file, or
+// not in it: nothing written).
+bool removeFileResource(const std::string &path, const std::string &name);
 
 class Config {
 public:

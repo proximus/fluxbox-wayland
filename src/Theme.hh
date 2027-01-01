@@ -73,7 +73,12 @@ struct ToolbarTheme {
     int borderWidth = 0;
     int bevelWidth = 1;
     int height = 0;
-    int shapeRadius = 8; // toolbar.shaped.radius
+    // toolbar.roundCorners (fluxbox-wayland): which corners are round, as the
+    // toolbar is on the screen (set: it wins over shaped); .radius for
+    // these and shaped's
+    bool cornersSet = false;
+    unsigned corners = 0;
+    int cornerRadius = 8;
     bool shaped = false;
 
     Texture workspace, clock, button, buttonPressed;

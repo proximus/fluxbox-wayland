@@ -378,11 +378,26 @@ void Toolbar::arrange() {
         end = "center";
     }
     bool vert = vertical();
-    // toolbar.shaped (the style): round corners where it stands off the
-    // screen's edges, as in fluxbox' table (BottomCenter: its top two)
-    m_shapeCorners = cornersOffEdges(place);
-    if (!m_shapeCorners)
-        m_shapeCorners = cornersOffEdges("BottomCenter"); // a placement it does not know: there
+    // its round corners: toolbar.roundCorners, else toolbar.shaped's where
+    // it stands off the screen's edges, as in fluxbox' table (BottomCenter:
+    // its top two)
+    if (t.cornersSet) {
+        m_corners = t.corners;
+    } else if (t.shaped) {
+        m_corners = cornersOffEdges(place);
+        if (!m_corners)
+            m_corners = cornersOffEdges("BottomCenter"); // a placement it does not know: there
+    } else {
+        m_corners = 0;
+    }
+    // as high (across it) as its round corners need to be as round as set:
+    // the two at one end together
+    if (m_corners && t.cornerRadius > 0) {
+        auto at = [&](unsigned c) { return m_corners & c ? t.cornerRadius : 0; };
+        int need = vert ? std::max(at(CornerTopLeft) + at(CornerTopRight), at(CornerBottomLeft) + at(CornerBottomRight))
+                        : std::max(at(CornerTopLeft) + at(CornerBottomLeft), at(CornerTopRight) + at(CornerBottomRight));
+        m_h = std::max(m_h, need - 2 * bw);
+    }
     int pct = std::clamp(m_server.config.scrInt("toolbar.widthPercent", 100), 1, 100);
     m_w = (vert ? ob.height : ob.width) * pct / 100 - 2 * bw;
     int W = physW(), H = physH();
@@ -421,6 +436,10 @@ void Toolbar::setHidden(bool hidden) {
         case Edge::Right: x = m_x + physW() - keep; break;
         }
     wlr_scene_node_set_position(&tree->node, x, y);
+}
+
+double Toolbar::cornerRadiusNow() const {
+    return cornerRadius(physW(), physH(), m_server.theme.toolbar.cornerRadius);
 }
 
 int Toolbar::physW() const {
@@ -467,13 +486,13 @@ std::string Toolbar::describeTools() const {
     return out;
 }
 
-// toolbar.shaped's corners where it is laid out (as a horizontal one,
+// its round corners where it is laid out (as a horizontal one,
 // turned at the left and right edge): the tools at its ends inside their
 // curve
 void Toolbar::endInsets(int &start, int &end) const {
     start = end = 0;
     const ToolbarTheme &t = m_server.theme.toolbar;
-    if (!t.shaped || !m_shapeCorners)
+    if (!m_corners)
         return;
     // the screen's corners in the laid out one: turned 90 (right edge) its
     // top left is the screen's top right, turned 270 (left) its bottom left
@@ -492,7 +511,7 @@ void Toolbar::endInsets(int &start, int &end) const {
     };
     int bw = t.borderWidth, bev = t.bevelWidth;
     int W = m_w + 2 * bw, H = m_h + 2 * bw;
-    cornerInsets(W, H, laidOut(m_shapeCorners), cornerRadius(W, H, t.shapeRadius), bw + bev, bw + bev, m_w - 2 * bev,
+    cornerInsets(W, H, laidOut(m_corners), cornerRadius(W, H, t.cornerRadius), bw + bev, bw + bev, m_w - 2 * bev,
                  std::max(1, m_h - 2 * bev), start, end);
 }
 
@@ -739,7 +758,7 @@ void Toolbar::draw() {
     // speaker) stay upright, turned back around their middle
     double turn = m_edge == Edge::Right ? M_PI / 2 : m_edge == Edge::Left ? -M_PI / 2 : 0;
 
-    m_image->setCorners(t.shaped ? m_shapeCorners : 0, cornerRadius(physW(), physH(), t.shapeRadius));
+    m_image->setCorners(m_corners, cornerRadiusNow());
     m_image->draw(physW(), physH(), scale, [&](cairo_t *cr) {
         // the border, and inside it a border's width less round corners (it
         // follows the curve), on the screen before the toolbar is turned
@@ -747,8 +766,7 @@ void Toolbar::draw() {
             cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
             cairo_paint(cr);
         }
-        clipRounded(cr, bw, bw, physW() - 2 * bw, physH() - 2 * bw, t.shaped ? m_shapeCorners : 0,
-                    cornerRadius(physW(), physH(), t.shapeRadius) - bw);
+        clipRounded(cr, bw, bw, physW() - 2 * bw, physH() - 2 * bw, m_corners, cornerRadiusNow() - bw);
         if (m_edge == Edge::Right) {
             cairo_translate(cr, H, 0);
             cairo_rotate(cr, M_PI / 2);

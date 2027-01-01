@@ -51,6 +51,8 @@ public:
     int strutRight() const { return m_strutRight; }
     // at the left or right edge (toolbar.placement LeftTop ... RightBottom)
     bool vertical() const { return m_edge == Edge::Left || m_edge == Edge::Right; }
+    // its round corners on the screen (Corner bits)
+    unsigned roundCorners() const { return m_corners; }
     // _toolbar: the tools, each "name@x+w" (x along the toolbar)
     std::string describeTools() const;
 
@@ -158,7 +160,10 @@ private:
     bool m_autoHide = false;
     bool m_hidden = false; // auto hidden
     Edge m_edge = Edge::Bottom;
-    unsigned m_shapeCorners = 0; // toolbar.shaped: the corners away from its edge's ends
+    // its round corners on the screen: toolbar.roundCorners, else with
+    // toolbar.shaped the ones away from the screen's edges, else none
+    unsigned m_corners = 0;
+    double cornerRadiusNow() const;
     // the round corners leave room at its ends: how much later the first
     // tool starts and earlier the last one ends (along it)
     void endInsets(int &start, int &end) const;
