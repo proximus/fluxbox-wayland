@@ -786,16 +786,23 @@ const std::map<std::string, Factory> &factories() {
     f["stick"] = f["stickwindow"] = win([](Server &, Window *w, CmdContext &) { w->setSticky(!w->sticky); });
     f["raise"] = win([](Server &, Window *w, CmdContext &) { w->raise(); });
     f["lower"] = win([](Server &, Window *w, CmdContext &) { w->lower(); });
-    f["raiselayer"] = win([](Server &, Window *w, CmdContext &) {
-        int l = static_cast<int>(w->layer);
-        if (l > 0)
-            w->setLayer(static_cast<Layer>(l - 1));
-    });
-    f["lowerlayer"] = win([](Server &, Window *w, CmdContext &) {
-        int l = static_cast<int>(w->layer);
-        if (l + 1 < static_cast<int>(Layer::Count))
-            w->setLayer(static_cast<Layer>(l + 1));
-    });
+    // RaiseLayer [N] / LowerLayer [N]: N in fluxbox' layer numbers (default
+    // 2, one named layer; fluxbox' layers are 2 apart). Ours are only the
+    // named ones: N goes to the named layer it reaches or passes (1 and 2
+    // one layer, 3 and 4 two), so RaiseLayer 1 is still above the old one
+    auto changeLayer = [](int dir) {
+        return [dir](const std::string &a) -> Fn {
+            int n = argInt(a, 0, 2) * dir;
+            int steps = n >= 0 ? (n + 1) / 2 : -((1 - n) / 2);
+            return onWindow([steps](Server &, Window *w, CmdContext &) {
+                int l = std::clamp(static_cast<int>(w->layer) + steps, 0, static_cast<int>(Layer::Count) - 1);
+                if (l != static_cast<int>(w->layer))
+                    w->setLayer(static_cast<Layer>(l));
+            });
+        };
+    };
+    f["raiselayer"] = changeLayer(-1);
+    f["lowerlayer"] = changeLayer(1);
     f["setlayer"] = [](const std::string &a) -> Fn {
         return onWindow([a](Server &, Window *w, CmdContext &) {
             Layer l;
@@ -812,18 +819,23 @@ const std::map<std::string, Factory> &factories() {
             w->close();
     });
     f["kill"] = f["killwindow"] = win([](Server &, Window *w, CmdContext &) { w->kill(); });
-    f["focus"] = win([](Server &s, Window *w, CmdContext &) {
-        if (w->minimized)
-            w->deiconify(true);
-        else
-            s.focusWindow(w, false);
-    });
-    f["activate"] = win([](Server &s, Window *w, CmdContext &) {
-        if (w->minimized)
-            w->deiconify(true);
-        else
-            s.focusWindow(w, true);
-    });
+    // Focus / Activate [pattern]: with a pattern the first window in the
+    // focus list that matches (GoToWindow 1 pattern, as fluxbox'
+    // parseFocusCmd), else the window the command is for
+    auto focusCmd = [gotoWindow = f["gotowindow"]](bool raise) {
+        return [gotoWindow, raise](const std::string &a) -> Fn {
+            if (!ClientPattern(a).empty())
+                return gotoWindow("1 " + a);
+            return onWindow([raise](Server &s, Window *w, CmdContext &) {
+                if (w->minimized)
+                    w->deiconify(true);
+                else
+                    s.focusWindow(w, raise);
+            });
+        };
+    };
+    f["focus"] = focusCmd(false);
+    f["activate"] = focusCmd(true);
     f["toggledecor"] = win([](Server &, Window *w, CmdContext &) { w->toggleDecor(); });
     f["setdecor"] = [](const std::string &a) -> Fn {
         return onWindow([a](Server &, Window *w, CmdContext &) { w->setDeco(parseDeco(a, w->deco)); });

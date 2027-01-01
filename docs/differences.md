@@ -76,3 +76,11 @@ matched and when the Remember menu shows or changes it.
 or `Restart fluxbox-wayland` to run a newly installed version); that ends
 the session's Wayland applications. Workspaces that are gone after a
 change of `session.screen0.workspaces` send their windows to the last one.
+
+Layers: the six named ones (AboveDock, Dock, Top, Normal, Bottom,
+Desktop), not fluxbox' unnamed layers between them (its odd layer
+numbers). `RaiseLayer N` and `LowerLayer N` count in fluxbox' numbers
+(default 2: one layer) and go to the named layer they reach or pass: 1 and
+2 one layer, 3 and 4 two, so `RaiseLayer 1` is above the old layer as in
+fluxbox. An odd number in the apps file (`[Layer] {7}`) is the named layer
+below it (Normal).
