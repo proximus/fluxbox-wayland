@@ -93,15 +93,6 @@ void Frame::layout() {
     titleHeight = m_win.hasTitlebar() ? th.effectiveTitleHeight() : 0;
     handleHeight = m_win.hasHandle() ? th.handleWidth : 0;
     int bw = borderWidth;
-    // window.roundCorners.growHandle: a handle as tall as its round corners
-    // need to be as round as the top ones (those are as round as the
-    // titlebar is high, at most)
-    if (handleHeight > 0 && th.growHandle && (th.corners & (CornerBottomLeft | CornerBottomRight))) {
-        double want = th.cornerRadius;
-        if (titleHeight > 0)
-            want = std::min(want, static_cast<double>(bw + titleHeight + bw));
-        handleHeight = std::max(handleHeight, static_cast<int>(std::ceil(want)) - 2 * bw);
-    }
 
     left = right = bw;
     top = bw + (titleHeight > 0 ? titleHeight + bw : 0);

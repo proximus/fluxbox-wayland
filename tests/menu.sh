@@ -102,7 +102,6 @@ Configuration/
       Bottom Left
       Bottom Right
     Window Radius: 8
-    Bottom as Round as Top
     Menus/
       Top Left
       Top Right
