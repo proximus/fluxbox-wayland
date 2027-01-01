@@ -191,13 +191,15 @@ void Slit::render() {
     double scale = m_server.renderScale;
     // slit.shaped: the corners away from the screen's edges (dock apps on
     // them are not cut: they are the programs' own pictures)
-    m_frame->setCorners(t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0,
-                        cornerRadius(W, H, t.shapeRadius));
+    unsigned corners = t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0;
+    double radius = cornerRadius(W, H, t.shapeRadius);
+    m_frame->setCorners(corners, radius);
     m_frame->draw(W, H, scale, [&](cairo_t *cr) {
         if (bw > 0) {
             cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
             cairo_paint(cr);
         }
+        clipRounded(cr, bw, bw, W - 2 * bw, H - 2 * bw, corners, radius - bw); // the border along the curve
         t.texture.render(cr, bw, bw, W - 2 * bw, H - 2 * bw, scale);
     });
     float a = m_alpha / 255.0f;

@@ -93,6 +93,15 @@ void Frame::layout() {
     titleHeight = m_win.hasTitlebar() ? th.effectiveTitleHeight() : 0;
     handleHeight = m_win.hasHandle() ? th.handleWidth : 0;
     int bw = borderWidth;
+    // window.roundCorners.growHandle: a handle as tall as its round corners
+    // need to be as round as the top ones (those are as round as the
+    // titlebar is high, at most)
+    if (handleHeight > 0 && th.growHandle && (th.corners & (CornerBottomLeft | CornerBottomRight))) {
+        double want = th.cornerRadius;
+        if (titleHeight > 0)
+            want = std::min(want, static_cast<double>(bw + titleHeight + bw));
+        handleHeight = std::max(handleHeight, static_cast<int>(std::ceil(want)) - 2 * bw);
+    }
 
     left = right = bw;
     top = bw + (titleHeight > 0 ? titleHeight + bw : 0);
@@ -196,22 +205,24 @@ void Frame::render() {
     m_title->setCorners(titleCorners(), titleRadius());
     m_handle->setCorners(th.corners & (CornerBottomLeft | CornerBottomRight), handleRadius());
     // a picture of the frame's width: the border around the part (and the
-    // line between it and the client), the part inside
-    auto withBorder = [&](cairo_t *cr, int partH, auto &&part) {
+    // line between it and the client), the part inside it, its round
+    // corners a border's width less round so the border follows the curve
+    auto withBorder = [&](cairo_t *cr, int partH, unsigned corners, double radius, auto &&part) {
         cairo_set_source_rgb(cr, border.rf(), border.gf(), border.bf());
         cairo_paint(cr);
+        clipRounded(cr, bw, bw, m_win.w, partH, corners, radius - bw);
         cairo_translate(cr, bw, bw);
-        cairo_rectangle(cr, 0, 0, m_win.w, partH);
-        cairo_clip(cr);
         part(cr);
     };
     if (titleHeight > 0)
         m_title->draw(fw, top, scale, [&](cairo_t *cr) {
-            withBorder(cr, titleHeight, [&](cairo_t *c) { drawTitlebar(c, m_win.w, titleHeight, scale); });
+            withBorder(cr, titleHeight, titleCorners(), titleRadius(),
+                       [&](cairo_t *c) { drawTitlebar(c, m_win.w, titleHeight, scale); });
         });
     if (handleHeight > 0)
         m_handle->draw(fw, bottom, scale, [&](cairo_t *cr) {
-            withBorder(cr, handleHeight, [&](cairo_t *c) { drawHandle(c, m_win.w, handleHeight, scale); });
+            withBorder(cr, handleHeight, th.corners & (CornerBottomLeft | CornerBottomRight), handleRadius(),
+                       [&](cairo_t *c) { drawHandle(c, m_win.w, handleHeight, scale); });
         });
     m_lastW = m_win.w;
     m_lastTitleH = titleHeight;

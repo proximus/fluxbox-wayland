@@ -45,6 +45,9 @@ struct WindowTheme {
     Color tabBorderColor = Color::rgb(0, 0, 0);
     unsigned corners = 0; // window.roundCorners (Corner bits)
     int cornerRadius = 8;  // window.roundCorners.radius
+    // window.roundCorners.growHandle (fluxbox-wayland): the handle as tall
+    // as the round bottom corners need to be as round as the top ones
+    bool growHandle = false;
     int effectiveTitleHeight() const;
     int buttonSize() const { return effectiveTitleHeight() - 2 * bevelWidth; }
 };

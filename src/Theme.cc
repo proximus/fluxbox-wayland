@@ -295,6 +295,7 @@ void Theme::apply() {
         w.tabBorderColor = L.color({"window.tab.border.color"}, black);
     w.corners = parseCorners(L.get({"window.roundCorners"}).value_or(""));
     w.cornerRadius = L.integer({"window.roundCorners.radius"}, kCornerRadius, 0, 100);
+    w.growHandle = toBool(L.get({"window.roundCorners.growHandle"}).value_or("false"));
 
     // --- menu ----------------------------------------------------------------
     MenuTheme &m = menu;

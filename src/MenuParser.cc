@@ -841,6 +841,7 @@ std::unique_ptr<Menu> roundCornersMenu(Server &s) {
         };
         corners("Windows", "window.roundCorners", [&s] { return s.theme.window.corners; });
         radius("Window Radius", "window.roundCorners.radius", [&s] { return s.theme.window.cornerRadius; });
+        shaped("Bottom as Round as Top", "window.roundCorners.growHandle", [&s] { return s.theme.window.growHandle; });
         corners("Menus", "menu.roundCorners", [&s] { return s.theme.menu.corners; });
         radius("Menu Radius", "menu.roundCorners.radius", [&s] { return s.theme.menu.cornerRadius; });
         menu.addSeparator();

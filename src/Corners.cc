@@ -114,6 +114,28 @@ void cornerInsets(double W, double H, unsigned corners, double r, double x, doub
     right = static_cast<int>(std::ceil(rt));
 }
 
+void clipRounded(cairo_t *cr, double x, double y, double w, double h, unsigned corners, double r) {
+    r = std::max(0.0, std::min({r, w / 2, h / 2}));
+    auto rad = [&](unsigned c) { return corners & c ? r : 0.0; };
+    double tl = rad(CornerTopLeft), tr = rad(CornerTopRight), br = rad(CornerBottomRight), bl = rad(CornerBottomLeft);
+    cairo_new_path(cr);
+    cairo_move_to(cr, x + tl, y);
+    cairo_line_to(cr, x + w - tr, y);
+    if (tr > 0)
+        cairo_arc(cr, x + w - tr, y + tr, tr, -M_PI / 2, 0);
+    cairo_line_to(cr, x + w, y + h - br);
+    if (br > 0)
+        cairo_arc(cr, x + w - br, y + h - br, br, 0, M_PI / 2);
+    cairo_line_to(cr, x + bl, y + h);
+    if (bl > 0)
+        cairo_arc(cr, x + bl, y + h - bl, bl, M_PI / 2, M_PI);
+    cairo_line_to(cr, x, y + tl);
+    if (tl > 0)
+        cairo_arc(cr, x + tl, y + tl, tl, M_PI, 3 * M_PI / 2);
+    cairo_close_path(cr);
+    cairo_clip(cr);
+}
+
 bool inCutCorner(double x, double y, double w, double h, unsigned corners, double r) {
     if (!corners || r <= 0)
         return false;

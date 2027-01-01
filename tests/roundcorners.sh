@@ -172,6 +172,31 @@ check "the bottom corners in the handle: its top row not cut" "$(atop)" frame
 : > $CFG/overlay
 reconfigure
 
+# the border follows the curve (a red one, 2 wide): halfway along the
+# top left curve, inside the band between the radius and the radius less
+# the border, the border's colour (the titlebar's was there)
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 12\nwindow.borderWidth: 2\nwindow.focus.borderColor: #ff0000\nwindow.unfocus.borderColor: #ff0000\nwindow.borderColor: #ff0000\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+reddish() { echo "$1" | awk -F, '{print ($1 > 200 && $2 < 60 && $3 < 60) ? "border" : "not " $0}'; }
+onCurve() { echo "$(wfield A geom)" | awk -F, '{print $1 + 4, $2 + 4}' | { read x y; reddish "$(px $x $y)"; }; }
+check "the border along the round corner" "$(onCurve)" border
+# window.roundCorners.growHandle: the handle as tall as the bottom corners
+# need to be as round as the top ones
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 16\n' > $CFG/overlay
+reconfigure; drawn
+# the decorations' height (the frame's less the client's: a maximized
+# window keeps its frame and gives the client less)
+deco_h() { echo $(( $(wfield A geom | cut -dx -f2) - $(wfield A client | cut -dx -f2) )); }
+H0=$(deco_h)
+printf 'window.roundCorners: TopLeft TopRight BottomLeft BottomRight\nwindow.roundCorners.radius: 16\nwindow.roundCorners.growHandle: true\n' > $CFG/overlay
+reconfigure; drawn; sleep 0.3; shot
+GA=$(wfield A geom)
+check "growHandle: the decorations taller by the handle" "$([ "$(deco_h)" -gt "$H0" ] && echo yes)" yes
+bottomDeep() { echo "$GA" | awk -F'[,x]' '{print $1 + 2, $2 + $4 - 3}' | { read x y; [ "$(px $x $y)" = "$DESK" ] && echo cut || echo frame; }; }
+check "and the bottom corners as round as the top ones (2,2 in from the corner cut)" "$(bottomDeep)" cut
+: > $CFG/overlay
+reconfigure; drawn
+
 # a number item is measured at its widest: the menu is as wide with the
 # radius at 8 as at 50 (it was narrower, and "Window Radius: 10" cut off)
 rcwidth() {

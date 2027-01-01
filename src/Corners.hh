@@ -36,6 +36,10 @@ double cornerRadius(double w, double h, double want);
 // be lower than r (a window's handle: the frame's radius, the rest of the
 // curve is above it).
 void cutCorners(cairo_t *cr, double w, double h, unsigned corners, double r);
+// Clips to the box x,y,w,h with those corners round (radius r, 0 or less:
+// square): the inside of a picture with a border, inset by it, the radius
+// less by it, so the border follows the curve all the way round.
+void clipRounded(cairo_t *cr, double x, double y, double w, double h, unsigned corners, double r);
 // whether x,y (in that box) is cut out
 bool inCutCorner(double x, double y, double w, double h, unsigned corners, double r);
 

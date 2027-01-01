@@ -741,6 +741,14 @@ void Toolbar::draw() {
 
     m_image->setCorners(t.shaped ? m_shapeCorners : 0, cornerRadius(physW(), physH(), t.shapeRadius));
     m_image->draw(physW(), physH(), scale, [&](cairo_t *cr) {
+        // the border, and inside it a border's width less round corners (it
+        // follows the curve), on the screen before the toolbar is turned
+        if (bw > 0) {
+            cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
+            cairo_paint(cr);
+        }
+        clipRounded(cr, bw, bw, physW() - 2 * bw, physH() - 2 * bw, t.shaped ? m_shapeCorners : 0,
+                    cornerRadius(physW(), physH(), t.shapeRadius) - bw);
         if (m_edge == Edge::Right) {
             cairo_translate(cr, H, 0);
             cairo_rotate(cr, M_PI / 2);
@@ -755,10 +763,6 @@ void Toolbar::draw() {
             cairo_rotate(cr, -turn);
             cairo_translate(cr, -cx, -cy);
         };
-        if (bw > 0) {
-            cairo_set_source_rgb(cr, t.borderColor.rf(), t.borderColor.gf(), t.borderColor.bf());
-            cairo_paint(cr);
-        }
         t.toolbar.render(cr, bw, bw, m_w, m_h, scale);
         cairo_translate(cr, bw, bw);
 

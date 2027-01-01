@@ -260,6 +260,9 @@ void Menu::render() {
         int inner_w = width - 2 * bw;
         int fy = bw;
         double r = cornerRadiusNow();
+        // inside the border, its round corners a border's width less round:
+        // the border follows the curve
+        clipRounded(cr, bw, bw, inner_w, height - 2 * bw, t.corners, r - bw);
         if (showTitle) {
             t.title.render(cr, bw, bw, inner_w, m_titleH, scale);
             int l = 0, rt = 0;
