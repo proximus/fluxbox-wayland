@@ -832,48 +832,41 @@ std::unique_ptr<Menu> roundCornersMenu(Server &s) {
                 write(s, key, std::to_string(v));
             });
         };
-        auto shaped = [&](const char *label, const char *key, std::function<bool()> get) {
-            auto &it = menu.addAction(label, [write, key = std::string(key), get](Server &s, CmdContext &) {
-                write(s, key, get() ? "false" : "true");
-            });
-            it.selected = get;
-            it.closeOnActivate = false;
-        };
         corners("Windows", "window.roundCorners", [&s] { return s.theme.window.corners; });
         radius("Window Radius", "window.roundCorners.radius", [&s] { return s.theme.window.cornerRadius; });
         corners("Menus", "menu.roundCorners", [&s] { return s.theme.menu.corners; });
         radius("Menu Radius", "menu.roundCorners.radius", [&s] { return s.theme.menu.cornerRadius; });
         menu.addSeparator();
-        // the toolbar: its corners (toolbar.roundCorners; as they are now,
-        // also shaped's), or fluxbox' shaped
-        {
-            auto sub = std::make_unique<Menu>(s, "Toolbar");
-            auto now = [&s] { return s.toolbar ? s.toolbar->roundCorners() : 0u; };
+        // the toolbar's and the slit's: their corners (<what>.roundCorners, as
+        // they are now, also shaped's) or shaped (which takes roundCorners out)
+        auto barCorners = [&](const char *title, const std::string &what, std::function<unsigned()> now,
+                              std::function<bool()> shapedNow) {
+            auto sub = std::make_unique<Menu>(s, title);
             for (auto [label, bit] : {std::pair{"Top Left", CornerTopLeft}, std::pair{"Top Right", CornerTopRight},
                                       std::pair{"Bottom Left", CornerBottomLeft},
                                       std::pair{"Bottom Right", CornerBottomRight}}) {
-                auto &it = sub->addAction(label, [write, now, bit = bit](Server &s, CmdContext &) {
-                    write(s, "toolbar.roundCorners", cornersName(now() ^ bit));
+                auto &it = sub->addAction(label, [write, now, what, bit = bit](Server &s, CmdContext &) {
+                    write(s, what + ".roundCorners", cornersName(now() ^ bit));
                 });
                 it.selected = [now, bit = bit] { return (now() & bit) != 0; };
                 it.closeOnActivate = false;
             }
             sub->addSeparator();
-            // fluxbox' own: the corners away from the screen's edges (the
-            // corners of toolbar.roundCorners go)
-            auto &sh = sub->addAction("Shaped (away from the edges)", [write](Server &s, CmdContext &) {
-                bool on = !s.theme.toolbar.shaped || s.theme.toolbar.cornersSet;
-                std::string path = s.config.styleOverlay();
-                removeFileResource(path, "toolbar.roundCorners");
-                write(s, "toolbar.shaped", on ? "true" : "false");
+            auto &sh = sub->addAction("Shaped (away from the edges)", [write, what, shapedNow](Server &s, CmdContext &) {
+                bool on = !shapedNow();
+                removeFileResource(s.config.styleOverlay(), what + ".roundCorners");
+                write(s, what + ".shaped", on ? "true" : "false");
             });
-            sh.selected = [&s] { return s.theme.toolbar.shaped && !s.theme.toolbar.cornersSet; };
+            sh.selected = shapedNow;
             sh.closeOnActivate = false;
-            menu.addSubmenu("Toolbar", std::move(sub));
-        }
+            menu.addSubmenu(title, std::move(sub));
+        };
+        barCorners("Toolbar", "toolbar", [&s] { return s.toolbar ? s.toolbar->roundCorners() : 0u; },
+                   [&s] { return s.theme.toolbar.shaped && !s.theme.toolbar.cornersSet; });
         radius("Toolbar Radius", "toolbar.roundCorners.radius", [&s] { return s.theme.toolbar.cornerRadius; });
-        shaped("Slit Corners", "slit.shaped", [&s] { return s.theme.slit.shaped; });
-        radius("Slit Radius", "slit.shaped.radius", [&s] { return s.theme.slit.shapeRadius; });
+        barCorners("Slit", "slit", [&s] { return s.slit ? s.slit->roundCorners() : 0u; },
+                   [&s] { return s.theme.slit.shaped && !s.theme.slit.cornersSet; });
+        radius("Slit Radius", "slit.roundCorners.radius", [&s] { return s.theme.slit.cornerRadius; });
     };
     return m;
 }

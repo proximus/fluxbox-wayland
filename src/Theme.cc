@@ -383,7 +383,10 @@ void Theme::apply() {
     sl.borderColor = L.color({"slit.borderColor", "borderColor"}, black);
     sl.bevelWidth = L.integer({"slit.bevelWidth", "bevelWidth"}, 0, 0, 20);
     sl.shaped = toBool(L.get({"slit.shaped"}).value_or("false"));
-    sl.shapeRadius = L.integer({"slit.shaped.radius"}, kCornerRadius, 0, 100);
+    auto sc = L.get({"slit.roundCorners"});
+    sl.cornersSet = sc.has_value();
+    sl.corners = parseCorners(sc.value_or(""));
+    sl.cornerRadius = L.integer({"slit.roundCorners.radius"}, kCornerRadius, 0, 100);
 
     // --- background ----------------------------------------------------------
     BackgroundTheme &bg = background;

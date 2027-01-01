@@ -53,6 +53,8 @@ public:
     int strutRight() const { return m_reserve ? m_geom.strutRight : 0; }
 
     std::vector<Client *> clients() const;
+    // its round corners on the screen (Corner bits)
+    unsigned roundCorners() const;
     std::string describe() const; // for the _slit query
     SlitPlacement placement() const { return m_placement; }
 

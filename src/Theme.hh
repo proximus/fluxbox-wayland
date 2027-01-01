@@ -100,9 +100,12 @@ struct SlitTheme {
     int borderWidth = 0;
     int bevelWidth = 0;
     // slit.shaped (fluxbox-wayland): round corners away from the screen's
-    // edges, like the toolbar's; slit.shaped.radius
+    // edges, like the toolbar's; slit.roundCorners: which ones, as the slit
+    // is on the screen (set: it wins over shaped); .radius for both
     bool shaped = false;
-    int shapeRadius = 8;
+    bool cornersSet = false;
+    unsigned corners = 0;
+    int cornerRadius = 8;
 };
 
 struct BackgroundTheme {

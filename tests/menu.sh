@@ -117,7 +117,13 @@ Configuration/
       --
       Shaped (away from the edges)
     Toolbar Radius: 8
-    Slit Corners
+    Slit/
+      Top Left
+      Top Right
+      Bottom Left
+      Bottom Right
+      --
+      Shaped (away from the edges)
     Slit Radius: 8
   Display/
     Resolution/

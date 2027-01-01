@@ -189,11 +189,12 @@ void Slit::render() {
     if (W <= 0 || H <= 0)
         return;
     double scale = m_server.renderScale;
-    // slit.shaped: the corners away from the screen's edges; the dock apps
-    // (gkrellm fills the slit to its edge) cut with them where the server
-    // rounds program pictures, the slit's inside a border's width less round
-    unsigned corners = t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0;
-    double radius = cornerRadius(W, H, t.shapeRadius);
+    // its round corners (slit.roundCorners, else slit.shaped's away from the
+    // screen's edges); the dock apps (gkrellm fills the slit to its edge) cut
+    // with them where the server rounds program pictures, the slit's inside
+    // a border's width less round
+    unsigned corners = roundCorners();
+    double radius = cornerRadius(W, H, t.cornerRadius);
     m_frame->setCorners(corners, radius);
 #ifdef FBWL_ROUNDED_CLIP
     if (corners && m_server.roundsContent()) {
@@ -222,6 +223,13 @@ void Slit::render() {
         wlr_scene_buffer_set_opacity(b, *static_cast<float *>(d));
     }, &a);
     wlr_scene_node_raise_to_top(&m_itemsTree->node);
+}
+
+unsigned Slit::roundCorners() const {
+    const SlitTheme &t = m_server.theme.slit;
+    if (t.cornersSet)
+        return t.corners;
+    return t.shaped ? cornersOffEdges(slitPlacementName(m_placement)) : 0;
 }
 
 void Slit::setHidden(bool hidden) {

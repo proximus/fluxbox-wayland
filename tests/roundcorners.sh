@@ -280,6 +280,11 @@ if DISPLAY=$X timeout 10 sh -c 'xdpyinfo >/dev/null 2>&1 || xwininfo -root >/dev
     slitgeom() { $H remote _slit | head -1 | tr '\t' '\n' | sed -n 's/^geom=//p'; }
     wait_until test -n "$(slitgeom)"; sleep 0.5; shot
     check "slit.shaped at RightCenter: its left corners, the dock app cut with them, not the ones at the screen's edge" "$(corners "$(slitgeom)")" "desk frame desk frame"
+    # slit.roundCorners: the ones it says, over shaped's (the right ones too,
+    # at the screen's edge)
+    printf 'slit.shaped: true\nslit.roundCorners: TopLeft TopRight\nslit.bevelWidth: 0\nslit.borderWidth: 0\nslit: flat solid\nslit.color: #ff0000\n' > $CFG/overlay
+    reconfigure; sleep 0.5; shot
+    check "slit.roundCorners TopLeft TopRight: those, over shaped's" "$(corners "$(slitgeom)")" "desk desk frame frame"
     kill $DK 2>/dev/null; wait $DK 2>/dev/null
 else
     echo "skip slit.shaped: XWayland not usable here"
