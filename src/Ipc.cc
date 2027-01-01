@@ -420,6 +420,8 @@ std::string Ipc::handle(const std::string &line) {
           << "\tvertical=" << (s.toolbar->vertical() ? 1 : 0) << "\ttools=" << s.toolbar->describeTools();
         if (std::string f = s.toolbar->fpsText(); !f.empty())
             o << "\tfps=" << f;
+        if (!s.toolbar->clockShown().empty())
+            o << "\tclockcut=" << (s.toolbar->clockCut() ? 1 : 0);
         int vx = 0, vw = 0;
         if (s.toolbar->volumeToolBox(vx, vw))
             o << "\tvolume=" << s.toolbar->volumeText() << "\tvolumeicon=" << s.toolbar->volumeIconName()

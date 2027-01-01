@@ -41,8 +41,9 @@ public:
               const Color &color) const;
 
     // Draws text into a box with justification, eliding with "..." when it
-    // does not fit. Vertically centred.
-    void drawInBox(cairo_t *cr, const std::string &utf8, double x, double y,
+    // does not fit. Vertically centred. Whether all of it was shown (as it
+    // is drawn: at the scale of cr).
+    bool drawInBox(cairo_t *cr, const std::string &utf8, double x, double y,
                    double w, double h, Justify j, const Color &color,
                    int padding = 0) const;
     // whether drawInBox shows all of it (does not elide)

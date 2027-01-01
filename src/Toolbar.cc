@@ -868,8 +868,8 @@ void Toolbar::draw() {
                 std::string text = clockText();
                 m_lastClock = text;
                 t.clock.render(cr, tx, ty, tool.w, inner_h, scale);
-                t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
-                                           t.clockText.color, bev + 2);
+                m_clockCut = !t.clockText.font.drawInBox(cr, text, tx, ty, tool.w, inner_h, t.clockText.justify,
+                                                         t.clockText.color, bev + 2);
                 break;
             }
             case ToolType::Volume: {

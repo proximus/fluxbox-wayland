@@ -55,6 +55,9 @@ public:
     unsigned roundCorners() const { return m_corners; }
     // _toolbar: the tools, each "name@x+w" (x along the toolbar)
     std::string describeTools() const;
+    // the clock's text as last drawn, and whether it did not fit ("...")
+    const std::string &clockShown() const { return m_lastClock; }
+    bool clockCut() const { return m_clockCut; }
 
     bool contains(double lx, double ly) const;
     // Mouse handling; returns true if consumed.
@@ -180,6 +183,7 @@ private:
     std::string m_iconifiedPre = "( ", m_iconifiedPost = " )"; // iconbar.iconifiedPattern around %t
     std::vector<std::string> m_pinLeft, m_pinRight;            // systray.pinLeft/pinRight, lower case
     std::string m_lastClock;
+    bool m_clockCut = false; // its text ended in "..." when last drawn
     // the fps tool: the frames its monitor committed per second, counted on
     // every whole second
     int m_fps = 0;

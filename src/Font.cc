@@ -236,11 +236,11 @@ void Font::draw(cairo_t *cr, const std::string &utf8, double x, double y, const 
     g_object_unref(l);
 }
 
-void Font::drawInBox(cairo_t *cr, const std::string &utf8, double x, double y, double w,
+bool Font::drawInBox(cairo_t *cr, const std::string &utf8, double x, double y, double w,
                      double h, Justify j, const Color &color, int padding) const {
     double avail = w - 2 * padding;
     if (avail <= 0)
-        return;
+        return utf8.empty();
     PangoLayout *l = makeLayout(cr, m_desc, utf8);
     pango_layout_set_width(l, static_cast<int>(avail * PANGO_SCALE));
     pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
@@ -273,7 +273,9 @@ void Font::drawInBox(cairo_t *cr, const std::string &utf8, double x, double y, d
     }
     paint(tx, ty, color);
     cairo_restore(cr);
+    bool all = !pango_layout_is_ellipsized(l);
     g_object_unref(l);
+    return all;
 }
 
 } // namespace fbwl

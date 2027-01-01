@@ -91,8 +91,14 @@ void SceneImage::draw(int w, int h, double scale, const std::function<void(cairo
         clear();
         return;
     }
-    int pw = std::max(1, static_cast<int>(std::ceil(w * scale)));
-    int ph = std::max(1, static_cast<int>(std::ceil(h * scale)));
+    // drawn at the scale in both directions, in whole pixels (the last
+    // row or column may be partly outside the picture, 30 at 1.25 is
+    // 37.5): the buffer shows exactly the part drawn on (the source box).
+    // Stretched to whole pixels instead (38 / 30 up, 1.25 across) its
+    // text was laid out wider than measured: the clock ended in "...".
+    double sw = w * scale, sh = h * scale;
+    int pw = std::max(1, static_cast<int>(std::ceil(sw)));
+    int ph = std::max(1, static_cast<int>(std::ceil(sh)));
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
     if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) {
         cairo_surface_destroy(s);
@@ -100,7 +106,7 @@ void SceneImage::draw(int w, int h, double scale, const std::function<void(cairo
         return;
     }
     cairo_t *cr = cairo_create(s);
-    cairo_scale(cr, double(pw) / w, double(ph) / h);
+    cairo_scale(cr, scale, scale);
     cairo_save(cr);
     paint(cr);
     cairo_restore(cr);
@@ -109,6 +115,8 @@ void SceneImage::draw(int w, int h, double scale, const std::function<void(cairo
     wlr_buffer *buf = bufferFromCairo(s);
     cairo_surface_destroy(s);
     wlr_scene_buffer_set_buffer(m_buffer, buf);
+    wlr_fbox src = {0, 0, std::min<double>(sw, pw), std::min<double>(sh, ph)};
+    wlr_scene_buffer_set_source_box(m_buffer, &src);
     wlr_scene_buffer_set_dest_size(m_buffer, w, h);
     wlr_buffer_drop(buf);
 }
