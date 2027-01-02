@@ -53,6 +53,7 @@ public:
     virtual std::string className() const = 0;
     virtual std::string role() const { return {}; }
     virtual pid_t pid() const = 0;
+    virtual uint32_t x11Window() const { return 0; } // its X11 window id, 0: a Wayland window
 
     // Size of the client content (window geometry).
     virtual int width() const = 0;

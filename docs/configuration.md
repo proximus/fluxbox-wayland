@@ -17,7 +17,12 @@ used). The compositor exports `WAYLAND_DISPLAY`, `DISPLAY` and
 
 `fluxbox-remote-wayland "Command"` works like fluxbox-remote (needs
 `session.screen0.allowRemoteActions: true`; `_windows`, `_workspace`,
-`_outputs`, `_menutree` queries always work).
+`_outputs`, `_menutree` queries always work). `fluxbox-remote-wayland
+result` prints what the last command that has a result found, as
+`fluxbox-remote result` does: after `ClientPatternTest (class=foot)` the
+matching windows, a line each with the X11 window id (`wayland` for a
+Wayland window) and the title; `0` when none matches, `-1` and the column
+for a pattern that cannot be read.
 
 `startfluxbox-wayland` writes the log of the session to
 `~/.local/state/fluxbox-wayland/fluxbox-wayland.log` (the previous session's

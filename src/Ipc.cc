@@ -488,6 +488,11 @@ std::string Ipc::handle(const std::string &line) {
         Menu *m = s.openMenu();
         return m ? std::to_string(m->width) : "closed";
     }
+    if (cmd == "result") {
+        // fluxbox-remote result: what the last command that has one found
+        // (ClientPatternTest); only read, as the queries
+        return s.commandResult;
+    }
     if (!s.config.scrBool("allowRemoteActions", false) && !getenv("FBWL_ALLOW_REMOTE")) {
         // fluxbox requires allowRemoteActions for fluxbox-remote; queries above are harmless
         return "error: session.screen0.allowRemoteActions is false";

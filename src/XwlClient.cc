@@ -271,6 +271,7 @@ public:
     }
 
     Kind kind() const override { return Kind::Xwayland; }
+    uint32_t x11Window() const override { return m_windowId; }
     wlr_surface *surface() const override { return m_xs->surface; }
     std::string title() const override { return m_xs->title ? m_xs->title : ""; }
     std::string appId() const override { return m_xs->class_ ? m_xs->class_ : ""; }

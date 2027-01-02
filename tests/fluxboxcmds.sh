@@ -3,11 +3,16 @@
 # pattern (the first window in the focus list that matches, as GoToWindow
 # 1), without one the window they are for; RaiseLayer and LowerLayer with
 # an offset in fluxbox' layer numbers (default 2: one named layer; 1 and 2
-# one layer, 3 and 4 two; not past AboveDock or Desktop).
+# one layer, 3 and 4 two; not past AboveDock or Desktop). ClientPatternTest
+# and fluxbox-remote-wayland result: the windows that match (an X11
+# window's id, "wayland" for a Wayland one, and the title), 0 for none, -1
+# and the column for a pattern that cannot be read.
 cd "$(dirname "$0")/.."
 # its own files under FBWL_RUN (scripts/ci.sh -j N: each test its own)
 export FBWL_RUN=${FBWL_RUN:-/tmp}
 H=scripts/headless.sh
+B=${BUILD:-build}
+LOG=$FBWL_RUN/fbwl-headless.log
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 . tests/lib/wait.sh
@@ -54,6 +59,30 @@ $H remote "RaiseLayer -2" >/dev/null
 check "RaiseLayer -2 lowers (it is at the bottom: stays)" "$(layer)" Desktop
 $H remote "LowerLayer -4" >/dev/null
 check "LowerLayer -4: two layers up, Normal" "$(wait_for Normal layer)" Normal
+
+# ClientPatternTest, then result
+result() { $H remote "ClientPatternTest $1" >/dev/null; $H remote result; }
+tab=$(printf '\t')
+check "ClientPatternTest (class=alpha): it" "$(result '(class=alpha)')" "wayland${tab}alpha"
+check "two windows: a line each, in the focus order (beta focused)" \
+    "$(result '(class=alpha|beta)' | cut -f2 | tr '\n' ' ')" "beta alpha "
+check "{static}: in the order opened" "$(result '{static} (class=alpha|beta)' | cut -f2 | tr '\n' ' ')" "alpha beta "
+check "none matches: 0" "$(result '(class=nothing)')" 0
+check "a pattern that cannot be read: -1 and where" "$(result '(class=alpha) (title=x')" "-1${tab}14"
+check "no pattern: -1 0" "$(result '')" "-1${tab}0"
+# an X11 window: its window id, as xwininfo has it
+. $FBWL_RUN/fbwl-headless.env
+DISPLAY=$(sed -n 's/.*X11 DISPLAY=\(:[0-9]*\).*/\1/p' $LOG | head -1)
+export WAYLAND_DISPLAY DISPLAY
+if timeout 10 xwininfo -root >/dev/null 2>&1; then
+    ./$B/tests/x11-position 100 100 none x11pat & X=$!
+    wait_for 1 sh -c "$H remote _windows | grep -c title=x11pat" >/dev/null
+    xid=$(xwininfo -name x11pat | sed -n 's/.*Window id: \(0x[0-9a-f]*\).*/\1/p')
+    check "an X11 window: its window id" "$(result '(title=x11pat)')" "$(printf '0x%x' $xid)${tab}x11pat"
+    kill $X 2>/dev/null; wait $X 2>/dev/null
+else
+    echo "skip an X11 window: XWayland not usable here"
+fi
 
 $H stop >/dev/null 2>&1
 exit $fail

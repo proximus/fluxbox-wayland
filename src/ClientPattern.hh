@@ -25,6 +25,9 @@ public:
     bool matchesClient(const Server &s, const Client *c) const; // before a window exists
     bool empty() const { return m_terms.empty(); }
     const std::string &text() const { return m_text; }
+    // a pattern that could not be read: the column (0 = its first
+    // character) of the "(" that is not closed, 0 with no term; -1: read
+    int errorColumn() const { return m_errorCol; }
 
 private:
     struct Term {
@@ -39,6 +42,7 @@ private:
 
     std::vector<Term> m_terms;
     std::string m_text;
+    int m_errorCol = -1;
 };
 
 } // namespace fbwl

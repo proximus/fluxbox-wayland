@@ -700,6 +700,42 @@ const std::map<std::string, Factory> &factories() {
             }
         };
     };
+    // ClientPatternTest [{static}] (pattern): the windows that match, for
+    // fluxbox-remote-wayland result, as fluxbox writes them: a line each,
+    // its X11 window id (0x...) or "wayland", a tab, its title; "0" when
+    // none matches; "-1", a tab and the column where a pattern that cannot
+    // be read stops. In the focus order (those never focused after them,
+    // in the order they were opened), with {static} in the order opened.
+    f["clientpatterntest"] = [](const std::string &a) -> Fn {
+        std::string opts, pattern;
+        cycleArgs(a, opts, pattern);
+        return [opts, pattern](Server &s, CmdContext &) {
+            ClientPattern pat(pattern);
+            if (pat.errorColumn() >= 0 || pat.empty()) {
+                s.commandResult = "-1\t" + std::to_string(std::max(0, pat.errorColumn())) + "\n";
+                return;
+            }
+            std::vector<Window *> order;
+            if (opts.find("static") == std::string::npos)
+                for (Window *w : s.focusOrder)
+                    if (std::find(s.windows.begin(), s.windows.end(), w) != s.windows.end())
+                        order.push_back(w);
+            for (Window *w : s.windows)
+                if (std::find(order.begin(), order.end(), w) == order.end())
+                    order.push_back(w);
+            std::string out;
+            char id[16];
+            for (Window *w : order) {
+                if (!pat.matches(w))
+                    continue;
+                Client *c = w->active();
+                uint32_t x = c ? c->x11Window() : 0;
+                snprintf(id, sizeof id, "0x%x", x);
+                out += (x ? std::string(id) : std::string("wayland")) + "\t" + w->title() + "\n";
+            }
+            s.commandResult = out.empty() ? "0\n" : out;
+        };
+    };
     f["focusleft"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(-1, 0); }; };
     f["focusright"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(1, 0); }; };
     f["focusup"] = [](const std::string &) -> Fn { return [](Server &s, CmdContext &) { s.focusDirection(0, -1); }; };
@@ -1067,7 +1103,7 @@ const std::map<std::string, Factory> &factories() {
 
     // not available yet
     for (const char *n : {"markwindow", "gotomarkedwindow", "relabelbutton",
-                          "setxprop", "clientpatterntest"}) {
+                          "setxprop"}) {
         std::string name = n;
         f[name] = [name](const std::string &) -> Fn {
             return [name](Server &, CmdContext &) {

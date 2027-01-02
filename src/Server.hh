@@ -213,6 +213,9 @@ public:
     std::list<Output *> outputs;
     std::vector<Window *> windows;   // creation order
     std::list<Window *> focusOrder;  // most recently focused first
+    // fluxbox-remote-wayland result: what the last command that has one
+    // found (ClientPatternTest)
+    std::string commandResult;
     std::list<Unmanaged *> unmanaged;
     std::list<LayerSurface *> layerSurfaces;
     Window *focused = nullptr;

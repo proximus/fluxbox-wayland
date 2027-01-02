@@ -12,14 +12,18 @@ namespace fbwl {
 bool ClientPattern::parse(const std::string &text) {
     m_terms.clear();
     m_text = text;
+    m_errorCol = -1;
     size_t pos = 0;
     while (true) {
         skipWs(text, pos);
         if (pos >= text.size() || text[pos] != '(')
             break;
+        size_t open = pos;
         auto inner = takeDelimited(text, pos, '(', ')');
-        if (!inner)
+        if (!inner) {
+            m_errorCol = static_cast<int>(open); // the terms before it kept, as before
             return false;
+        }
         Term t;
         std::string s = trim(*inner);
         size_t eq = s.find('=');

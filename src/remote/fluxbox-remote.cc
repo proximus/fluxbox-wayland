@@ -2,7 +2,8 @@
 //
 // Usage: fluxbox-remote-wayland "Command args"
 // Like fluxbox-remote, requires session.screen0.allowRemoteActions: true
-// (queries starting with '_' always work).
+// (queries starting with '_' always work, and "result": what the last
+// command that has one found, ClientPatternTest).
 //
 // Part of fluxbox-wayland. MIT license, see COPYING.
 #include <cstdio>
@@ -16,7 +17,8 @@
 int main(int argc, char **argv) {
     if (argc < 2 || !strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
         fprintf(stderr, "usage: %s <fluxbox command>\n"
-                        "queries: _windows _workspace _outputs _menu _ping\n", argv[0]);
+                        "queries: _windows _workspace _outputs _menu _ping\n"
+                        "result: what the last command found (ClientPatternTest)\n", argv[0]);
         return 2;
     }
     std::string cmd;
