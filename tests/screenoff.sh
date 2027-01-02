@@ -61,7 +61,7 @@ $H remote Fullscreen >/dev/null; sleep 0.3
 
 # Configuration > Display > Screen off > Never
 $H remote RootMenu >/dev/null; sleep 0.3
-# Display: Mode, Scale, Screen off, Renderer
+# Display: Resolution and rate, Scale, Screen off, Renderer
 I key c; I key Right; I key d; I key Right; I key s; I key s; I key Right; I key n; I key Return; sleep 0.3; I key Escape
 check "Never saved" "$(sed -n 's/^session.screen0.screenOff:[[:space:]]*//p' $CFG/init-wayland)" 0
 check "the rest of init-wayland is kept" "$(head -1 $CFG/init-wayland)" "! test"

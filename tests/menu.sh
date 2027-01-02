@@ -126,7 +126,7 @@ Configuration/
       Shaped (away from the edges)
     Slit Radius: 8
   Display/
-    Mode/
+    Resolution and rate/
       (no modes)
     Scale/
       Automatic

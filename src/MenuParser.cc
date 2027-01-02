@@ -378,14 +378,14 @@ std::unique_ptr<Menu> rendererMenu(Server &s) {
     return m;
 }
 
-// Configuration > Display > Mode: each resolution of the monitor (the
+// Configuration > Display > Resolution and rate (the mode): each resolution of the monitor (the
 // largest first, its native one marked) with its own refresh rates, the
 // highest first: only those that resolution has (a rate is not the same at
 // every resolution). A choice is applied at once and asked to be kept
 // (tryOutputMode). Built from the monitor's modes as the kernel has them
 // (its EDID): for any monitor; an output without (nested, headless) none.
 std::unique_ptr<Menu> modeMenu(Server &s, const std::string &output) {
-    auto m = std::make_unique<Menu>(s, "Mode");
+    auto m = std::make_unique<Menu>(s, "Resolution and rate");
     m->populate = [output](Menu &menu) {
         Server &s = menu.server;
         Output *o = s.outputByName(output);
@@ -502,7 +502,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
         Server &s = menu.server;
         if (s.outputs.size() == 1) {
             std::string name = s.outputs.front()->name();
-            menu.addSubmenu("Mode", modeMenu(s, name));
+            menu.addSubmenu("Resolution and rate", modeMenu(s, name));
             menu.addSubmenu("Scale", scaleMenu(s, "Scale", name));
             menu.addSubmenu("Adaptive sync", adaptiveSyncMenu(s, name));
             addHdrItem(s, menu, name);
@@ -510,7 +510,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             // a submenu each, its scale too
             for (Output *o : s.outputs) {
                 auto sub = std::make_unique<Menu>(s, o->name());
-                sub->addSubmenu("Mode", modeMenu(s, o->name()));
+                sub->addSubmenu("Resolution and rate", modeMenu(s, o->name()));
                 sub->addSubmenu("Scale", scaleMenu(s, "Scale", o->name()));
                 sub->addSubmenu("Adaptive sync", adaptiveSyncMenu(s, o->name()));
                 addHdrItem(s, *sub, o->name());
