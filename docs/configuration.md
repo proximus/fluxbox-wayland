@@ -42,7 +42,7 @@ setting you choose in the menu (Scale) and keeps the rest of the file.
 |---|---|---|
 | `session.screen0.resizeMargin` | `10` | invisible area in pixels around windows where the pointer resizes them, as on their border; `0` switches it off |
 | `session.screen0.scale` | `1` | scale of all monitors, e.g. `1.5`; also Configuration → Display → Scale (see Scaling) |
-| `session.screen0.output.<name>.mode` | | the mode of a monitor, `WIDTHxHEIGHT@HZ` (see Monitors); also Configuration → Display → Resolution / Refresh rate |
+| `session.screen0.output.<name>.mode` | | the mode of a monitor, `WIDTHxHEIGHT@HZ` (see Monitors); also Configuration → Display → Mode |
 | `session.screen0.screenOff` | `10` | minutes without keyboard or mouse input until the monitors go off (decimals allowed, `0` or `never`: never); also Configuration → Display → Screen off (see OLED monitors) |
 | `session.screen0.screenOffFullscreen` | `120` | minutes a visible fullscreen window (a game) keeps them on without input; `0`: does not, `always` |
 | `session.renderer` | `auto` | `auto` (GLES2, software if no GPU renderer works), `gles2`, `vulkan` (experimental in wlroots) or `pixman` (software); also Configuration → Display → Renderer. Applies at the next login; one that does not work falls back to `auto`. `WLR_RENDERER` wins |
@@ -128,8 +128,10 @@ lower rate is tried. The log says which mode was chosen. Set
 the monitor's preferred mode instead; `wlr-randr` or `kanshi` change modes at
 runtime.
 
-Configuration → Display → Resolution and Refresh rate list the monitor's
-modes (with several monitors, a submenu per monitor). A new mode is applied
+Configuration → Display → Mode lists the monitor's resolutions (the native
+one marked), each with the refresh rates it has, as the monitor reports them
+(with several monitors, a submenu per monitor). Rates of TV video (59.94,
+29.97, 23.98 Hz) are shown with their decimals. A new mode is applied
 at once and a menu asks to keep it: unless "Keep" is chosen within 15
 seconds the previous mode comes back, so a mode the monitor cannot show does
 not leave a black screen. A kept mode is saved in `init-wayland`, e.g.

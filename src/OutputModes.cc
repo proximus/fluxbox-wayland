@@ -116,6 +116,23 @@ int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want) {
     return best;
 }
 
+std::vector<Resolution> resolutions(const std::vector<ModeInfo> &modes) {
+    std::vector<Resolution> out;
+    for (const ModeInfo &mi : modes) {
+        auto it = std::find_if(out.begin(), out.end(),
+                               [&](const Resolution &r) { return r.width == mi.width && r.height == mi.height; });
+        if (it == out.end())
+            out.push_back({mi.width, mi.height, mi.preferred});
+        else
+            it->native |= mi.preferred;
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Resolution &a, const Resolution &b) {
+        long pa = long(a.width) * a.height, pb = long(b.width) * b.height;
+        return pa != pb ? pa > pb : a.width > b.width;
+    });
+    return out;
+}
+
 std::vector<ModeInfo> refreshRates(const std::vector<ModeInfo> &modes, int width, int height) {
     std::vector<ModeInfo> out;
     for (const ModeInfo &mi : modes) {

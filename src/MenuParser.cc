@@ -378,69 +378,38 @@ std::unique_ptr<Menu> rendererMenu(Server &s) {
     return m;
 }
 
-// The resolutions of a monitor, and the refresh rates of its current one.
-// A choice is tried (Server::tryOutputMode): kept and saved only when
-// confirmed, else back after 15 s.
-std::unique_ptr<Menu> resolutionMenu(Server &s, const std::string &output) {
-    auto m = std::make_unique<Menu>(s, "Resolution");
+// Configuration > Display > Mode: each resolution of the monitor (the
+// largest first, its native one marked) with its own refresh rates, the
+// highest first: only those that resolution has (a rate is not the same at
+// every resolution). A choice is applied at once and asked to be kept
+// (tryOutputMode). Built from the monitor's modes as the kernel has them
+// (its EDID): for any monitor; an output without (nested, headless) none.
+std::unique_ptr<Menu> modeMenu(Server &s, const std::string &output) {
+    auto m = std::make_unique<Menu>(s, "Mode");
     m->populate = [output](Menu &menu) {
         Server &s = menu.server;
         Output *o = s.outputByName(output);
         std::vector<ModeInfo> modes = o ? o->modeInfos() : std::vector<ModeInfo>{};
-        std::vector<std::pair<int, int>> sizes;
-        for (const ModeInfo &mi : modes)
-            if (std::find(sizes.begin(), sizes.end(), std::pair{mi.width, mi.height}) == sizes.end())
-                sizes.emplace_back(mi.width, mi.height);
-        std::sort(sizes.begin(), sizes.end(), [](auto a, auto b) {
-            return long(a.first) * a.second != long(b.first) * b.second ? long(a.first) * a.second > long(b.first) * b.second
-                                                                        : a.first > b.first;
-        });
-        for (auto [w, h] : sizes) {
-            bool preferred = false;
-            for (const ModeInfo &mi : modes)
-                preferred |= mi.width == w && mi.height == h && mi.preferred;
-            std::string label = std::to_string(w) + "x" + std::to_string(h) + (preferred ? " (native)" : "");
-            int ww = w, hh = h;
-            auto &it = menu.addAction(label, [output, ww, hh](Server &s, CmdContext &) {
+        for (const Resolution &r : resolutions(modes)) {
+            std::string label = std::to_string(r.width) + "x" + std::to_string(r.height) + (r.native ? " (native)" : "");
+            auto rates = std::make_unique<Menu>(s, label);
+            for (const ModeInfo &mi : refreshRates(modes, r.width, r.height)) {
+                ModeInfo want = mi;
+                auto &it = rates->addAction(refreshLabel(mi.refresh), [output, want](Server &s, CmdContext &) {
+                    s.tryOutputMode(s.outputByName(output), want);
+                });
+                it.selected = [&s, output, want] {
+                    Output *o = s.outputByName(output);
+                    // the entry of its label (another timing of it may be the one on)
+                    return o && refreshLabel(o->currentMode().refresh) == refreshLabel(want.refresh) &&
+                           o->currentMode().width == want.width && o->currentMode().height == want.height;
+                };
+            }
+            int w = r.width, h = r.height;
+            auto &it = menu.addSubmenu(label, std::move(rates));
+            it.selected = [&s, output, w, h] {
                 Output *o = s.outputByName(output);
-                if (!o)
-                    return;
-                std::vector<ModeInfo> infos = o->modeInfos();
-                int idx = findMode(infos, {ww, hh, 0}); // its highest refresh rate
-                if (idx >= 0)
-                    s.tryOutputMode(o, infos[idx]);
-            });
-            it.selected = [&s, output, ww, hh] {
-                Output *o = s.outputByName(output);
-                return o && o->currentMode().width == ww && o->currentMode().height == hh;
-            };
-        }
-        if (menu.items.empty())
-            menu.addNop("(no modes)");
-    };
-    return m;
-}
-
-std::unique_ptr<Menu> refreshMenu(Server &s, const std::string &output) {
-    auto m = std::make_unique<Menu>(s, "Refresh rate");
-    m->populate = [output](Menu &menu) {
-        Server &s = menu.server;
-        Output *o = s.outputByName(output);
-        if (!o) {
-            menu.addNop("(no modes)");
-            return;
-        }
-        ModeInfo cur = o->currentMode();
-        for (const ModeInfo &mi : refreshRates(o->modeInfos(), cur.width, cur.height)) {
-            ModeInfo want = mi;
-            auto &it = menu.addAction(refreshLabel(mi.refresh), [output, want](Server &s, CmdContext &) {
-                s.tryOutputMode(s.outputByName(output), want);
-            });
-            it.selected = [&s, output, want] {
-                Output *o = s.outputByName(output);
-                // the entry of its label (another timing of it may be the one on)
-                return o && refreshLabel(o->currentMode().refresh) == refreshLabel(want.refresh) &&
-                       o->currentMode().width == want.width && o->currentMode().height == want.height;
+                return o && o->currentMode().width == w && o->currentMode().height == h;
             };
         }
         if (menu.items.empty())
@@ -533,8 +502,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
         Server &s = menu.server;
         if (s.outputs.size() == 1) {
             std::string name = s.outputs.front()->name();
-            menu.addSubmenu("Resolution", resolutionMenu(s, name));
-            menu.addSubmenu("Refresh rate", refreshMenu(s, name));
+            menu.addSubmenu("Mode", modeMenu(s, name));
             menu.addSubmenu("Scale", scaleMenu(s, "Scale", name));
             menu.addSubmenu("Adaptive sync", adaptiveSyncMenu(s, name));
             addHdrItem(s, menu, name);
@@ -542,8 +510,7 @@ std::unique_ptr<Menu> displayMenu(Server &s) {
             // a submenu each, its scale too
             for (Output *o : s.outputs) {
                 auto sub = std::make_unique<Menu>(s, o->name());
-                sub->addSubmenu("Resolution", resolutionMenu(s, o->name()));
-                sub->addSubmenu("Refresh rate", refreshMenu(s, o->name()));
+                sub->addSubmenu("Mode", modeMenu(s, o->name()));
                 sub->addSubmenu("Scale", scaleMenu(s, "Scale", o->name()));
                 sub->addSubmenu("Adaptive sync", adaptiveSyncMenu(s, o->name()));
                 addHdrItem(s, *sub, o->name());

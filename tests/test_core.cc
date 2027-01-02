@@ -727,6 +727,9 @@ static void testOutputModes() {
         CHECK_EQ(r.size(), size_t(5));
         CHECK(r.size() == 5 && r[0].refresh == 120000 && r[1].refresh == 60000 && r[1].preferred &&
               r[2].refresh == 59940 && r[3].refresh == 30000 && r[4].refresh == 29970);
+        // the resolutions: each once, the largest first, the native marked
+        std::vector<Resolution> res = resolutions(tv);
+        CHECK(res.size() == 2 && res[0].width == 4096 && !res[0].native && res[1].width == 3840 && res[1].native);
         // two timings with one label (59.997 and 60.000 are both "60 Hz"):
         // one entry, the preferred one
         std::vector<ModeInfo> mon = {{3840, 2160, 60000, false}, {3840, 2160, 59997, true}};

@@ -43,6 +43,13 @@ int findMode(const std::vector<ModeInfo> &modes, const ModeSetting &want);
 
 // "240 Hz", "59.94 Hz": whole numbers when they are within 0.05 Hz
 std::string refreshLabel(int mhz);
+struct Resolution {
+    int width = 0, height = 0;
+    bool native = false; // the monitor's preferred mode has it
+};
+// the resolutions of the modes, each once, the largest (in pixels) first,
+// of equal size the wider first
+std::vector<Resolution> resolutions(const std::vector<ModeInfo> &modes);
 // the refresh rates of one resolution, the highest first, each label once:
 // a monitor may have two timings of a rate (the LG C1 3840x2160 at 60 Hz
 // twice), which are one entry (the preferred timing, else the first; a
